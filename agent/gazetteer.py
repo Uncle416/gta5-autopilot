@@ -72,8 +72,48 @@ class Gazetteer:
             if place_id not in group["candidates"]:
                 continue
             if any(norm(term) in t for term in group["terms"]):
+                if self._qualified(place_id, group, t):
+                    # '机场那家改车王': the generic word is narrowed down to this one place.
+                    return None
                 return group
         return None
+
+    # Words allowed between a qualifier and the generic word: '机场改车王', '机场的改车王',
+    # '机场那家改车王'. Anything else ('先去机场再去改车王') is two separate places, not one.
+    QUALIFIER_LINKS = ("", "的", "那家", "这家", "那个", "这个", "那边的", "旁边的", "附近的", "边上的")
+
+    def qualifiers(self, place_id, group):
+        """Words that single this place out within an ambiguous group: the part in brackets
+        ('洛圣都改车王（机场）' -> '机场') or what comes before a generic word in a name or alias
+        ('桑迪海岸医院' -> '桑迪海岸'). Words shared with another candidate are dropped."""
+        def own(pid):
+            found = set()
+            for n in self.names_of(pid):
+                m = re.search(r"[（(]([^）)]+)[）)]", n)
+                if m:
+                    found.add(norm(m.group(1)))
+                nn = norm(n)
+                for term in group["terms"]:
+                    nt = norm(term)
+                    if nt and nn.endswith(nt) and len(nn) > len(nt):
+                        found.add(nn[: -len(nt)])
+            return {q for q in found if len(q) >= 2}
+
+        mine = own(place_id)
+        others = set()
+        for cid in group["candidates"]:
+            if cid != place_id:
+                others |= own(cid)
+        return mine - others
+
+    def _qualified(self, place_id, group, normalized_text):
+        links = [norm(x) for x in self.QUALIFIER_LINKS]
+        for q in self.qualifiers(place_id, group):
+            for term in group["terms"]:
+                nt = norm(term)
+                if nt and any(q + link + nt in normalized_text for link in links):
+                    return True
+        return False
 
     def search(self, query, limit=4):
         """Closest place ids for a free-text name the user used. Never invents a match."""

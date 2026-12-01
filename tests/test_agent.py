@@ -244,6 +244,13 @@ class Understanding(AgentTest):
         self.wait_said("确认吗")
         self.assertNeverSaid("有好几个")
 
+    def test_qualified_generic_word_is_not_questioned(self):
+        # evalset new-13: the model picks the right shop, the guard must not overrule it.
+        a = self.make(tool("propose_route", stops=["lsc_lsia"]))
+        a.submit("去机场那家改车王")
+        self.assertIn("洛圣都改车王（机场）", self.wait_said("确认吗"))
+        self.assertNeverSaid("有好几个")
+
     def test_default_for_generic_word_is_stated(self):
         a = self.make(tool("propose_route", stops=["lsia"]))
         a.submit("去机场")
@@ -416,6 +423,16 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.decide("好", pending="confirm").kind, "confirm_yes")
         self.assertEqual(self.decide("取消", pending="confirm").kind, "confirm_no")
         self.assertEqual(self.decide("取消").action, "stop")
+
+    def test_qualifier_must_sit_next_to_the_generic_word(self):
+        gaz = self.gaz
+        self.assertIsNone(gaz.ambiguity_for("lsc_lsia", "去机场那家改车王"))
+        self.assertIsNone(gaz.ambiguity_for("lsc_lsia", "去机场的改车王"))
+        self.assertIsNone(gaz.ambiguity_for("hospital_sandy", "去桑迪海岸的医院"))
+        # Two separate places, or a qualifier that belongs to another candidate: still ambiguous.
+        self.assertIsNotNone(gaz.ambiguity_for("lsc_lsia", "先去机场再去改车王"))
+        self.assertIsNotNone(gaz.ambiguity_for("lsc_burton", "去机场那家改车王"))
+        self.assertIsNotNone(gaz.ambiguity_for("lsc_lsia", "去改车王"))
 
     def test_sentences_containing_trigger_words_go_to_the_model(self):
         for text in ("去机场", "在医院停一下再走", "不要停，继续去赌场", "好的我想去海滩"):
