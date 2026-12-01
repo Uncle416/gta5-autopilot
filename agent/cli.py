@@ -34,8 +34,13 @@ def main():
     chain = chain_from_env()
     llm = chain if chain.providers else None
 
+    input_flag = False
+
     def say(text):
-        print("\n导航> " + text.replace("\n", "\n      ") + "\n你> ", end="", flush=True)
+        if input_flag:
+            print("\n导航> " + text.replace("\n", "\n      ") + "\n你> ", end="", flush=True)
+        else:
+            print("导航> " + text.replace("\n", "\n      "), end="\n", flush=True)
 
     agent = Agent(Gazetteer(), llm, say, host=args.host, port=args.port, log_path=log_path,
                   allow_unverified=args.allow_unverified, confirm=not args.no_confirm,
@@ -53,9 +58,11 @@ def main():
     try:
         while True:
             try:
+                input_flag = True
                 line = input("你> ")
             except EOFError:
                 break
+            input_flag = False
             agent.submit(line)
     except KeyboardInterrupt:
         pass
