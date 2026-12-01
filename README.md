@@ -93,6 +93,12 @@ API keys are read from environment variables only. Never commit them.
 4. Staged recovery when the car gets stuck (reverse, relax driving flags); forward the in-game text box to the agent.
 5. **Perception:** capture game frames and add a vision-language model so the agent can describe the scene and react to it, evaluated with task success rate, latency and decision consistency.
 
+## Known issues
+
+- While the agent holds its lock waiting for an ack, "stop" can be delayed by up to 3 seconds.
+- When the queue contains map-selected stops (no place id), the trip can only be appended to or replaced, not reordered.
+- **Connection leak on reconnect causes duplicated events (found 2026-12-01).** To reproduce, keep one `agent.cli` running while restarting `tools/mock_game.py` with `--mute-acks` and then another scenario: every game event is afterwards printed several times. Cause: in `agent/core.py`, `_reconnect_loop` calls `continue` when `get_state` gets no ack after connecting, without closing that connection or its event thread (measured under `--mute-acks`: open connections grow 1 → 2 → 3). When those stale connections drop, each one fires `disconnected` and starts its own reconnect loop. `--mute-acks` models a paused game or an open map, so this can happen in the real game too. Planned fix: close the stale client before retrying, ignore `disconnected` from clients that are no longer current, allow only one reconnect loop at a time, and add a regression test (no ack → disconnect → reconnect → each event received once).
+
 ## Requirements and in-game controls
 
 - GTA V Enhanced (Epic Games) v1.0.1013.34, [Script Hook V](http://www.dev-c.com/gta5/scripthookv/) (Enhanced), [Script Hook V .NET Enhanced v3](https://github.com/nitanmarcel/ScriptHookVDotNet/releases). Steam Enhanced should work but is untested; Legacy is untested. FiveM / GTA Online are not supported.
