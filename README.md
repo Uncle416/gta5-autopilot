@@ -6,7 +6,7 @@ A natural-language navigation agent for **GTA V (Enhanced)**. You tell it where 
 
 The longer-term goal is a **multimodal game agent** that perceives the game screen with a vision-language model and decides what to do next. This repository is the language and control layer that such an agent needs.
 
-> **Status (2026-11-17).** The table below is the single source of truth. Code existing in the repo does not mean a feature has been verified end to end.
+> **Status (2026-12-01).** The table below is the single source of truth. Code existing in the repo does not mean a feature has been verified end to end.
 
 ## What works today
 
@@ -15,8 +15,8 @@ The longer-term goal is a **multimodal game agent** that perceives the game scre
 | Map-selected waypoints, waypoint queue, NPC-style driving, adjustable driving style | Yes (C#) | Previously run in-game by the author; not re-run after the latest changes |
 | TCP protocol v2: acks, events, 1 Hz state heartbeat, rejection of stale commands ([docs/PROTOCOL.md](docs/PROTOCOL.md)) | Yes (C#) | Not compiled or run in-game yet; 18 protocol tests pass against a mock game server |
 | Separate "arrived" vs "stuck" detection, near-arrival, append / skip / retry | Yes (C#) | As above; watchdog thresholds (90 s stuck, 18 s within 40 m counts as arrived) are untuned starting points |
-| External navigation agent (`agent/`, [docs/AGENT.md](docs/AGENT.md)) | Yes (Python, standard library only) | 33 tests pass with a fake model against the mock game; not yet connected to a real LLM or the real game |
-| Natural-language understanding accuracy | 60-case evaluation set | Keyword fallback (no model): 22/60. DeepSeek / Qwen results pending |
+| External navigation agent (`agent/`, [docs/AGENT.md](docs/AGENT.md)) | Yes (Python, standard library only) | 35 tests pass with a fake model against the mock game; real LLMs used in offline evaluation only (next row); not yet connected to the real game |
+| Natural-language understanding accuracy | 60-case evaluation set | Measured 2026-12-01: DeepSeek (`deepseek-flash`) 59/60, median latency 0.96 s; Qwen (`qwen-plus`) 54/60, median 0.56 s, with 8 fallbacks after no valid tool call; keyword fallback (no model) 22/60. Raw results in `eval_results/`. The one case both models failed (new-13) was caused by an over-strict ambiguity check in the program; fixed, re-run pending |
 | Place database `agent/places.json` (51 places) | Yes | Coordinates not yet captured in-game; the agent refuses to navigate to unverified places by default |
 
 **What this project is not:** the driving itself is GTA V's built-in NPC AI (`TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE`), not a driving algorithm written here, and a list of places is not road-level path planning. The model does not see the game screen yet, so the project does not claim vision-language or end-to-end visual navigation.
@@ -53,7 +53,7 @@ Requires Python 3.9+. No third-party dependencies.
 
 ```bash
 # Tests (no game, no API keys needed)
-python -m unittest discover -s tests -v          # 51 tests: 18 protocol + 33 agent
+python -m unittest discover -s tests -v          # 53 tests: 18 protocol + 35 agent
 
 # Measure real-model understanding accuracy (no game needed)
 export DEEPSEEK_API_KEY=...
@@ -87,7 +87,7 @@ API keys are read from environment variables only. Never commit them.
 
 ## Roadmap
 
-1. Run `agent.eval` with real models; record pass rates and failure cases, then tune the prompts.
+1. Re-run `agent.eval` to confirm the new-13 fix; tune the prompt for Qwen's failure modes (unstable tool-call format, picking a place instead of asking, dropping existing stops when editing).
 2. Compile the C# changes and run the 12-step Windows acceptance test; capture coordinates for common places.
 3. Replace the mock game with replayed real logs so tests reflect real game behaviour.
 4. Staged recovery when the car gets stuck (reverse, relax driving flags); forward the in-game text box to the agent.

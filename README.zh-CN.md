@@ -4,7 +4,7 @@
 
 GTA V Enhanced 多途经点导航原型，正在向「LLM 导航 Agent」推进：用户用自然语言说要去哪、怎么改行程，外部 Agent 解析成经过校验的地点序列，通过 TCP 交给 mod，由游戏原生 NPC AI 依次开过去，并对各种失败给出明确反馈。
 
-**状态更新：2026-11-17。** 本轮新增 TCP 协议 v2、C# mod 改动和外部 Python Agent。**C# 改动没有编译过，也没有进游戏运行；Agent 没有调用过真实的 Qwen / DeepSeek，地点坐标全部未实测。** 下表是唯一的状态口径。
+**状态更新：2026-12-01。** 已用真实的 DeepSeek / Qwen 跑完 60 条理解评测（结果见下表和 `eval_results/`）。**C# 改动仍没有编译过，也没有进游戏运行；Agent 还没有连过真游戏，地点坐标全部未实测。** 下表是唯一的状态口径。
 
 ## 当前完成范围
 
@@ -15,8 +15,8 @@ GTA V Enhanced 多途经点导航原型，正在向「LLM 导航 Agent」推进�
 | 地图选点、途经点队列、NPC 式驾驶、驾驶风格调节 | 有 | 作者此前在游戏中跑通；本轮改动后未重新运行 |
 | TCP 协议 v2：回执、事件、每秒状态心跳、过期指令拒绝（[docs/PROTOCOL.md](docs/PROTOCOL.md)） | 有（C#） | 未编译、未进游戏；18 个协议测试对模拟游戏端通过 |
 | 到达与卡住分离、就近到达、追加 / 跳过 / 重试 | 有（C#） | 同上；看门狗阈值（90 秒判卡住、40 米内 18 秒算就近到达）是未实测的起点 |
-| 外部导航 Agent（`agent/`，[docs/AGENT.md](docs/AGENT.md)） | 有（Python，仅标准库） | 33 个测试用假模型对模拟游戏端通过；未接真实模型、未连真游戏 |
-| 自然语言理解准确率 | 有评测集（60 条） | 无模型的关键词模式 22/60；DeepSeek / Qwen 待测 |
+| 外部导航 Agent（`agent/`，[docs/AGENT.md](docs/AGENT.md)） | 有（Python，仅标准库） | 35 个测试用假模型对模拟游戏端通过；真实模型只在离线评测中调用过（见下一行），未连真游戏 |
+| 自然语言理解准确率 | 有评测集（60 条） | 2026-12-01 实测：DeepSeek（`deepseek-flash`）59/60，中位延迟 0.96 秒；Qwen（`qwen-plus`）54/60，中位延迟 0.56 秒，8 次未给出合格工具调用而降级；无模型的关键词模式 22/60。原始结果在 `eval_results/`。两家共同失败的 new-13 是程序的歧义检查过严，已修复，待重跑评测确认 |
 | 地点库 `agent/places.json`（51 个地点） | 有 | 坐标全部未实测，Agent 默认拒绝导航到未实测地点 |
 | 嵌入式 NLU（LlamaSharp + GGUF） | 有 | 冻结，不再开发，也未删除 |
 | `nlu_sidecar/`（旧的外部 NLU） | 有 | 将由 `agent/` 取代；已知 `extract_yes_no` 子串误判问题未修 |
@@ -52,7 +52,7 @@ GTA V Enhanced 多途经点导航原型，正在向「LLM 导航 Agent」推进�
 
 ```bash
 # 测试（不需要游戏，不需要 key）
-python -m unittest discover -s tests -v          # 51 个：18 协议 + 33 Agent
+python -m unittest discover -s tests -v          # 53 个：18 协议 + 35 Agent
 
 # 量一下真实模型的理解准确率（不需要游戏）
 export DEEPSEEK_API_KEY=...
@@ -86,7 +86,7 @@ python -m agent.cli
 
 按顺序，每步都要留下可复现的记录（日期、commit、版本、输入、预期、实际、日志位置、通过 / 失败 / 未测）。
 
-1. **Mac，无需游戏**：配好 key 跑 `agent.eval`，记录两家通过率和失败用例，据此调提示词。
+1. **Mac，无需游戏**：重跑 `agent.eval` 确认 new-13 已修复；针对 Qwen 的失败用例（工具调用格式不稳、该追问时自行选点、改行程时丢站）调提示词。
 2. **Mac，可选**：装 .NET SDK 试编译 C#，先把语法级错误清掉。
 3. **Windows**：按 [docs/WINDOWS_SMOKE_TEST.md](docs/WINDOWS_SMOKE_TEST.md) 编译并跑 12 项验收，回传 `tools/logs/session-*.jsonl` 和 `scripts/GTA5AutoPilot.log`；用 `agent.capture` 采常用地点的坐标。
 4. 模拟游戏端改为回放真实日志，让开发测试贴近真实行为。
@@ -108,12 +108,14 @@ python -m agent.cli
 
 ### 最近一次交接
 
-- 日期：2026-11-17（Mac 端，Claude 协助）。
-- 本轮：TCP 协议 v2 与对应的 C# 改动；外部导航 Agent、地点库、60 条评测集；`tools/`、`tests/`、`docs/` 三处新文件；README 重写为当前状态。
-- 验证：51 个 Python 测试通过（假模型 + 模拟游戏端）。C# 未编译、未进游戏；未调用真实模型；坐标未实测。
+- 日期：2026-12-01（Mac 端，Claude 协助）。
+- 本轮：用真实模型跑完理解评测（DeepSeek 59/60，Qwen 54/60），结果存入 `eval_results/`；修复 new-13：用户用修饰词限定泛称时（如「机场那家改车王」），歧义检查不再强行改成追问，新增 2 个测试；CLI 重复显示「你>」的问题已修；用故障注入发现重连时的连接泄漏，记入已知未处理。
+- 验证：53 个 Python 测试通过；关键词模式基线仍为 22/60。new-13 修复后未用真实模型重跑。C# 未编译、未进游戏；坐标未实测。
 - 下一步：见上方“下一步”第 1、3 项。
 
 #### 更早的交接
+
+- 2026-11-17：TCP 协议 v2 与对应的 C# 改动；外部导航 Agent、地点库、60 条评测集；README 重写为当前状态。51 个测试通过；未调用真实模型。
 
 - 2026-10-22：只更新 README，明确职责、状态、目标与验收步骤；未构建、未运行。
 
