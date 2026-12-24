@@ -67,6 +67,9 @@ class KeyboardTests(unittest.TestCase):
             self.keyboard(text)
             while True:
                 msg = self.read()
+                if msg["type"] == "get_spatial":    # a plugin without this request
+                    self.send(type="ack", id=msg["id"], ok=False, error="unknown_type")
+                    continue
                 if msg["type"] != "get_state":
                     break
                 self.send(type="ack", id=msg["id"], ok=True,

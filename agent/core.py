@@ -11,6 +11,7 @@ import threading
 import time
 
 from .perception import SceneTurn
+from .spatial import describe, snapshot
 from .nlu import Context, interpret, local_rule, STYLES
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
@@ -246,16 +247,28 @@ class Agent:
         def current():
             with self._lock:
                 return not self._closed and self._epoch == epoch
-        scene = SceneTurn(text, ctx, self.gaz, self.llm, self.vision, self._scene_memory, current)
+        scene = SceneTurn(text, ctx, self.gaz, self.llm, self.vision, self._scene_memory, current,
+                          self._surroundings)
         decision = interpret(text, ctx, self.gaz, self.llm, scene)
         with self._lock:
             if not current():
                 return
             if scene.trigger:
-                self._note(type="look", trigger=scene.trigger, seen=bool(scene.observation))
+                self._note(type="look", trigger=scene.trigger, seen=bool(scene.observation),
+                           measured=bool(scene.facts))
             if scene.observation:
                 self._scene_memory = scene.observation
             self._apply(decision, text)
+
+    def _surroundings(self):
+        """Measured traffic for a scene answer, or None. Read-only, and never worth failing a turn for."""
+        client = self.client
+        if client is None or not client.connected:
+            return None
+        try:
+            return describe(snapshot(client, timeout=1.0))
+        except (GameConnectionError, NoAck, ValueError, KeyError, TypeError):
+            return None     # older plugin, rate limit, paused game
 
     def _context(self):
         client = self.client

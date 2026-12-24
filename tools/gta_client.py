@@ -75,8 +75,9 @@ class GameClient:
         """Send one request and wait for its ack. Returns the ack dict (check ack['ok'])."""
         if not self.connected:
             raise GameConnectionError("not connected")
-        self._next_id += 1
-        req_id = f"c{self._next_id}"
+        with self._acks_lock:       # scene turns send requests from their own thread
+            self._next_id += 1
+            req_id = f"c{self._next_id}"
         msg = {"id": req_id, "type": type_}
         msg.update(fields)
         waiter = queue.Queue(maxsize=1)

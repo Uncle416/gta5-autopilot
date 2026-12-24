@@ -1,45 +1,87 @@
-"""Local spatial ground truth for manual comparison only. Not imported by the planner."""
+"""Spatial ground truth from the game: a short summary for scene answers, and a manual viewer."""
 import argparse
 import json
 import math
-
-from .gazetteer import Gazetteer
-from tools.gta_client import GameClient, GameConnectionError, NoAck
 
 
 def compare(snapshot, places, radius=300):
     ego = snapshot["ego"]
     result = []
     for p in places:
-        dx, dy = (p[k] - ego["pos"][k] for k in ("x", "y"))
-        distance = math.hypot(dx, dy)
+        ahead, right, distance = _relative(ego, {"pos": p})
         if distance > radius:
             continue
-        ahead = dx * ego["forward"]["x"] + dy * ego["forward"]["y"]
-        right = dx * ego["right"]["x"] + dy * ego["right"]["y"]
         result.append({"id": p["id"], "name": p["name"], "verified": bool(p.get("verified")),
                        "distance_m": round(distance, 1), "forward_m": round(ahead, 1),
                        "right_m": round(right, 1)})
     return sorted(result, key=lambda item: item["distance_m"])
 
 
-def snapshot(client):
-    ack = client.request("get_spatial", timeout=4)
+def _relative(ego, item):
+    """(metres ahead, metres to the right, distance) in the plane of our own car."""
+    dx, dy = (item["pos"][k] - ego["pos"][k] for k in "xy")
+    return (dx * ego["forward"]["x"] + dy * ego["forward"]["y"],
+            dx * ego["right"]["x"] + dy * ego["right"]["y"], math.hypot(dx, dy))
+
+
+def _place(ahead, right):
+    side = "" if abs(right) < 2 else "右" if right > 0 else "左"
+    if abs(ahead) < 4:
+        return side + "侧" if side else "紧邻"
+    if not side:
+        return "正前方" if ahead > 0 else "正后方"
+    return side + ("前方" if ahead > 0 else "后方")
+
+
+def _motion(ego, item):
+    v = item["velocity"]
+    speed = math.hypot(v["x"], v["y"])
+    if speed < .5:
+        return "静止"
+    along = (v["x"] * ego["forward"]["x"] + v["y"] * ego["forward"]["y"]) / speed
+    heading = "同向" if along > .7 else "对向" if along < -.7 else "横向"
+    return f"{heading} {speed * 3.6:.0f} km/h"
+
+
+def describe(data):
+    """Chinese summary of nearby traffic, relative to our own car. Occlusion is unknown."""
+    ego, vehicles = data["ego"], data["vehicles"]
+    # Plugins before 2026-12-24 20:00 also list drivers as pedestrians, at their vehicle's position.
+    walkers = [p for p in data["peds"] if all(p["pos"] != v["pos"] for v in vehicles)]
+    seen, unseen = [], []
+    for v in vehicles:
+        ahead, right, distance = _relative(ego, v)
+        (seen if v["screen"] else unseen).append(f"{_place(ahead, right)}约 {distance:.0f} 米{_motion(ego, v)}")
+    lines = [f"游戏实测（提问时，不含本车；方位以本车车头为准）：本车 {ego['speed_mps'] * 3.6:.0f} km/h。",
+             f"镜头范围内 {len(seen)} 辆车" + ("：" + "；".join(seen) if seen else "") + "。",
+             f"镜头范围外 {len(unseen)} 辆车" + ("：" + "；".join(unseen) if unseen else "") + "。",
+             f"50 米内车外行人 {len(walkers)} 名，其中镜头范围内 {sum(bool(p['screen']) for p in walkers)} 名。"]
+    if len(vehicles) >= 10:
+        lines.append("只列出 100 米内最近的 10 辆，可能还有更多。")
+    return "\n".join(lines)
+
+
+def snapshot(client, timeout=4):
+    ack = client.request("get_spatial", timeout=timeout)
     if not ack.get("ok") or not isinstance(ack.get("spatial"), dict):
         raise ValueError("空间接口未就绪：" + str(ack.get("error", "missing snapshot")))
     return ack["spatial"]
 
 
 def main():
+    from .gazetteer import Gazetteer
+    from tools.gta_client import GameClient, GameConnectionError, NoAck
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--places", action="store_true", help="compare nearby gazetteer entries locally")
     args = parser.parse_args()
     try:
         with GameClient("127.0.0.1", 21556) as client:
             data = snapshot(client)
+        summary = describe(data)
         if args.places:
             data["nearby_places"] = compare(data, Gazetteer().places.values())
         print(json.dumps(data, ensure_ascii=False, indent=2))
+        print(summary)
     except (GameConnectionError, NoAck, ValueError, OSError) as exc:
         parser.exit(1, str(exc) + "\n")
 

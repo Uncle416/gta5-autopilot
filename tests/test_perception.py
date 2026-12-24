@@ -180,3 +180,26 @@ class PlannerTests(unittest.TestCase):
         self.nav.chat.return_value = status
         self.assertEqual(self.run_turn("我们前面到哪了").action, "status")
         self.camera.answer.assert_not_called()
+
+    def test_measurements_reach_only_the_planner(self):
+        self.nav.chat.side_effect = [call("inspect_scene", focus="车辆"), call("say", text="前方有两辆车。")]
+        scene = SceneTurn("前面有几辆车", self.ctx, self.gaz, self.nav, self.camera, None,
+                          lambda: True, lambda: "游戏实测：镜头范围内 2 辆车。")
+        interpret(scene.text, self.ctx, self.gaz, self.nav, scene)
+        self.assertIn("2 辆车", self.nav.chat.call_args.args[0][-1]["content"])
+        self.assertNotIn("实测", self.camera.answer.call_args.args[0])
+        self.assertNotIn("实测", str(scene.observation))
+
+    def test_measurement_failure_keeps_the_visual_answer(self):
+        from agent.core import NoAck
+        a = Agent(self.gaz, self.nav, lambda s: None, async_llm=False, vision=self.camera)
+        self.addCleanup(a.close)
+        a.client = Mock(connected=True, last_state={"nav": "idle"})
+        for result in ({"side_effect": NoAck("paused")}, {"return_value": {"ok": False, "error": "unknown_type"}},
+                       {"return_value": {"ok": True, "spatial": {}}}):
+            a.client.request = Mock(**result)
+            self.assertIsNone(a._surroundings())
+        self.nav.chat.side_effect = [call("inspect_scene", focus="车辆"), call("say", text="有车。")]
+        a.submit("前面有几辆车")
+        self.assertEqual(a.client.note.call_args_list[1].kwargs,
+                         {"type": "look", "trigger": "planner", "seen": True, "measured": False})

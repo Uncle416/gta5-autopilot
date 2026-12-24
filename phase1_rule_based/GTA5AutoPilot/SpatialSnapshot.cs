@@ -80,7 +80,8 @@ namespace GTA5AutoPilot
                 },
                 ["roads"] = roads,
                 ["vehicles"] = Nearby(World.GetNearbyVehicles(pos, 100f), ego, player, pos),
-                ["peds"] = Nearby(World.GetNearbyPeds(pos, 50f), ego, player, pos),
+                ["peds"] = Nearby(World.GetNearbyPeds(pos, 50f)
+                    .Where(p => p != null && p.Exists() && !p.IsInVehicle()).ToArray(), ego, player, pos),
                 ["props"] = Nearby(World.GetNearbyProps(pos, 70f), ego, player, pos)
             };
         }
