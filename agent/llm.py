@@ -8,8 +8,8 @@ Configuration comes from environment variables (never put keys in code or in git
     DEEPSEEK_MODEL       default "deepseek-flash"
     DEEPSEEK_BASE_URL    default "https://api.deepseek.com"
     QWEN_MODEL           default "qwen-plus"
-    QWEN_BASE_URL        default "https://dashscope.aliyuncs.com/compatible-mode/v1"
-                         (Singapore keys: https://dashscope-intl.aliyuncs.com/compatible-mode/v1)
+    QWEN_BASE_URL        default "https://dashscope-intl.aliyuncs.com/compatible-mode/v1" (Singapore)
+                         (Beijing keys: https://dashscope.aliyuncs.com/compatible-mode/v1)
     LLM_TIMEOUT          seconds per provider attempt, default 12
 
 Model names and endpoints change; the defaults were checked against the vendors'
@@ -25,6 +25,23 @@ import socket
 import urllib.parse
 import urllib.error
 import urllib.request
+
+
+QWEN_SINGAPORE = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+QWEN_BEIJING = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+
+
+def ask_qwen_url():
+    """The one region question. Keys do not work across regions, so an unclear answer is asked again."""
+    if os.getenv("QWEN_BASE_URL"):
+        return os.environ["QWEN_BASE_URL"]
+    while True:
+        answer = input("千问（百炼）地域 [回车 新加坡 / B 北京] > ").strip().lower()
+        if answer in ("", "2", "i"):        # "2" and "I" meant Singapore in earlier versions
+            return QWEN_SINGAPORE
+        if answer == "b":
+            return QWEN_BEIJING
+        print("请直接回车选新加坡，或输入 B 选北京。")
 
 
 class LLMError(Exception):
@@ -249,7 +266,7 @@ def chain_from_env(env=None):
             extra_body={"thinking": {"type": "disabled"}}, tool_choice="required")
     if env.get("DASHSCOPE_API_KEY"):
         available["qwen"] = Provider(
-            "qwen", env.get("QWEN_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1"),
+            "qwen", env.get("QWEN_BASE_URL") or QWEN_SINGAPORE,
             env["DASHSCOPE_API_KEY"], env.get("QWEN_MODEL", "qwen-plus"), timeout)
     order = [n.strip() for n in env.get("LLM_ORDER", "deepseek,qwen").split(",") if n.strip()]
     return LLMChain([available[n] for n in order if n in available])

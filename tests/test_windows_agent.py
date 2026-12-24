@@ -109,6 +109,21 @@ class WindowsAgentTests(unittest.TestCase):
         self.assertEqual(log_status(LLMError("timeout", "deepseek no answer")), "timeout")
 
 
+class RegionTests(unittest.TestCase):
+    def test_both_prompts_default_to_singapore(self):
+        from agent import vision, windows
+        from agent.llm import QWEN_BEIJING, QWEN_SINGAPORE
+        cases = [([""], QWEN_SINGAPORE), (["2"], QWEN_SINGAPORE), (["I"], QWEN_SINGAPORE),
+                 (["b"], QWEN_BEIJING), (["1", "B"], QWEN_BEIJING)]
+        for answers, url in cases:
+            with patch.dict("os.environ", {"DASHSCOPE_API_KEY": "mock"}, clear=True), patch("builtins.print"), \
+                    patch("sys.stdin.isatty", return_value=True), patch("getpass.getpass", return_value=""):
+                with self.subTest(answers), patch("builtins.input", side_effect=answers):
+                    self.assertEqual(windows.credentials().providers[0].base_url, url)
+                with self.subTest(answers), patch("builtins.input", side_effect=answers):
+                    self.assertEqual(vision.separate_model().base_url, url)
+
+
 class ProxyTests(unittest.TestCase):
     def test_request_through_proxy_still_names_the_target(self):
         import urllib.request
