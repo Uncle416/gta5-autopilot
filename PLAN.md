@@ -1,5 +1,7 @@
 # GTA V 自然语言自动驾驶 Mod 开发文档
 
+> 历史文档：其中的 LlamaSharp、`Modules/`、`Debug/`、`NativeWrappers/` 等旧模块已于 2026-12-24 删除，现状以 README 为准。
+
 ## 项目概述
 
 在 GTA V 中开发一个**自然语言多点导航自动驾驶 mod**。利用 GTA V 原生 AI 驾驶 API（`TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE`），配合嵌入式 LLM（LlamaSharp + GGUF）实现自然语言导航解析，支持多点途经、红绿灯合规、自动刹车停靠。

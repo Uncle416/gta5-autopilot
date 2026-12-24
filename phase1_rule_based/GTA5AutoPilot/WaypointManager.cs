@@ -39,7 +39,6 @@ namespace GTA5AutoPilot
         private int _currentIndex = -1;
 
         public NavigateState State { get; private set; } = NavigateState.Idle;
-        public int CurrentIndex => _currentIndex;
         public int TotalCount => _waypoints.Count;
         public IReadOnlyList<Waypoint> Waypoints => _waypoints;
         public string CurrentWaypointName =>
@@ -213,13 +212,6 @@ namespace GTA5AutoPilot
             float dist = Distance2D(vehicle.Position, GetCurrentDestination());
             string prefix = State == NavigateState.Stuck ? "STUCK " : "";
             return $"{prefix}-> {CurrentWaypointName} | {dist:F0}m | {TotalCount} left";
-        }
-
-        public string GetNextWaypointName()
-        {
-            if (_waypoints.Count > 0)
-                return _waypoints[0].Name;
-            return "";
         }
 
         public string GetCurrentPrompt()

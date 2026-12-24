@@ -1,5 +1,7 @@
 # Phase 1 Status — 2026-05-06
 
+> 历史文档：其中的 LlamaSharp、`Modules/`、`Debug/`、`NativeWrappers/` 等旧模块已于 2026-12-24 删除，现状以 README 为准。
+
 ## 当前状态：AI 原生驾驶 API 可用 ✅
 
 `TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE` 在 SHVDN Enhanced v3 中**可以工作**，车子能沿道路自动驾驶到地图标记点。

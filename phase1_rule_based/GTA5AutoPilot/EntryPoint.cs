@@ -5,7 +5,6 @@ using System.Windows.Forms;
 using GTA;
 using GTA.Math;
 using GTA.Native;
-using GTA5AutoPilot.Modules;
 using GTA5AutoPilot.Networking;
 using Newtonsoft.Json.Linq;
 
@@ -13,16 +12,6 @@ namespace GTA5AutoPilot
 {
     public class EntryPoint : Script
     {
-        public static EntryPoint Instance { get; private set; }
-        public bool AutoPilotEnabled => _autoPilotEnabled;
-        public CollisionPredictor CollisionPredictor => _collisionPredictor;
-        public WaypointManager WaypointManager => _waypointManager;
-
-        private VehicleController _vehicleCtrl;
-        private PathNavigator _pathNav;
-        private CollisionPredictor _collisionPredictor;
-        private EntityDetector _entityDetector;
-
         private WaypointManager _waypointManager;
         private TcpCommandServer _tcpServer;
 
@@ -87,17 +76,11 @@ namespace GTA5AutoPilot
 
         public EntryPoint()
         {
-            Instance = this;
             Tick += OnTick;
             KeyDown += OnKeyDown;
             KeyUp += OnKeyUp;
             Aborted += OnAborted;
             Interval = 0;
-
-            _vehicleCtrl = new VehicleController();
-            _pathNav = new PathNavigator();
-            _collisionPredictor = new CollisionPredictor();
-            _entityDetector = new EntityDetector();
 
             _waypointManager = new WaypointManager();
 
@@ -230,7 +213,6 @@ namespace GTA5AutoPilot
                     // Stopped (or gave up waiting) — process arrival
                     Function.Call(Hash.SET_VEHICLE_FORWARD_SPEED, vehicle, 0f);
                     _arrivalStopping = false;
-                    _vehicleCtrl.Release();
                     ResetRecovery();
                     FinishArrival();
                 }
@@ -504,7 +486,6 @@ namespace GTA5AutoPilot
         {
             if (!_waypointManager.MarkStuck()) return;
             Function.Call(Hash.CLEAR_PED_TASKS, driver);
-            _vehicleCtrl.Release();
             Emit("stuck", new JObject
             {
                 ["stop"] = StopJson(target),
@@ -563,7 +544,6 @@ namespace GTA5AutoPilot
             bool owning = _autoPilotEnabled &&
                           (_waypointManager.State == NavigateState.Driving || _arrivalStopping);
             _arrivalStopping = false;
-            _vehicleCtrl.Release();
             if (!owning) return;
             var ped = Game.Player.Character;
             if (ped != null && ped.Exists())
@@ -579,8 +559,6 @@ namespace GTA5AutoPilot
             if (error != null) return false;
 
             if (_missionId == null) _missionId = NewLocalMissionId();
-            var v = Game.Player.Character.CurrentVehicle;
-            if (v != null && v.Exists()) _pathNav.Reset(v);
             _autoPilotEnabled = true;
             _blockedReason = null;
             _waypointManager.StartNavigation();
@@ -609,8 +587,6 @@ namespace GTA5AutoPilot
                     if (state == NavigateState.Driving)
                     {
                         // Resume a paused leg.
-                        var v = Game.Player.Character.CurrentVehicle;
-                        if (v != null && v.Exists()) _pathNav.Reset(v);
                         _needsIssue = true;
                         ResetRecovery();
                         _arrivalStopping = false;
