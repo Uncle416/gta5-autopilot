@@ -79,6 +79,8 @@ namespace GTA5AutoPilot
         private DriveProfile Profile => DriveProfile.All[_profileIndex];
         private readonly ArrivalWatch _near = new ArrivalWatch();
         private bool _atLight;
+        private bool _queued;
+        private long _queueCheckMs;
         private int _suppressStatusTicks;
 
         private const string LogPath = "scripts/GTA5AutoPilot.log";
@@ -256,7 +258,8 @@ namespace GTA5AutoPilot
                         StartProgressWindow(distToDest);
                         Emit("recovery", new JObject { ["action"] = "resume" });
                     }
-                    var step = _recovery.Update(_clockMs, pos.X, pos.Y, vehicle.Speed, distToDest, atLight);
+                    var step = _recovery.Update(_clockMs, pos.X, pos.Y, vehicle.Speed, distToDest, atLight,
+                                                !atLight && QueuedBehindDriver(vehicle));
                     // Issue task once, reissue only if genuinely not progressing.
                     // NPCs drive well because their task isn't constantly reset.
                     bool shouldIssue = false;
@@ -274,7 +277,7 @@ namespace GTA5AutoPilot
                         bool standingStill = vehicle.Speed < 1f;                  // red light / traffic, or wedged
                         bool safetyTimeout = _clockMs - _lastIssueMs > Configuration.TaskSafetyReissueMs;
 
-                        if (atLight) shouldIssue = false;
+                        if (atLight || _recovery.Queuing) shouldIssue = false;
                         else if (!makingProgress && !standingStill) shouldIssue = true;
                         else if (safetyTimeout) shouldIssue = true;   // unchanged from the verified baseline
 
@@ -376,6 +379,34 @@ namespace GTA5AutoPilot
         {
             _recovery.Reset();
             _reverseUntil = 0;
+        }
+
+        // True behind a stopped car in our lane that has a driver. Parked cars have none and do not count.
+        private bool QueuedBehindDriver(Vehicle vehicle)
+        {
+            if (vehicle.Speed >= 1f) { _queued = false; _queueCheckMs = 0; return false; }
+            if (_clockMs < _queueCheckMs) return _queued;
+            _queueCheckMs = _clockMs + 500;
+            _queued = false;
+            float front = vehicle.Model.Dimensions.Item2.Y;
+            foreach (var other in World.GetNearbyVehicles(vehicle.Position, 25f))
+            {
+                if (other == null || !other.Exists() || other == vehicle || other.Speed >= 1f) continue;
+                Vector3 offset = other.Position - vehicle.Position;
+                float ahead = Vector3.Dot(offset, vehicle.ForwardVector);
+                float gap = ahead - front + other.Model.Dimensions.Item1.Y;     // rear extent is negative
+                if (ahead <= 0 || gap > 8f || System.Math.Abs(offset.Z) > 3f ||
+                    System.Math.Abs(Vector3.Dot(offset, vehicle.RightVector)) > 2f ||
+                    Vector3.Dot(other.ForwardVector, vehicle.ForwardVector) < 0.7f) continue;
+                Ped driver = other.Driver;
+                if ((driver != null && driver.Exists() && driver.IsAlive) ||
+                    Function.Call<bool>(Hash.IS_ENTITY_ATTACHED_TO_ANY_VEHICLE, other))   // trailer
+                {
+                    _queued = true;
+                    break;
+                }
+            }
+            return _queued;
         }
 
         // Synchronous probes only on the second recovery attempt. Unknown results veto reversing.
@@ -1058,6 +1089,7 @@ namespace GTA5AutoPilot
                 ["target_kmh"] = Profile.Kmh,
                 ["drive_flags"] = Profile.Flags,
                 ["at_light"] = _atLight,
+                ["queuing"] = _recovery.Queuing,
                 ["near_parked_ms"] = _near.ParkedMs,
             };
 

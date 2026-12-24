@@ -29,6 +29,18 @@ class DrivingRulesTest
         r.Update(12000,0,0,0,100,false);
         r.Update(23999,0,0,0,100,true);
         Require(r.Update(24000,0,0,0,100,false)==RecoveryStep.None,"red cancels escalation");
+        // Queue behind a stopped driver: patient for 60 s, then the usual steps, same stuck limit.
+        r.Reset();
+        for (int t=0;t<60000;t+=500)
+            Require(r.Update(t,0,0,0,100,false,true)==RecoveryStep.None && r.Queuing,"patient in queue");
+        Require(r.Update(71000,0,0,0,100,false,true)==RecoveryStep.None && !r.Queuing,"patience ends");
+        Require(r.Update(71500,0,0,0,100,false,true)==RecoveryStep.Replan,"replan after patience");
+        Require(r.Update(83500,0,0,0,100,false,true)==RecoveryStep.CheckReverse,"then check clearance");
+        Require(r.Update(90000,0,0,0,100,false,true)==RecoveryStep.Stuck,"queue does not hide stuck");
+        r.Reset();
+        for (int t=0;t<=30000;t+=500) r.Update(t,0,0,0,100,false,true);
+        Require(r.Update(41999,0,0,0,100,false,false)==RecoveryStep.None,"grace after queue moves");
+        Require(r.Update(42000,0,0,0,100,false,false)==RecoveryStep.Replan,"replan if still not moving");
         var w = new ArrivalWatch();
         for (int t=0;t<=100000;t+=100)
             Require(!w.Update(t, 34, 0, 0, 0, true), "red light");

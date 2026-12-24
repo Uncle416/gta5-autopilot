@@ -27,25 +27,31 @@ namespace GTA5AutoPilot
     internal sealed class RecoveryWatch
     {
         internal const int ReverseMs = 600;
-        private long since = -1;
+        private long since = -1, idleSince;
         private float ax, ay;
         private int stage;
         internal long StationaryMs { get; private set; }
+        internal bool Queuing { get; private set; }
 
-        internal void Reset() { since = -1; StationaryMs = 0; stage = 0; }
+        internal void Reset() { since = -1; StationaryMs = 0; stage = 0; Queuing = false; }
 
-        internal RecoveryStep Update(long now, float x, float y, float speed, float distance, bool light)
+        // The game reports "stopped at lights" unreliably for cars further back in a queue, so a
+        // stopped driver right ahead also holds back recovery. The stuck timeout is not extended.
+        internal RecoveryStep Update(long now, float x, float y, float speed, float distance, bool light,
+                                     bool queued = false)
         {
             float dx = x - ax, dy = y - ay;
             if (light || dx * dx + dy * dy >= 4f) Reset();
             if (light) return RecoveryStep.None;
-            if (since < 0) { since = now; ax = x; ay = y; }
+            if (since < 0) { since = idleSince = now; ax = x; ay = y; }
             StationaryMs = now - since;
+            Queuing = queued && StationaryMs < Configuration.QueuePatienceMs;
+            if (Queuing) { idleSince = now; stage = 0; }
             if (speed >= 0.5f) return RecoveryStep.None;
             if (StationaryMs >= Configuration.StuckStationaryMs) return RecoveryStep.Stuck;
             if (distance <= Configuration.NearDestinationRadius) return RecoveryStep.None;
-            if (stage == 0 && StationaryMs >= 12000) { stage = 1; return RecoveryStep.Replan; }
-            if (stage == 1 && StationaryMs >= 24000) { stage = 2; return RecoveryStep.CheckReverse; }
+            if (stage == 0 && now - idleSince >= 12000) { stage = 1; return RecoveryStep.Replan; }
+            if (stage == 1 && now - idleSince >= 24000) { stage = 2; return RecoveryStep.CheckReverse; }
             return RecoveryStep.None;
         }
     }
