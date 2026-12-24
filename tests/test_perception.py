@@ -167,3 +167,16 @@ class PlannerTests(unittest.TestCase):
         from agent.perception import PROMISE
         for text in ("前方白车已减速，车流较慢。", "右侧有快餐店，我看不清招牌。", "你会看到前面的车变慢。"):
             self.assertIsNone(PROMISE.search(text), text)
+
+    def test_scene_question_is_not_trip_status(self):
+        # Both DeepSeek replies in the 2026-12-24 19:41 run were control(status).
+        status = call("control", action="status")
+        self.nav.chat.side_effect = [status, call("say", text="前车刚刚刹车。")]
+        self.assertEqual(self.run_turn("刚才发生了什么").text, "前车刚刚刹车。")
+        self.camera.answer.assert_called_once()
+
+        self.camera.answer.reset_mock()
+        self.nav.chat.side_effect = None
+        self.nav.chat.return_value = status
+        self.assertEqual(self.run_turn("我们前面到哪了").action, "status")
+        self.camera.answer.assert_not_called()
