@@ -52,8 +52,7 @@ def main():
         print(f"已连接游戏 {args.host}:{args.port}")
     else:
         print(f"现在连不上游戏 {args.host}:{args.port}（游戏没开、mod 没加载或游戏暂停中）。我会在你下指令时再提示。")
-        import threading
-        threading.Thread(target=agent._reconnect_loop, daemon=True).start()
+        agent.start_reconnect()
 
     try:
         while True:

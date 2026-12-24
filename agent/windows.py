@@ -144,19 +144,21 @@ def main():
     chain.on_attempt = attempt
     agent = Agent(gaz, chain if chain.providers else None, lambda s: print('\n导航> ' + s, flush=True),
                   log_path=str(folder / ('agent-' + stamp + '.jsonl')),
-                  confirm=True, reconnect=False, dwell_s=4, game_input=True)
+                  confirm=True, reconnect=True, dwell_s=4, game_input=True, preview_places=True)
     try:
-        while not agent.connect():
-            input('未连接游戏，进入故事模式后回车重试。')
-        record('TCP connected')
-        print('请保持游戏运行，切出时不要暂停。断线后请重新启动助手。')
+        if agent.connect():
+            record('TCP connected')
+            agent.submit('状态')
+        else:
+            print('等待游戏连接，进入故事模式后会自动重试。')
+            agent.start_reconnect()
+        print('请保持游戏运行，切出时不要暂停。断线后自动重连，不重发旧指令。')
         if gaz.get('A') and gaz.get('B'):
             print('输入「先去B点，再回A点」，核对路线后输入「确认」。')
         else:
             print('A、B 点未采集齐全。可在两处停车后分别运行 python tools/smoke_test.py capture A 和 capture B，再重启助手。')
         print('可输入「状态」「停下」「退出」。')
         print('Num6 可说「慢慢开」「开快点」「运动模式」。切换风格需要确认。')
-        agent.submit('状态')
         while True:
             line = input('你> ').strip()
             if line == '退出':

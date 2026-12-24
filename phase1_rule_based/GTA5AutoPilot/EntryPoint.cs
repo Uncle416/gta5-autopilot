@@ -48,8 +48,8 @@ namespace GTA5AutoPilot
         private long _lastIssueMs;
         private long _windowStartMs;
         private float _windowStartDist;
-        private Vector3 _windowStartPos;
-        private long _stationaryMs;        // consecutive time without real movement
+        private readonly RecoveryWatch _recovery = new RecoveryWatch();
+        private long _reverseUntil;
         private int _legRetries;
 
         // Arrival braking
@@ -205,7 +205,7 @@ namespace GTA5AutoPilot
                 {
                     Emit("unblocked");
                     _needsIssue = true;   // the old native task is gone; issue a fresh one
-                    _stationaryMs = 0;
+                    ResetRecovery();
                 }
             }
             if (blocked != null) { _near.Reset(); _atLight = false; _statusCounter++; return; }
@@ -228,7 +228,7 @@ namespace GTA5AutoPilot
                     Function.Call(Hash.SET_VEHICLE_FORWARD_SPEED, vehicle, 0f);
                     _arrivalStopping = false;
                     _vehicleCtrl.Release();
-                    _stationaryMs = 0;
+                    ResetRecovery();
                     FinishArrival();
                 }
                 return; // skip driving logic while braking
@@ -247,7 +247,16 @@ namespace GTA5AutoPilot
                     bool atLight = vehicle.Speed < 1f &&
                         Function.Call<bool>(Hash.IS_VEHICLE_STOPPED_AT_TRAFFIC_LIGHTS, vehicle);
                     _atLight = atLight;
-                    if (atLight || vehicle.Speed >= 1f) _stationaryMs = 0;
+                    if (_needsIssue) ResetRecovery();
+                    if (_reverseUntil != 0)
+                    {
+                        if (_clockMs < _reverseUntil && !atLight && vehicle.Speed < 2.5f) return;
+                        _reverseUntil = 0;
+                        IssueDriveTask(driver, vehicle, dest);
+                        StartProgressWindow(distToDest);
+                        Emit("recovery", new JObject { ["action"] = "resume" });
+                    }
+                    var step = _recovery.Update(_clockMs, pos.X, pos.Y, vehicle.Speed, distToDest, atLight);
                     // Issue task once, reissue only if genuinely not progressing.
                     // NPCs drive well because their task isn't constantly reset.
                     bool shouldIssue = false;
@@ -256,13 +265,11 @@ namespace GTA5AutoPilot
                         _near.Reset();
                         _needsIssue = false;
                         shouldIssue = true;
-                        StartProgressWindow(pos, distToDest);
+                        StartProgressWindow(distToDest);
                     }
                     else if (_clockMs - _windowStartMs >= Configuration.ProgressCheckMs)
                     {
-                        long windowMs = _clockMs - _windowStartMs;
                         float progress = _windowStartDist - distToDest;           // positive = closer
-                        float moved = WaypointManager.Distance2D(pos, _windowStartPos);
                         bool makingProgress = progress > 3f;
                         bool standingStill = vehicle.Speed < 1f;                  // red light / traffic, or wedged
                         bool safetyTimeout = _clockMs - _lastIssueMs > Configuration.TaskSafetyReissueMs;
@@ -271,12 +278,22 @@ namespace GTA5AutoPilot
                         else if (!makingProgress && !standingStill) shouldIssue = true;
                         else if (safetyTimeout) shouldIssue = true;   // unchanged from the verified baseline
 
-                        if (!atLight && moved < Configuration.StationaryMoveThreshold) _stationaryMs += windowMs;
-                        else _stationaryMs = 0;
-
-                        StartProgressWindow(pos, distToDest);
+                        StartProgressWindow(distToDest);
                     }
 
+                    if (step == RecoveryStep.CheckReverse && CanBackUp(driver, vehicle))
+                    {
+                        Function.Call(Hash.TASK_VEHICLE_TEMP_ACTION, driver, vehicle, 22, RecoveryWatch.ReverseMs);
+                        _reverseUntil = _clockMs + RecoveryWatch.ReverseMs;
+                        Emit("recovery", new JObject { ["action"] = "reverse" });
+                        return;
+                    }
+                    if (step == RecoveryStep.Replan || step == RecoveryStep.CheckReverse)
+                    {
+                        shouldIssue = true;
+                        Emit("recovery", new JObject { ["action"] = "replan",
+                            ["stationary_ms"] = _recovery.StationaryMs });
+                    }
                     if (shouldIssue) IssueDriveTask(driver, vehicle, dest);
 
                     bool reached = !atLight && distToDest < Configuration.DestinationArrivalRadius;
@@ -292,7 +309,7 @@ namespace GTA5AutoPilot
                         _arrivalStopStartMs = _clockMs;
                         Function.Call(Hash.CLEAR_PED_TASKS, driver);
                     }
-                    else if (_stationaryMs >= Configuration.StuckStationaryMs)
+                    else if (step == RecoveryStep.Stuck)
                     {
                         EnterStuck(driver, target, distToDest);
                     }
@@ -349,11 +366,60 @@ namespace GTA5AutoPilot
             _clockMs += dt;
         }
 
-        private void StartProgressWindow(Vector3 pos, float distToDest)
+        private void StartProgressWindow(float distToDest)
         {
             _windowStartMs = _clockMs;
-            _windowStartPos = pos;
             _windowStartDist = distToDest;
+        }
+
+        private void ResetRecovery()
+        {
+            _recovery.Reset();
+            _reverseUntil = 0;
+        }
+
+        // Synchronous probes only on the second recovery attempt. Unknown results veto reversing.
+        private static bool? Probe(Vehicle vehicle, Vector3 from, Vector3 to, int mask)
+        {
+            var a = vehicle.GetOffsetPosition(from);
+            var b = vehicle.GetOffsetPosition(to);
+            int test = Function.Call<int>(Hash.START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE,
+                a.X, a.Y, a.Z, b.X, b.Y, b.Z, mask, vehicle, 0);
+            using (var hit = new OutputArgument())
+            using (var end = new OutputArgument())
+            using (var normal = new OutputArgument())
+            using (var entity = new OutputArgument())
+            {
+                int result = Function.Call<int>(Hash.GET_SHAPE_TEST_RESULT, test, hit, end, normal, entity);
+                if (result != 2) return null;
+                return hit.GetResult<bool>();
+            }
+        }
+
+        private static bool CanBackUp(Ped driver, Vehicle v)
+        {
+            if (!v.Model.IsCar || !v.IsOnAllWheels || v.Driver != driver ||
+                Function.Call<bool>(Hash.IS_VEHICLE_ATTACHED_TO_TRAILER, v)) return false;
+            var bounds = v.Model.Dimensions;
+            float front = bounds.Item2.Y, rear = bounds.Item1.Y, width = bounds.Item2.X;
+            if (front <= 0 || rear >= 0 || front - rear > 6f || width <= 0 || width > 1.3f) return false;
+            foreach (var other in World.GetNearbyVehicles(v.Position, 9f))
+                if (other != v) return false;
+            foreach (var ped in World.GetNearbyPeds(v.Position, 9f))
+                if (ped != driver) return false;
+
+            bool wall = false;
+            float z = bounds.Item1.Z + 0.55f;
+            foreach (float x in new[] { -width * .85f, 0f, width * .85f })
+            {
+                // Static world in front, clear space and solid ground behind.
+                if (Probe(v, new Vector3(x, front - .8f, z), new Vector3(x, front + .8f, z), 1) == true)
+                    wall = true;
+                if (Probe(v, new Vector3(x, rear + .3f, z), new Vector3(x, rear - 4f, z), 511) != false ||
+                    Probe(v, new Vector3(x, rear - 3f, z), new Vector3(x, rear - 3f, z - 1.3f), 1) != true)
+                    return false;
+            }
+            return wall;
         }
 
         private void IssueDriveTask(Ped driver, Vehicle vehicle, Vector3 dest)
@@ -411,10 +477,10 @@ namespace GTA5AutoPilot
             {
                 ["stop"] = StopJson(target),
                 ["dist_m"] = Round1(distToDest),
-                ["stationary_ms"] = _stationaryMs,
+                ["stationary_ms"] = _recovery.StationaryMs,
                 ["retries"] = _legRetries,
             });
-            _stationaryMs = 0;
+            ResetRecovery();
             GTA.UI.Screen.ShowSubtitle($"Stuck on the way to {target.Name}. Num1 retry / Num2 stop", 5000);
             _suppressStatusTicks = 150;
         }
@@ -446,7 +512,7 @@ namespace GTA5AutoPilot
         {
             if (!isRetry) _legRetries = 0;
             _needsIssue = true;
-            _stationaryMs = 0;
+            ResetRecovery();
             _arrivalStopping = false;
             _arrivalDisplayTimer = 0; // reset so status shows again
             SetGpsToCurrent();
@@ -461,6 +527,7 @@ namespace GTA5AutoPilot
         /// <summary>Stop the native driving task if this script owns one.</summary>
         private void EndDrivingTask()
         {
+            ResetRecovery();
             bool owning = _autoPilotEnabled &&
                           (_waypointManager.State == NavigateState.Driving || _arrivalStopping);
             _arrivalStopping = false;
@@ -513,7 +580,7 @@ namespace GTA5AutoPilot
                         var v = Game.Player.Character.CurrentVehicle;
                         if (v != null && v.Exists()) _pathNav.Reset(v);
                         _needsIssue = true;
-                        _stationaryMs = 0;
+                        ResetRecovery();
                         _arrivalStopping = false;
                         SetGpsToCurrent();
                         Emit("resumed");
@@ -621,7 +688,7 @@ namespace GTA5AutoPilot
             _autoPilotEnabled = false;
             _blockedReason = null;
             _needsIssue = false;
-            _stationaryMs = 0;
+            ResetRecovery();
             if (hadSomething) Emit("cancelled", new JObject { ["reason"] = reason });
             GTA.UI.Screen.ShowSubtitle("Stopped — queue cleared", 2000);
         }

@@ -19,7 +19,7 @@ Press **Num6** to open the conversation. Confirm a proposed route or style befor
 | Driving profiles and near-arrival timer | C# and Python | Local regression tests passed. In-game retest pending. Num4/5 select comfort, standard, sport or wild (50/80/120/180 km/h targets). Only wild omits the traffic light flag. |
 
 | Natural-language understanding accuracy | 60-case evaluation set | Measured 2026-12-01: DeepSeek (`deepseek-flash`) 59/60, median latency 0.96 s; Qwen (`qwen-plus`) 54/60, median 0.56 s, with 8 fallbacks after no valid tool call; keyword fallback (no model) 22/60. Raw results in `eval_results/`. The one case both models failed (new-13) was caused by an over-strict ambiguity check in the program; fixed, re-run pending |
-| Place database `agent/places.json` (51 places) | Yes | Coordinates not yet captured in-game; the agent refuses to navigate to unverified places by default |
+| Place database `agent/places.json` (81 places) | Yes | The Windows launcher offers [30 approximate destinations](docs/PLACES.md) after confirmation. Other unverified placeholders still require capture. |
 
 **What this project is not:** the driving itself is GTA V's built-in NPC AI (`TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE`), not a driving algorithm written here, and a list of places is not road-level path planning. The model does not see the game screen yet, so the project does not claim vision-language or end-to-end visual navigation.
 
@@ -92,14 +92,14 @@ API keys are read from environment variables only. Never commit them.
 1. Re-run `agent.eval` to confirm the new-13 fix; tune the prompt for Qwen's failure modes (unstable tool-call format, picking a place instead of asking, dropping existing stops when editing).
 2. Finish the 12-step Windows acceptance test; capture coordinates for common places.
 3. Replace the mock game with replayed real logs so tests reflect real game behaviour.
-4. Staged recovery when the car gets stuck (reverse, relax driving flags).
+4. Verify staged recovery in game. Outside the 40 m arrival zone, reissue after 12 s without movement. At 24 s check for a wall, nearby traffic and rear clearance before a brief reverse (up to 600 ms). Otherwise reissue only. Red lights reset the timer. The 90 s stuck fallback remains.
 5. **Perception:** capture game frames and add a vision-language model so the agent can describe the scene and react to it, evaluated with task success rate, latency and decision consistency.
 
 ## Known issues
 
 - While the agent holds its lock waiting for an ack, "stop" can be delayed by up to 3 seconds.
 - When the queue contains map-selected stops (no place id), the trip can only be appended to or replaced, not reordered.
-- **Connection leak on reconnect causes duplicated events (found 2026-12-01).** To reproduce, keep one `agent.cli` running while restarting `tools/mock_game.py` with `--mute-acks` and then another scenario: every game event is afterwards printed several times. Cause: in `agent/core.py`, `_reconnect_loop` calls `continue` when `get_state` gets no ack after connecting, without closing that connection or its event thread (measured under `--mute-acks`: open connections grow 1 → 2 → 3). When those stale connections drop, each one fires `disconnected` and starts its own reconnect loop. `--mute-acks` models a paused game or an open map, so this can happen in the real game too. Planned fix: close the stale client before retrying, ignore `disconnected` from clients that are no longer current, allow only one reconnect loop at a time, and add a regression test (no ack → disconnect → reconnect → each event received once).
+- **Reconnect** (2026-12-24). The CLI and Windows launcher now use a single retry loop. A failed state probe closes its socket before retrying. A restored connection checks the current trip and registers Num6 again on Windows. Unconfirmed plans and old automatic continuation timers are discarded. If disconnected at a stop, check status and continue manually.
 
 ## Requirements and in-game controls
 

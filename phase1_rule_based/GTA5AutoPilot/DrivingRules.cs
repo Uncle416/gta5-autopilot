@@ -21,6 +21,35 @@ namespace GTA5AutoPilot
         internal static int Find(string id) => System.Array.FindIndex(All, p => p.Id == id);
     }
 
+    internal enum RecoveryStep { None, Replan, CheckReverse, Stuck }
+
+    // Use actual displacement: bumping against a wall can produce noisy speed readings.
+    internal sealed class RecoveryWatch
+    {
+        internal const int ReverseMs = 600;
+        private long since = -1;
+        private float ax, ay;
+        private int stage;
+        internal long StationaryMs { get; private set; }
+
+        internal void Reset() { since = -1; StationaryMs = 0; stage = 0; }
+
+        internal RecoveryStep Update(long now, float x, float y, float speed, float distance, bool light)
+        {
+            float dx = x - ax, dy = y - ay;
+            if (light || dx * dx + dy * dy >= 4f) Reset();
+            if (light) return RecoveryStep.None;
+            if (since < 0) { since = now; ax = x; ay = y; }
+            StationaryMs = now - since;
+            if (speed >= 0.5f) return RecoveryStep.None;
+            if (StationaryMs >= Configuration.StuckStationaryMs) return RecoveryStep.Stuck;
+            if (distance <= Configuration.NearDestinationRadius) return RecoveryStep.None;
+            if (stage == 0 && StationaryMs >= 12000) { stage = 1; return RecoveryStep.Replan; }
+            if (stage == 1 && StationaryMs >= 24000) { stage = 2; return RecoveryStep.CheckReverse; }
+            return RecoveryStep.None;
+        }
+    }
+
     internal sealed class ArrivalWatch
     {
         private long since = -1;

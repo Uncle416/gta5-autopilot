@@ -93,6 +93,43 @@ class AgentTest(unittest.TestCase):
         return [s["id"] for s in self.game.queue]
 
 
+class PreviewPlaces(AgentTest):
+    def test_all_reference_names_and_aliases(self):
+        refs = [p for p in self.gaz.places.values() if p.get("approximate")]
+        self.assertEqual(len(refs), 30)
+        for p in refs:
+            for name in self.gaz.names_of(p["id"]):
+                self.assertEqual(self.gaz.find_in_text("去" + name), ([p["id"]], []), name)
+        ids, groups = self.gaz.find_in_text("去加油站")
+        self.assertEqual(ids, [])
+        self.assertEqual(len(groups[0]["candidates"]), 6)
+
+    def test_preview_always_requires_confirmation(self):
+        a = self.make(tool("propose_route", stops=["fuel_seoul"]), allow_unverified=False,
+                      confirm=False, preview_places=True)
+        a.submit("去小首尔加油站")
+        self.assertIn("未实测", self.wait_said("试导航"))
+        self.assertEqual(self.game.queue, [])
+        a.submit("好")
+        self.wait_said("正在前往")
+
+    def test_preview_does_not_unlock_placeholders(self):
+        a = self.make(tool("propose_route", stops=["fuel_seoul", "casino"]),
+                      allow_unverified=False, preview_places=True)
+        a.submit("先去小首尔加油站，再去赌场")
+        self.wait_said("还没有在游戏里实测")
+        self.assertEqual(self.game.queue, [])
+
+    def test_cancel_preview(self):
+        a = self.make(tool("propose_route", stops=["barber_sandy"]),
+                      allow_unverified=False, preview_places=True)
+        a.submit("去桑迪海岸理发店")
+        self.wait_said("试导航")
+        a.submit("不")
+        self.assertEqual(self.game.queue, [])
+        self.assertIsNone(a._pending)
+
+
 class NewRoute(AgentTest):
     def test_confirm_then_drive_all_stops_in_order(self):
         a = self.make(tool("propose_route", stops=["casino", "observatory"]))

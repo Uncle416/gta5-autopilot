@@ -1,5 +1,5 @@
 {
-  "_note": "单一地名库。verified=false 的坐标是未实测的占位值，真游戏里默认不允许导航；用 `python -m agent.capture <id>` 在游戏里采点后变为 true。",
+  "_note": "单一地名库。approximate=true 为 Windows 可确认试导航的参考位置，其余 verified=false 的坐标是未实测的占位值，真游戏里默认不允许导航；用 `python -m agent.capture <id>` 在游戏里采点后变为 true。",
   "places": [
     {"id": "lsia", "name": "洛圣都国际机场", "category": "交通", "aliases": ["国际机场", "LSIA", "Los Santos International Airport", "大机场"], "x": -1037, "y": -2737, "z": 20, "verified": false},
     {"id": "sandy_airfield", "name": "桑迪海岸机场", "category": "交通", "aliases": ["沙漠机场", "小机场", "Sandy Shores Airfield"], "x": 1740, "y": 3270, "z": 41, "verified": false},
@@ -51,7 +51,37 @@
     {"id": "lsc_burton", "name": "洛圣都改车王（伯顿）", "category": "改车", "aliases": ["市区改车王", "伯顿改车王"], "x": -360, "y": -130, "z": 38, "verified": false},
     {"id": "lsc_lsia", "name": "洛圣都改车王（机场）", "category": "改车", "aliases": ["机场改车王"], "x": -1150, "y": -2005, "z": 13, "verified": false},
     {"id": "lsc_la_mesa", "name": "洛圣都改车王（拉梅萨）", "category": "改车", "aliases": ["拉梅萨改车王"], "x": 725, "y": -1088, "z": 22, "verified": false},
-    {"id": "lsc_harmony", "name": "洛圣都改车王（和谐镇）", "category": "改车", "aliases": ["沙漠改车王", "和谐镇改车王"], "x": 1175, "y": 2640, "z": 38, "verified": false}
+    {"id": "lsc_harmony", "name": "洛圣都改车王（和谐镇）", "category": "改车", "aliases": ["沙漠改车王", "和谐镇改车王"], "x": 1175, "y": 2640, "z": 38, "verified": false},
+    {"id": "fuel_seoul", "name": "小首尔加油站", "category": "加油站", "aliases": ["小首尔油站", "小首尔gas station"], "x": -725, "y": -935, "z": 19, "verified": false, "approximate": true},
+    {"id": "fuel_city", "name": "市中心加油站", "category": "加油站", "aliases": ["市中心油站", "市中心gas station"], "x": 266, "y": -1261, "z": 29, "verified": false, "approximate": true},
+    {"id": "fuel_mirror", "name": "镜湖公园加油站", "category": "加油站", "aliases": ["镜湖公园油站", "镜湖公园gas station"], "x": 1181, "y": -331, "z": 69, "verified": false, "approximate": true},
+    {"id": "fuel_sandy", "name": "桑迪海岸加油站", "category": "加油站", "aliases": ["桑迪海岸油站", "桑迪海岸gas station"], "x": 2005, "y": 3774, "z": 32, "verified": false, "approximate": true},
+    {"id": "fuel_grape", "name": "葡萄籽加油站", "category": "加油站", "aliases": ["葡萄籽油站", "葡萄籽gas station"], "x": 1687, "y": 4929, "z": 42, "verified": false, "approximate": true},
+    {"id": "fuel_paleto", "name": "佩立托湾加油站", "category": "加油站", "aliases": ["佩立托湾油站", "佩立托湾gas station"], "x": -94, "y": 6420, "z": 31, "verified": false, "approximate": true},
+    {"id": "shop_vinewood", "name": "好麦坞便利店", "category": "便利店", "aliases": ["好麦坞超市", "好麦坞便利商店"], "x": 373, "y": 327, "z": 104, "verified": false, "approximate": true},
+    {"id": "shop_seoul", "name": "小首尔便利店", "category": "便利店", "aliases": ["小首尔超市", "小首尔便利商店"], "x": -706, "y": -914, "z": 19, "verified": false, "approximate": true},
+    {"id": "shop_mirror", "name": "镜湖公园便利店", "category": "便利店", "aliases": ["镜湖公园超市", "镜湖公园便利商店"], "x": 1165, "y": -323, "z": 69, "verified": false, "approximate": true},
+    {"id": "shop_grape", "name": "葡萄籽便利店", "category": "便利店", "aliases": ["葡萄籽超市", "葡萄籽便利商店"], "x": 1698, "y": 4923, "z": 42, "verified": false, "approximate": true},
+    {"id": "shop_grove", "name": "格罗夫街便利店", "category": "便利店", "aliases": ["格罗夫街超市", "格罗夫街便利商店"], "x": -47, "y": -1758, "z": 29, "verified": false, "approximate": true},
+    {"id": "shop_east", "name": "东部高速便利店", "category": "便利店", "aliases": ["东部高速超市", "东部高速便利商店"], "x": 2557, "y": 381, "z": 109, "verified": false, "approximate": true},
+    {"id": "clothes_city", "name": "市中心服装店", "category": "服装店", "aliases": ["市中心衣服店", "市中心服饰店"], "x": 425, "y": -806, "z": 29, "verified": false, "approximate": true},
+    {"id": "clothes_burton", "name": "伯顿服装店", "category": "服装店", "aliases": ["伯顿衣服店", "伯顿服饰店"], "x": -163, "y": -303, "z": 39, "verified": false, "approximate": true},
+    {"id": "clothes_grape", "name": "葡萄籽服装店", "category": "服装店", "aliases": ["葡萄籽衣服店", "葡萄籽服饰店"], "x": 1693, "y": 4823, "z": 41, "verified": false, "approximate": true},
+    {"id": "clothes_paleto", "name": "佩立托湾服装店", "category": "服装店", "aliases": ["佩立托湾衣服店", "佩立托湾服饰店"], "x": 4, "y": 6513, "z": 31, "verified": false, "approximate": true},
+    {"id": "clothes_chumash", "name": "丘马什服装店", "category": "服装店", "aliases": ["丘马什衣服店", "丘马什服饰店"], "x": -3171, "y": 1044, "z": 20, "verified": false, "approximate": true},
+    {"id": "clothes_harmony", "name": "和谐镇服装店", "category": "服装店", "aliases": ["和谐镇衣服店", "和谐镇服饰店"], "x": 1197, "y": 2710, "z": 37, "verified": false, "approximate": true},
+    {"id": "barber_rockford", "name": "罗克福德山理发店", "category": "理发店", "aliases": ["罗克福德山发廊", "罗克福德山理发馆"], "x": -814, "y": -184, "z": 37, "verified": false, "approximate": true},
+    {"id": "barber_davis", "name": "戴维斯理发店", "category": "理发店", "aliases": ["戴维斯发廊", "戴维斯理发馆"], "x": 137, "y": -1708, "z": 28, "verified": false, "approximate": true},
+    {"id": "barber_vespucci", "name": "威斯普奇理发店", "category": "理发店", "aliases": ["威斯普奇发廊", "威斯普奇理发馆"], "x": -1283, "y": -1117, "z": 6, "verified": false, "approximate": true},
+    {"id": "barber_mirror", "name": "镜湖公园理发店", "category": "理发店", "aliases": ["镜湖公园发廊", "镜湖公园理发馆"], "x": 1213, "y": -473, "z": 65, "verified": false, "approximate": true},
+    {"id": "barber_sandy", "name": "桑迪海岸理发店", "category": "理发店", "aliases": ["桑迪海岸发廊", "桑迪海岸理发馆"], "x": 1932, "y": 3730, "z": 32, "verified": false, "approximate": true},
+    {"id": "barber_paleto", "name": "佩立托湾理发店", "category": "理发店", "aliases": ["佩立托湾发廊", "佩立托湾理发馆"], "x": -278, "y": 6229, "z": 31, "verified": false, "approximate": true},
+    {"id": "ammo_city", "name": "市中心武器店", "category": "武器店", "aliases": ["市中心枪店", "市中心武装国度", "市中心Ammu-Nation"], "x": 23, "y": -1106, "z": 30, "verified": false, "approximate": true},
+    {"id": "ammo_seoul", "name": "小首尔武器店", "category": "武器店", "aliases": ["小首尔枪店", "小首尔武装国度", "小首尔Ammu-Nation"], "x": -662, "y": -934, "z": 22, "verified": false, "approximate": true},
+    {"id": "ammo_mesa", "name": "拉梅萨武器店", "category": "武器店", "aliases": ["拉梅萨枪店", "拉梅萨武装国度", "拉梅萨Ammu-Nation"], "x": 842, "y": -1035, "z": 28, "verified": false, "approximate": true},
+    {"id": "ammo_chumash", "name": "丘马什武器店", "category": "武器店", "aliases": ["丘马什枪店", "丘马什武装国度", "丘马什Ammu-Nation"], "x": -3173, "y": 1089, "z": 21, "verified": false, "approximate": true},
+    {"id": "ammo_east", "name": "东部高速武器店", "category": "武器店", "aliases": ["东部高速枪店", "东部高速武装国度", "东部高速Ammu-Nation"], "x": 2567, "y": 293, "z": 109, "verified": false, "approximate": true},
+    {"id": "ammo_west", "name": "西部公路武器店", "category": "武器店", "aliases": ["西部公路枪店", "西部公路武装国度", "西部公路Ammu-Nation"], "x": -1119, "y": 2700, "z": 19, "verified": false, "approximate": true}
   ],
   "ambiguous": [
     {"terms": ["机场", "airport"], "candidates": ["lsia", "sandy_airfield"], "default": "lsia"},
@@ -61,6 +91,11 @@
     {"terms": ["警察局", "警局", "派出所", "police"], "candidates": ["police_mission_row", "police_vespucci", "police_vinewood", "sheriff_sandy", "sheriff_paleto"], "default": null},
     {"terms": ["改车王", "改车厂", "改车", "修车", "改装店", "LS Customs"], "candidates": ["lsc_burton", "lsc_lsia", "lsc_la_mesa", "lsc_harmony"], "default": null},
     {"terms": ["回家", "我家", "家里", "到家", "home"], "candidates": ["michael_house", "franklin_house", "franklin_aunt", "trevor_trailer"], "default": null},
-    {"terms": ["富兰克林家", "富兰克林的家", "小富家"], "candidates": ["franklin_house", "franklin_aunt"], "default": "franklin_house"}
+    {"terms": ["富兰克林家", "富兰克林的家", "小富家"], "candidates": ["franklin_house", "franklin_aunt"], "default": "franklin_house"},
+    {"terms": ["加油站", "油站", "gas station"], "candidates": ["fuel_seoul", "fuel_city", "fuel_mirror", "fuel_sandy", "fuel_grape", "fuel_paleto"], "default": null},
+    {"terms": ["便利店", "超市", "便利商店"], "candidates": ["shop_vinewood", "shop_seoul", "shop_mirror", "shop_grape", "shop_grove", "shop_east"], "default": null},
+    {"terms": ["服装店", "衣服店", "服饰店"], "candidates": ["clothes_city", "clothes_burton", "clothes_grape", "clothes_paleto", "clothes_chumash", "clothes_harmony"], "default": null},
+    {"terms": ["理发店", "发廊", "理发馆"], "candidates": ["barber_rockford", "barber_davis", "barber_vespucci", "barber_mirror", "barber_sandy", "barber_paleto"], "default": null},
+    {"terms": ["武器店", "枪店", "武装国度", "Ammu-Nation"], "candidates": ["ammo_city", "ammo_seoul", "ammo_mesa", "ammo_chumash", "ammo_east", "ammo_west"], "default": null}
   ]
 }

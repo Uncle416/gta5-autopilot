@@ -6,6 +6,29 @@ class DrivingRulesTest
     static void Require(bool ok, string name) { if (!ok) throw new Exception(name); }
     static void Main()
     {
+        var r = new RecoveryWatch();
+        for (int t=0;t<=100000;t+=100)
+            Require(r.Update(t,0,0,0,100,true)==RecoveryStep.None,"no intervention at lights");
+        Require(r.StationaryMs==0,"red timer");
+        Require(r.Update(100100,0,0,0,100,false)==RecoveryStep.None,"green reset");
+        Require(r.Update(112099,0,0,0,100,false)==RecoveryStep.None,"not early");
+        Require(r.Update(112100,0,0,0,100,false)==RecoveryStep.Replan,"replan");
+        Require(r.Update(118100,0,0,1.2f,100,false)==RecoveryStep.None,"wheel spin");
+        Require(r.Update(124100,0,0,0,100,false)==RecoveryStep.CheckReverse,"check clearance");
+        Require(r.Update(125100,0,0,0,100,false)==RecoveryStep.None,"no repeated reverse");
+        Require(r.Update(190100,0,0,0,100,false)==RecoveryStep.Stuck,"fallback");
+        r.Reset();
+        Require(r.StationaryMs==0,"cancel resets");
+        for(int t=0;t<90000;t+=1000)
+            Require(r.Update(t,0,0,0,36,false)==RecoveryStep.None,"arrival has priority");
+        r.Reset();
+        for(int t=0;t<=100000;t+=1000)
+            Require(r.Update(t,t/3000f,0,.33f,200,false)==RecoveryStep.None,"creeping forward");
+        r.Reset();
+        r.Update(0,0,0,0,100,false);
+        r.Update(12000,0,0,0,100,false);
+        r.Update(23999,0,0,0,100,true);
+        Require(r.Update(24000,0,0,0,100,false)==RecoveryStep.None,"red cancels escalation");
         var w = new ArrivalWatch();
         for (int t=0;t<=100000;t+=100)
             Require(!w.Update(t, 34, 0, 0, 0, true), "red light");
@@ -30,6 +53,6 @@ class DrivingRulesTest
             Require(((p.Flags & 128)!=0)==(i<3),"traffic lights");
         }
         Require(DriveProfile.Find("invalid")==-1, "reject unknown");
-        Console.WriteLine("Driving profiles + arrival regression PASS");
+        Console.WriteLine("Driving profiles + recovery + arrival regression PASS");
     }
 }

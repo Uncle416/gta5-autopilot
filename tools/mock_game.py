@@ -121,6 +121,7 @@ class MockGame:
         finally:
             with self._clients_lock:
                 self._clients.pop(cid, None)
+            sock.close()
 
     def _send(self, cid, obj):
         with self._clients_lock:
@@ -132,6 +133,7 @@ class MockGame:
         except OSError:
             with self._clients_lock:
                 self._clients.pop(cid, None)
+            sock.close()
 
     def _broadcast(self, obj):
         with self._clients_lock:

@@ -6,7 +6,7 @@ GTA V Enhanced 多途经点导航原型，正在向「LLM 导航 Agent」推进�
 
 ## Windows 进展 · 2026-12-24
 
-在故事模式关闭失焦暂停，安装下方构建的插件后，双击 **Start-Navigation.cmd** 或在仓库根目录运行 `python -m agent.windows`。首次使用可以跳过两个密钥进入离线模式。配置模型后会运行可能计费的路线自检。手动输入的密钥仅用于本次会话。助手断线后需重新启动。
+在故事模式关闭失焦暂停，安装下方构建的插件后，双击 **Start-Navigation.cmd** 或在仓库根目录运行 `python -m agent.windows`。首次使用可以跳过两个密钥进入离线模式。配置模型后会运行可能计费的路线自检。手动输入的密钥仅用于本次会话。助手断线后会自动重连。
 
 在两个路边停车点分别执行 `python tools/smoke_test.py capture A` 和 `python tools/smoke_test.py capture B`，然后重启助手。采点和日志只保存在本机。未采集时可先测试「状态」。
 
@@ -20,10 +20,10 @@ GTA V Enhanced 多途经点导航原型，正在向「LLM 导航 Agent」推进�
 | 四档风格与红灯计时 | 热键、模型工具和离线短语 | 已编译并通过本地回归测试，更新后尚待真机验证 |
 
 | 自然语言理解准确率 | 有评测集（60 条） | 2026-12-01 实测：DeepSeek（`deepseek-flash`）59/60，中位延迟 0.96 秒；Qwen（`qwen-plus`）54/60，中位延迟 0.56 秒，8 次未给出合格工具调用而降级；无模型的关键词模式 22/60。原始结果在 `eval_results/`。两家共同失败的 new-13 是程序的歧义检查过严，已修复，待重跑评测确认 |
-| 地点库 `agent/places.json`（51 个地点） | 有 | 坐标全部未实测，Agent 默认拒绝导航到未实测地点 |
+| 地点库 `agent/places.json`（81 个地点） | 有 | [30 个新增门店和加油站](docs/PLACES.md) 可在 Windows 确认后试导航，其他未实测占位点仍需采点 |
 | 嵌入式 NLU（LlamaSharp + GGUF） | 有 | 冻结，不再开发，也未删除 |
 | `nlu_sidecar/`（旧的外部 NLU） | 有 | 将由 `agent/` 取代；已知 `extract_yes_no` 子串误判问题未修 |
-| 卡住后的阶梯恢复（倒车、放宽驾驶标志） | 无 | 待 Windows 实测后再做 |
+| 卡住后的分阶段脱困 | 已实现，待游戏实测 | 红灯和终点 40 米内不触发早期脱困。原地约 12 秒重发驾驶任务，24 秒检查车头固定障碍、周围人车和后方空间，条件允许时短倒最多 0.6 秒，否则只重发任务。90 秒仍卡住则沿用原重试流程。 |
 
 旧的 [PLAN.md](PLAN.md) 和 [phase1_status.md](phase1_rule_based/phase1_status.md) 只作历史参考，与本页冲突时以本页和当前源码为准。
 
@@ -99,7 +99,7 @@ python -m agent.cli
 
 - Agent 持锁等回执时，“停下”最多可能延迟 3 秒。
 - 队列里有地图选点（无 id 的站）时只能追加或整体替换，不能重排。
-- **重连时泄漏连接，导致事件重复（2026-12-01 发现）。** 复现：同一个 `agent.cli` 不重启，依次把 `tools/mock_game.py` 重启为 `--mute-acks`、再换成别的场景，之后每条游戏事件会被打印多遍。原因：`agent/core.py` 的 `_reconnect_loop` 连上后若 `get_state` 没有回执，直接 `continue` 重连，旧连接和它的事件线程没有关闭（实测 `--mute-acks` 下连接数 1 → 2 → 3 持续增长）；这些旧连接断开时各自触发 `disconnected`，又各自启动一个重连循环。`--mute-acks` 对应真实游戏里的暂停或开着地图，所以真游戏里也会发生。计划修复：重试前关闭旧连接；忽略非当前连接的 `disconnected`；保证同一时间只有一个重连循环；补一个“无回执 → 断线 → 重连后事件只收到一次”的回归测试。
+- **断线恢复（2026-12-24）**：CLI 和 Windows 助手只启动一个重连循环，状态探测失败先关闭连接，重连后核对行程并在 Windows 重新注册 Num6。断线前未确认的方案和旧连接的自动继续定时器失效。若在中途站断线，请查询状态后手动说「继续」。
 
 ## 两台电脑如何交接
 
@@ -111,7 +111,7 @@ python -m agent.cli
 
 ### 2026-12-24 Windows 交接
 
-70 项 Python 测试通过。C# Release 构建通过，4 个警告。运行 tests/DrivingRulesTest.cs 时与 Configuration.cs 和 DrivingRules.cs 一起编译。A、B 为可选的本机采点，未采点时自检使用赌场与天文台，不会发车。
+Python 回归测试通过。C# Release 构建通过，4 个警告。运行 tests/DrivingRulesTest.cs 时与 Configuration.cs 和 DrivingRules.cs 一起编译。A、B 为可选的本机采点，未采点时自检使用赌场与天文台，不会发车。
 
 ### 2026-12-01 历史交接
 

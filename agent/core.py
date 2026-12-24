@@ -34,8 +34,10 @@ BLOCK_TEXT = {
 class Agent:
     def __init__(self, gazetteer, llm, say, host="127.0.0.1", port=21556, log_path=None,
                  allow_unverified=False, confirm=True, auto_continue=True, dwell_s=3.0,
-                 max_auto_retry=1, async_llm=True, reconnect=True, ack_timeout=3.0, game_input=False):
+                 max_auto_retry=1, async_llm=True, reconnect=True, ack_timeout=3.0, game_input=False,
+                 preview_places=False):
         self.game_input = game_input
+        self.preview_places = preview_places
         self._input_client = None
         self._from_game = False
         self._answering = False
@@ -55,6 +57,10 @@ class Agent:
         self._lock = threading.RLock()
         self._epoch = 0                 # bumped on every user input; stale model results are dropped
         self._closed = False
+        self._stop = threading.Event()
+        self._connect_lock = threading.Lock()
+        self._retrying = False
+        self._probe = None
         self.client = None
         self.mission_id = None          # the mission this agent started most recently
         self._mission_counter = 0
@@ -87,28 +93,70 @@ class Agent:
     # connection
     # ------------------------------------------------------------------
     def connect(self):
-        """Connect once. Returns True/False; never raises."""
-        try:
-            client = GameClient(self.host, self.port, log_path=self.log_path).connect()
-        except GameConnectionError:
-            return False
-        with self._lock:
-            self.client = client
-            if self.game_input:
-                # No waiting on the event thread. Registration is acknowledged separately.
-                try:
-                    client.send_raw('{"type":"register_agent","id":"num6"}')
-                except GameConnectionError:
-                    client.close()
+        return self._connect_once(probe=False)
+
+    def _connect_once(self, probe):
+        # Keep probes private. Only a healthy session may consume game events.
+        with self._connect_lock:
+            with self._lock:
+                if self._closed:
                     return False
-        threading.Thread(target=self._event_loop, args=(client,), name="agent-events", daemon=True).start()
-        return True
+                if self.client and self.client.connected:
+                    return True
+                if self.client:
+                    self._detach()
+            candidate = GameClient(self.host, self.port, log_path=self.log_path)
+            installed = False
+            try:
+                candidate.connect()
+                with self._lock:
+                    if self._closed:
+                        return False
+                    self._probe = candidate
+                if probe:
+                    ack = candidate.request("get_state", timeout=self.ack_timeout)
+                    state = ack.get("state")
+                    if not ack.get("ok") or not isinstance(state, dict) or not state.get("nav"):
+                        return False
+                with self._lock:
+                    if self._closed or not candidate.connected:
+                        return False
+                    if self.game_input:
+                        candidate.send_raw('{"type":"register_agent","id":"num6"}')
+                    self.client = candidate
+                    self._probe = None
+                    installed = True
+                    threading.Thread(target=self._event_loop, args=(candidate,),
+                                     name="agent-events", daemon=True).start()
+                    if probe:
+                        self._say("已重新连上游戏。" + self._describe_state(state) + self._mission_drift(state))
+                    return True
+            except (GameConnectionError, NoAck):
+                return False
+            finally:
+                if not installed:
+                    with self._lock:
+                        self._probe = None
+                    candidate.close()
+
+    def _detach(self):
+        # Caller holds _lock. Invalidate old confirmations and late model replies.
+        client, self.client = self.client, None
+        self._input_client = None
+        self._from_game = False
+        self._epoch += 1
+        self._pending = None
+        self._scope = ""
+        if client:
+            client.close()
 
     def close(self):
-        self._closed = True
+        self._stop.set()
         with self._lock:
-            if self.client:
-                self.client.close()
+            self._closed = True
+            self._detach()
+            if self._probe:
+                self._probe.close()
 
     def _request(self, type_, **fields):
         """Returns (ack, None) or (None, problem_text). Never raises."""
@@ -128,20 +176,26 @@ class Agent:
             return None, problem
         return ack.get("state") or {}, None
 
+    def start_reconnect(self):
+        with self._lock:
+            if self._closed or self._retrying or not self.reconnect or self.client is not None:
+                return
+            self._retrying = True
+            threading.Thread(target=self._reconnect_loop, name="agent-reconnect", daemon=True).start()
+
     def _reconnect_loop(self):
         delay = 1.0
-        while not self._closed:
-            time.sleep(delay)
-            if self._closed:
-                return
-            if self.connect():
-                with self._lock:
-                    state, _ = self._game_state()
-                    if state is None:
-                        continue
-                    self._say("已重新连上游戏。" + self._describe_state(state) + self._mission_drift(state))
-                return
-            delay = min(delay * 2, 15.0)
+        try:
+            while not self._stop.wait(delay):
+                if self._connect_once(probe=True):
+                    return
+                delay = min(delay * 2, 15.0)
+        finally:
+            with self._lock:
+                self._retrying = False
+                # A brand new session may disconnect before this worker returns.
+                if not self._closed and self.client is None:
+                    self.start_reconnect()
 
     def _mission_drift(self, state):
         if self.mission_id and state.get("mission_id") != self.mission_id and state.get("nav") != "idle":
@@ -261,8 +315,10 @@ class Agent:
         new = list(d.stops)
         active = state.get("nav") != "idle"
 
+        unverified = [p for p in dict.fromkeys(new) if not p.startswith("@") and not self.gaz.get(p).get("verified")]
+        preview = [p for p in unverified if self.preview_places and self.gaz.get(p).get("approximate")]
         if not self.allow_unverified:
-            unverified = [p for p in dict.fromkeys(new) if not p.startswith("@") and not self.gaz.get(p).get("verified")]
+            unverified = [p for p in unverified if p not in preview]
             if unverified:
                 names = "、".join(f"{self.gaz.name(p)}({p})" for p in unverified)
                 self._say(f"这些地点的坐标还没有在游戏里实测，我不会拿未经确认的坐标去导航：{names}。\n"
@@ -321,7 +377,9 @@ class Agent:
             summary += "\n驾驶风格：" + STYLES[d.drive_style]
         elif state.get("drive_style") == "wild":
             summary += "\n沿用狂野模式（不等红灯）"
-        if self.confirm or d.source == "fallback" or d.drive_style:
+        if preview:
+            summary += "\n试导航：" + "、".join(label(p) for p in preview) + "。坐标未实测，可能只能到附近。"
+        if preview or self.confirm or d.source == "fallback" or d.drive_style:
             self._pending = {"kind": "confirm", "plan": plan}
             self._say(summary + "\n确认吗？（好 / 不）")
         else:
@@ -456,13 +514,15 @@ class Agent:
     def _event_loop(self, client):
         while not self._closed:
             ev = client.next_event(timeout=1.0)
-            if ev is None:
-                if not client.connected:
-                    return
-                self._check_heartbeat(client)
-                continue
             try:
                 with self._lock:
+                    if self._closed or client is not self.client:
+                        return
+                    if ev is None:
+                        if client.connected:
+                            self._check_heartbeat(client)
+                            continue
+                        ev = {"type": "event", "event": "disconnected"}
                     self._on_event(ev, client)
             except Exception as e:  # never let one bad event kill the loop
                 self._say(f"（处理游戏事件时出错：{type(e).__name__}: {e}）", remember=False)
@@ -481,10 +541,10 @@ class Agent:
             self._say("有一会儿没收到游戏的状态了：游戏可能暂停了或开着地图，期间导航不会推进。", remember=False)
 
     def _on_event(self, ev, client):
+        if self._closed or client is not self.client:
+            return
         name = ev.get("event")
         if self.game_input and name in ("_orphan_ack", "user_input", "chat_closed"):
-            if client is not self.client or self._closed:
-                return
             if name == "_orphan_ack":
                 ack = ev.get("ack") or {}
                 if ack.get("id") == "num6":
@@ -506,10 +566,10 @@ class Agent:
         stop = (ev.get("stop") or {}).get("name", "?")
 
         if name == "disconnected":
+            self._detach()
             self._say("和游戏的连接断了。车如果正在自动驾驶，会按游戏里的任务继续，但我暂时收不到进展。"
                       + ("我会自动重连。" if self.reconnect else ""))
-            if self.reconnect and not self._closed:
-                threading.Thread(target=self._reconnect_loop, name="agent-reconnect", daemon=True).start()
+            self.start_reconnect()
             return
 
         if self._unconfirmed and ev.get("mission_id") == self._unconfirmed:
@@ -532,7 +592,7 @@ class Agent:
                 nxt = (ev.get("next") or {}).get("name", "下一站")
                 if self.auto_continue and mine:
                     self._say(f"已到达{stop}{near}。{self.dwell_s:g} 秒后前往{nxt}，说「停下」可以取消。")
-                    timer = threading.Timer(self.dwell_s, self._auto_continue, args=(ev.get("mission_id"),))
+                    timer = threading.Timer(self.dwell_s, self._auto_continue, args=(ev.get("mission_id"), client))
                     timer.daemon = True
                     timer.start()
                 else:
@@ -572,9 +632,9 @@ class Agent:
                 names = [s.get("name", "?") for s in ev.get("queue") or []]
                 self._say(f"你在地图上加了一个点，现在的行程：{' → '.join(names)}。")
 
-    def _auto_continue(self, mission_id):
+    def _auto_continue(self, mission_id, client):
         with self._lock:
-            if self._closed or mission_id != self.mission_id:
+            if self._closed or client is not self.client or mission_id != self.mission_id:
                 return
             ack, problem = self._request("continue", mission_id=mission_id)
             if ack is None:

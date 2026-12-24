@@ -28,6 +28,7 @@ class GameClient:
         self.host, self.port = host, port
         self._sock = None
         self._send_lock = threading.Lock()
+        self._log_lock = threading.Lock()
         self._acks = {}                 # id -> queue.Queue(1)
         self._acks_lock = threading.Lock()
         self._events = queue.Queue()
@@ -43,6 +44,7 @@ class GameClient:
         try:
             self._sock = socket.create_connection((self.host, self.port), timeout=self._connect_timeout)
         except OSError as e:
+            self.close()
             raise GameConnectionError(f"cannot connect to {self.host}:{self.port}: {e}") from e
         self._sock.settimeout(None)
         self.connected = True
@@ -51,14 +53,16 @@ class GameClient:
 
     def close(self):
         self.connected = False
-        try:
-            if self._sock:
-                self._sock.close()
-        except OSError:
-            pass
-        if self._log:
-            self._log.close()
-            self._log = None
+        if self._sock:
+            try:
+                self._sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            self._sock.close()
+        with self._log_lock:
+            if self._log:
+                self._log.close()
+                self._log = None
 
     def __enter__(self):
         return self.connect()
@@ -100,7 +104,7 @@ class GameClient:
             with self._send_lock:
                 self._sock.sendall(line.encode("utf-8") + b"\n")
         except OSError as e:
-            self.connected = False
+            self.close()
             raise GameConnectionError(f"send failed: {e}") from e
 
     # ---- events --------------------------------------------------------
@@ -135,7 +139,7 @@ class GameClient:
             pass
         finally:
             was_connected = self.connected
-            self.connected = False
+            self.close()
             with self._acks_lock:
                 for waiter in self._acks.values():   # fail pending requests now, not after their timeout
                     try:
@@ -160,7 +164,10 @@ class GameClient:
             with self._acks_lock:
                 waiter = self._acks.get(msg.get("id"))
             if waiter is not None:
-                waiter.put(msg)
+                try:
+                    waiter.put_nowait(msg)
+                except queue.Full:
+                    pass  # duplicate ack
             else:
                 # ack for a raw line or an already timed-out request
                 self._events.put({"type": "event", "event": "_orphan_ack", "ack": msg})
@@ -171,6 +178,7 @@ class GameClient:
             self._events.put(msg)
 
     def _record(self, direction, line):
-        if self._log:
-            self._log.write(json.dumps({"t": round(time.time(), 3), "dir": direction, "line": line}, ensure_ascii=False) + "\n")
-            self._log.flush()
+        with self._log_lock:
+            if self._log:
+                self._log.write(json.dumps({"t": round(time.time(), 3), "dir": direction, "line": line}, ensure_ascii=False) + "\n")
+                self._log.flush()
