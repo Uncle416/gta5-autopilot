@@ -6,7 +6,7 @@ from unittest.mock import Mock
 from agent.core import Agent
 from agent.gazetteer import Gazetteer
 from agent.llm import LLMError
-from agent.nlu import Context, interpret
+from agent.nlu import local_rule, Context, interpret
 from agent.perception import SceneTurn
 
 
@@ -284,3 +284,18 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(self.run_turn("开到最快").drive_style, "sport")
         self.nav.chat.side_effect = [call("set_style", drive_style="wild")] * 2
         self.assertIn("明确说“狂野模式”", self.run_turn("开到最快").text)
+
+    def test_casual_agreement_needs_a_plan_and_no_doubt(self):
+        plan = Context(nav="driving", pending="confirm")
+        for text in ("好啊", "行吧！", "好，走吧", "嗯 可以的"):
+            self.assertEqual(local_rule(text, plan).kind, "confirm_yes", text)
+        for text in ("好吗", "可以吗", "不好", "好，不去了", "行不行", "好，先去机场", "，"):
+            decision = local_rule(text, plan)
+            self.assertTrue(decision is None or decision.kind != "confirm_yes", text)
+        self.assertIsNone(local_rule("来吧", Context()))
+
+    def test_unknown_conditional_wording_may_still_change_profile(self):
+        out = self.style_turn(verdict(True, "comfort"), "如果前面堵了就佛系一点")
+        self.assertEqual((out.kind, out.drive_style), ("style", "comfort"))
+        offered = {t["function"]["name"] for t in self.nav.chat.call_args.args[1]}
+        self.assertEqual(offered, {"say", "ask_user", "decide_style"})

@@ -2,29 +2,35 @@
 
     python -m autotest                 # simulated game, canned model replies: free, offline, repeatable
     python -m autotest --live          # simulated game, real language model: needs a key, may cost money
+    python -m autotest --live --vary 4 # also let the model rephrase every line, to look for weak spots
     python -m autotest --case crazy-mode --live --repeat 3
 
 Pass or fail comes from the game state and fixed rules, never from a model's opinion.
 Neither mode starts GTA V or uses real screenshots.
 """
 import argparse
+import copy
 import json
 import queue
 import re
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from agent.core import Agent
 from agent.gazetteer import Gazetteer
 from agent.llm import LLMError
 
+from .phrasing import suggest
 from .world import OPEN_ROAD, SceneCamera, SimGame
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = Path(__file__).with_name("cases.json")
 OUTAGE = ("timeout", "network", "http", "not_configured")
+WORKERS = 4         # cases run side by side, each with its own simulated game
+CONFIRM_RUNS = 3    # a live failure is repeated, to tell a weak spot from a one-off
 LABELS = {"pass": "通过", "fail": "失败", "inconclusive": "无法判定"}
 
 
@@ -148,6 +154,58 @@ def run_case(case, scenes, model, log_path, timeout=40):
     return result
 
 
+def reworded(case, original, phrase, origin):
+    """The same case with one line said differently."""
+    case = copy.deepcopy(case)
+    for step in case["steps"]:
+        if step["say"] == original:
+            step["say"] = phrase
+    case["rewording"] = {"original": original, "phrase": phrase, "origin": origin}
+    return case
+
+
+def expand(case, chain, vary):
+    """The case itself, then its rewordings: the saved ones offline, new ones from the model with --vary."""
+    yield case
+    for step in case["steps"]:
+        if chain is None:
+            for phrase in step.get("variants", []):
+                yield reworded(case, step["say"], phrase, "saved")
+        elif vary and "vary" in step:
+            try:
+                phrases, rejected = suggest(chain, step, vary)
+            except LLMError as exc:
+                print(f"没能为「{step['say']}」生成说法：{exc.kind}", flush=True)
+                continue
+            print(f"「{step['say']}」换成 {len(phrases)} 种说法（弃用 {rejected} 句）：{' / '.join(phrases)}", flush=True)
+            for phrase in phrases:
+                yield reworded(case, step["say"], phrase, "model")
+
+
+def run_and_confirm(case, scenes, chain, folder, number):
+    """Runs a case. A live failure is run again, because a model does not always answer the same."""
+    runs = []
+    while True:
+        log = f"{number:03d}-{case['id']}-{len(runs) + 1}.jsonl"
+        result = run_case(case, scenes, chain or ScriptedModel(), folder / log)
+        result["log"] = log
+        runs.append(result)
+        if chain is None or runs[0]["status"] != "fail" or len(runs) >= CONFIRM_RUNS:
+            break
+    result = runs[0]
+    result["rewording"] = case.get("rewording")
+    if result["status"] == "fail" and chain is not None:
+        result["failed_runs"] = f"{sum(r['status'] == 'fail' for r in runs)}/{len(runs)}"
+    return result
+
+
+def label(result):
+    text = result["title"]
+    if result.get("rewording"):
+        text += f"（「{result['rewording']['original']}」说成「{result['rewording']['phrase']}」）"
+    return text
+
+
 def version():
     try:
         commit = subprocess.run(["git", "describe", "--always", "--dirty"], cwd=ROOT, capture_output=True, text=True)
@@ -166,17 +224,24 @@ def write_report(folder, results, mode, commit):
              "| 用例 | 结果 | 最长答复 |", "|---|---|---|"]
     for r in results:
         slowest = max((s["seconds"] for s in r["steps"]), default=0)
-        lines.append(f"| {r['title']} | {LABELS[r['status']]} | {slowest:.1f} 秒 |")
+        lines.append(f"| {label(r)} | {LABELS[r['status']]} | {slowest:.1f} 秒 |")
     for r in results:
         if r["status"] == "pass":
             continue
-        lines += ["", f"## {LABELS[r['status']]}：{r['title']}", "", f"来历：{r['why']}", ""]
+        lines += ["", f"## {LABELS[r['status']]}：{label(r)}", "", f"来历：{r['why']}", ""]
+        rewording, replace = r.get("rewording"), ""
+        if rewording:
+            replace = f' --replace "{rewording["original"]}" "{rewording["phrase"]}"'
+            if rewording["origin"] == "model":
+                lines += ["这句话由模型改写。先确认意思没变，再当作漏洞处理。", ""]
+        if "failed_runs" in r:
+            lines += [f"重复运行的失败次数：{r['failed_runs']}", ""]
         for s in r["steps"]:
             lines += [f"- 输入：{s['say']}", f"  - 回复：{' / '.join(s['reply'].splitlines()) or '（无）'}"]
             lines += [f"  - **{p}**" for p in s["problems"]]
         if "error" in r:
             lines.append(f"- {r['error']}")
-        lines += ["", f"复现：`python -m autotest --case {r['id']}{' --live' if mode == 'live' else ''}`",
+        lines += ["", f"复现：`python -m autotest --case {r['id']}{' --live' if mode == 'live' else ''}{replace}`",
                   f"通信记录：`{r['log']}`"]
     (folder / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -187,10 +252,19 @@ def main(argv=None):
     parser.add_argument("--live", action="store_true", help="use the real language model (needs a key, may cost money)")
     parser.add_argument("--case", action="append", choices=[c["id"] for c in data["cases"]], help="run only this case")
     parser.add_argument("--repeat", type=int, default=1, help="run every case N times; useful with --live")
+    parser.add_argument("--vary", type=int, default=0, metavar="N", help="with --live: let the model write up to N rewordings per line")
+    parser.add_argument("--replace", nargs=2, metavar=("LINE", "TEXT"), help="say TEXT instead of LINE, to reproduce a finding")
     parser.add_argument("--out", type=Path, help="report folder (default: tools/logs/autotest-<time>)")
     args = parser.parse_args(argv)
     if args.repeat < 1:
         parser.error("--repeat must be at least 1")
+    if args.vary and not args.live or not 0 <= args.vary <= 10:
+        parser.error("--vary takes 1 to 10 and needs --live")
+    chosen = [c for c in data["cases"] if not args.case or c["id"] in args.case]
+    if args.replace:
+        chosen = [reworded(c, *args.replace, "manual") for c in chosen if args.replace[0] in [s["say"] for s in c["steps"]]]
+        if not chosen:
+            parser.error("--replace: no selected case contains that line")
 
     chain = None
     if args.live:
@@ -204,16 +278,14 @@ def main(argv=None):
     folder = args.out or ROOT / "tools" / "logs" / time.strftime("autotest-%Y%m%d-%H%M%S")
     folder.mkdir(parents=True, exist_ok=True)
     scenes = {name: dict(OPEN_ROAD, **scene) for name, scene in data["scenes"].items()}
+    runs = [run for case in chosen
+            for run in ([case] if args.replace else expand(case, chain, args.vary)) for _ in range(args.repeat)]
     results = []
-    for case in data["cases"]:
-        if args.case and case["id"] not in args.case:
-            continue
-        for attempt in range(args.repeat):
-            log = f"{case['id']}-{attempt + 1}.jsonl"
-            result = run_case(case, scenes, chain or ScriptedModel(), folder / log)
-            result["log"] = log
+    with ThreadPoolExecutor(WORKERS) as pool:
+        for result in pool.map(lambda job: run_and_confirm(job[1], scenes, chain, folder, job[0]), enumerate(runs, 1)):
             results.append(result)
-            print(f"[{LABELS[result['status']]}] {case['title']}", flush=True)
+            note = f"（{result['failed_runs']} 次失败）" if "failed_runs" in result else ""
+            print(f"[{LABELS[result['status']]}] {label(result)}{note}", flush=True)
             for step in result["steps"]:
                 for problem in step["problems"]:
                     print(f"    「{step['say']}」：{problem}", flush=True)

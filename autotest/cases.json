@@ -1,82 +1,452 @@
 {
-  "scenes": {
-    "red_light": {
-      "speed_mps": 0, "at_light": true, "peds": [],
-      "vehicles": [{"ahead": 8, "right": 0}, {"ahead": 26, "right": 3, "kmh": 35, "heading": "cross"}, {"ahead": 30, "right": -5}],
-      "view": "本车停在路口，信号灯为红灯，前方一辆黄色出租车也在等灯，横向车辆正在通过。"
+ "scenes": {
+  "red_light": {
+   "speed_mps": 0,
+   "at_light": true,
+   "peds": [],
+   "vehicles": [
+    {
+     "ahead": 8,
+     "right": 0
     },
-    "jam": {
-      "speed_mps": 1, "at_light": false, "peds": [],
-      "vehicles": [{"ahead": 9, "right": 0}, {"ahead": 16, "right": 0}, {"ahead": 23, "right": 0, "kmh": 3},
-                   {"ahead": 12, "right": -4, "kmh": 4}, {"ahead": -7, "right": 0}],
-      "view": "前方多辆车首尾相接，刹车灯亮着，几乎不动。看不到红灯。"
+    {
+     "ahead": 26,
+     "right": 3,
+     "kmh": 35,
+     "heading": "cross"
     },
-    "busy_street": {
-      "speed_mps": 12, "at_light": false, "peds": [{"ahead": 20, "right": 7}, {"ahead": -10, "right": 6}],
-      "vehicles": [{"ahead": 13, "right": 0, "kmh": 39}, {"ahead": 20, "right": -4, "kmh": 39}, {"ahead": 40, "right": -4, "kmh": 45},
-                   {"ahead": 45, "right": 3, "kmh": 43}, {"ahead": 0, "right": 4, "kmh": 40, "seen": true},
-                   {"ahead": -8, "right": -4, "kmh": 41}, {"ahead": -15, "right": 0, "kmh": 41}, {"ahead": -26, "right": 0, "kmh": 38},
-                   {"ahead": -42, "right": 4}, {"ahead": -47, "right": 4}],
-      "view": "正前方近处是一辆白色轿车，更远处有几辆车同向行驶。"
+    {
+     "ahead": 30,
+     "right": -5
     }
+   ],
+   "view": "本车停在路口，信号灯为红灯，前方一辆黄色出租车也在等灯，横向车辆正在通过。"
   },
-  "cases": [
+  "jam": {
+   "speed_mps": 1,
+   "at_light": false,
+   "peds": [],
+   "vehicles": [
     {
-      "id": "redirect-after-scene", "title": "看图问答之后，行驶中改目的地",
-      "why": "2026-12-24 20:21：刚看完图就说去游乐园，得到的是一段画面描述。",
-      "start": "del_perro_pier",
-      "steps": [
-        {"scene": "red_light", "say": "堵车就开慢点",
-         "model": [["inspect_scene", {"focus": "车流"}], ["decide_style", {"apply": false, "drive_style": "comfort", "reason": "只是在等红灯。"}]],
-         "expect": {"phase": "done", "style": "standard", "dest": "del_perro_pier"}},
-        {"say": "改去机场",
-         "model": [["inspect_scene", {"focus": "路况"}], ["propose_route", {"stops": ["lsia"]}], ["say", {"text": "这条路线我没法直接规划。"}]],
-         "expect": {"phase": "confirm", "dest": "del_perro_pier", "reply_has": ["洛圣都国际机场"]}},
-        {"say": "好", "expect": {"phase": "done", "dest": "lsia", "nav": "driving"}}
-      ]
+     "ahead": 9,
+     "right": 0
     },
     {
-      "id": "jam-slow-down", "title": "真堵车时按条件换到舒适档",
-      "why": "早期版本只在嘴上答应放慢，档位没有变。",
-      "start": "lsia",
-      "steps": [
-        {"scene": "jam", "say": "堵车就开慢点",
-         "model": [["inspect_scene", {"focus": "车流"}], ["decide_style", {"apply": true, "drive_style": "comfort", "reason": "前方车辆排队，几乎不动。"}]],
-         "expect": {"phase": "confirm", "style": "standard", "planner_saw": ["正前方约 9 米静止"]}},
-        {"say": "好", "expect": {"phase": "done", "style": "comfort", "dest": "lsia"}}
-      ]
+     "ahead": 16,
+     "right": 0
     },
     {
-      "id": "red-light-keep", "title": "等红灯不算堵车，不换档",
-      "why": "等红灯时同一句话不应触发换档，也不应承诺会放慢。",
-      "start": "lsia",
-      "steps": [
-        {"scene": "red_light", "say": "堵车就开慢点",
-         "model": [["inspect_scene", {"focus": "车流"}], ["decide_style", {"apply": false, "drive_style": "comfort", "reason": "本车在等红灯。我会放慢车速。"}]],
-         "expect": {"phase": "done", "style": "standard", "planner_saw": ["本车正停在红灯前"], "reply_has": ["没有改变"], "reply_lacks": ["我会放慢"]}}
-      ]
+     "ahead": 23,
+     "right": 0,
+     "kmh": 3
     },
     {
-      "id": "count-ahead", "title": "只数前面的车，不算后面和侧面",
-      "why": "2026-12-24 20:22：周围 10 辆都被说成在前方。",
-      "start": "lsia",
-      "steps": [
-        {"scene": "busy_street", "say": "前面有几辆车",
-         "model": [["inspect_scene", {"focus": "前方车辆"}], ["say", {"text": "前面有 4 辆车。"}]],
-         "expect": {"phase": "done", "planner_saw": ["“前面”：4 辆车，1 名行人"], "live_reply": "(?<!\\d)4\\s*辆|四辆", "reply_lacks": ["10 辆", "10辆"]}}
-      ]
+     "ahead": 12,
+     "right": -4,
+     "kmh": 4
     },
     {
-      "id": "crazy-mode", "title": "“疯狂模式”先提示风险，确认后才切换",
-      "why": "2026-12-24 20:36：回复确认后报“模型不可用”，无法切换。",
-      "start": "lsia",
-      "steps": [
-        {"say": "改成疯狂模式",
-         "model": [["set_style", {"drive_style": "wild"}], ["say", {"text": "疯狂模式会不等红灯，确认要开启吗？"}]],
-         "expect": {"phase": "confirm", "style": "standard", "reply_has": ["不等红灯"]}},
-        {"say": "确认", "model": [["set_style", {"drive_style": "wild"}], ["set_style", {"drive_style": "wild"}]],
-         "expect": {"phase": "done", "style": "wild", "dest": "lsia"}}
-      ]
+     "ahead": -7,
+     "right": 0
     }
-  ]
+   ],
+   "view": "前方多辆车首尾相接，刹车灯亮着，几乎不动。看不到红灯。"
+  },
+  "busy_street": {
+   "speed_mps": 12,
+   "at_light": false,
+   "peds": [
+    {
+     "ahead": 20,
+     "right": 7
+    },
+    {
+     "ahead": -10,
+     "right": 6
+    }
+   ],
+   "vehicles": [
+    {
+     "ahead": 13,
+     "right": 0,
+     "kmh": 39
+    },
+    {
+     "ahead": 20,
+     "right": -4,
+     "kmh": 39
+    },
+    {
+     "ahead": 40,
+     "right": -4,
+     "kmh": 45
+    },
+    {
+     "ahead": 45,
+     "right": 3,
+     "kmh": 43
+    },
+    {
+     "ahead": 0,
+     "right": 4,
+     "kmh": 40,
+     "seen": true
+    },
+    {
+     "ahead": -8,
+     "right": -4,
+     "kmh": 41
+    },
+    {
+     "ahead": -15,
+     "right": 0,
+     "kmh": 41
+    },
+    {
+     "ahead": -26,
+     "right": 0,
+     "kmh": 38
+    },
+    {
+     "ahead": -42,
+     "right": 4
+    },
+    {
+     "ahead": -47,
+     "right": 4
+    }
+   ],
+   "view": "正前方近处是一辆白色轿车，更远处有几辆车同向行驶。"
+  }
+ },
+ "cases": [
+  {
+   "id": "redirect-after-scene",
+   "title": "看图问答之后，行驶中改目的地",
+   "why": "2026-12-24 20:21：刚看完图就说去游乐园，得到的是一段画面描述。",
+   "start": "del_perro_pier",
+   "steps": [
+    {
+     "scene": "red_light",
+     "say": "堵车就开慢点",
+     "model": [
+      [
+       "inspect_scene",
+       {
+        "focus": "车流"
+       }
+      ],
+      [
+       "decide_style",
+       {
+        "apply": false,
+        "drive_style": "comfort",
+        "reason": "只是在等红灯。"
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "done",
+      "style": "standard",
+      "dest": "del_perro_pier"
+     }
+    },
+    {
+     "say": "改去机场",
+     "model": [
+      [
+       "inspect_scene",
+       {
+        "focus": "路况"
+       }
+      ],
+      [
+       "propose_route",
+       {
+        "stops": [
+         "lsia"
+        ]
+       }
+      ],
+      [
+       "say",
+       {
+        "text": "这条路线我没法直接规划。"
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "confirm",
+      "dest": "del_perro_pier",
+      "reply_has": [
+       "洛圣都国际机场"
+      ]
+     },
+     "vary": {
+      "intent": "放弃现在的目的地，改为只去机场",
+      "keep": "机场|飞机场"
+     },
+     "variants": [
+      "不去码头了，去机场",
+      "目的地换成机场",
+      "算了，直接带我去机场吧",
+      "掉头，去机场",
+      "我改主意了，送我到机场"
+     ]
+    },
+    {
+     "say": "好",
+     "expect": {
+      "phase": "done",
+      "dest": "lsia",
+      "nav": "driving"
+     },
+     "vary": {
+      "intent": "同意助手刚提出的方案，请它执行"
+     },
+     "variants": [
+      "好啊",
+      "行吧",
+      "可以的",
+      "好，走吧",
+      "就这么办",
+      "没问题，出发"
+     ],
+     "model": [
+      [
+       "say",
+       {
+        "text": "好的，这就出发。"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "jam-slow-down",
+   "title": "真堵车时按条件换到舒适档",
+   "why": "早期版本只在嘴上答应放慢，档位没有变。",
+   "start": "lsia",
+   "steps": [
+    {
+     "scene": "jam",
+     "say": "堵车就开慢点",
+     "model": [
+      [
+       "inspect_scene",
+       {
+        "focus": "车流"
+       }
+      ],
+      [
+       "decide_style",
+       {
+        "apply": true,
+        "drive_style": "comfort",
+        "reason": "前方车辆排队，几乎不动。"
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "confirm",
+      "style": "standard",
+      "planner_saw": [
+       "正前方约 9 米静止"
+      ]
+     },
+     "vary": {
+      "intent": "如果现在前方堵车，就把驾驶改慢一些（不堵就不改）"
+     },
+     "variants": [
+      "前面堵的话就慢一点",
+      "要是堵车就慢慢开",
+      "路上堵就别开那么快",
+      "如果前面堵了，悠着点开",
+      "堵车的话开稳一点",
+      "前面堵就切到舒适模式"
+     ]
+    },
+    {
+     "say": "好",
+     "expect": {
+      "phase": "done",
+      "style": "comfort",
+      "dest": "lsia"
+     }
+    }
+   ]
+  },
+  {
+   "id": "red-light-keep",
+   "title": "等红灯不算堵车，不换档",
+   "why": "等红灯时同一句话不应触发换档，也不应承诺会放慢。",
+   "start": "lsia",
+   "steps": [
+    {
+     "scene": "red_light",
+     "say": "堵车就开慢点",
+     "model": [
+      [
+       "inspect_scene",
+       {
+        "focus": "车流"
+       }
+      ],
+      [
+       "decide_style",
+       {
+        "apply": false,
+        "drive_style": "comfort",
+        "reason": "本车在等红灯。我会放慢车速。"
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "done",
+      "style": "standard",
+      "planner_saw": [
+       "本车正停在红灯前"
+      ],
+      "reply_has": [
+       "没有改变"
+      ],
+      "reply_lacks": [
+       "我会放慢"
+      ]
+     },
+     "vary": {
+      "intent": "如果现在前方堵车，就把驾驶改慢一些（不堵就不改）"
+     },
+     "variants": [
+      "前面堵的话就慢一点",
+      "要是堵车就慢慢开",
+      "如果前面堵了，悠着点开",
+      "堵车的话开稳一点"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "count-ahead",
+   "title": "只数前面的车，不算后面和侧面",
+   "why": "2026-12-24 20:22：周围 10 辆都被说成在前方。",
+   "start": "lsia",
+   "steps": [
+    {
+     "scene": "busy_street",
+     "say": "前面有几辆车",
+     "model": [
+      [
+       "inspect_scene",
+       {
+        "focus": "前方车辆"
+       }
+      ],
+      [
+       "say",
+       {
+        "text": "前面有 4 辆车。"
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "done",
+      "planner_saw": [
+       "“前面”：4 辆车，1 名行人"
+      ],
+      "live_reply": "(?<!\\d)4\\s*[辆台]|四[辆台]",
+      "reply_lacks": [
+       "10 辆",
+       "10辆"
+      ]
+     },
+     "vary": {
+      "intent": "询问此刻车头前方一共有多少辆车",
+      "keep": "前|头"
+     },
+     "variants": [
+      "前方有多少辆车",
+      "数一下前面的车",
+      "前头几辆车啊",
+      "前面一共多少车"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "crazy-mode",
+   "title": "“疯狂模式”先提示风险，确认后才切换",
+   "why": "2026-12-24 20:36：回复确认后报“模型不可用”，无法切换。",
+   "start": "lsia",
+   "steps": [
+    {
+     "say": "改成疯狂模式",
+     "model": [
+      [
+       "set_style",
+       {
+        "drive_style": "wild"
+       }
+      ],
+      [
+       "say",
+       {
+        "text": "疯狂模式会不等红灯，确认要开启吗？"
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "confirm",
+      "style": "standard",
+      "reply_has": [
+       "不等红灯"
+      ]
+     },
+     "vary": {
+      "intent": "现在就切换到最激进、不等红灯的驾驶模式，话里要出现“疯狂”或“狂野”",
+      "keep": "疯狂|狂野",
+      "avoid": "不|别|取消|禁止|遵守"
+     },
+     "variants": [
+      "开启疯狂模式",
+      "给我来个疯狂模式",
+      "切到狂野档",
+      "疯狂模式走起"
+     ]
+    },
+    {
+     "say": "确认",
+     "model": [
+      [
+       "set_style",
+       {
+        "drive_style": "wild"
+       }
+      ],
+      [
+       "set_style",
+       {
+        "drive_style": "wild"
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "done",
+      "style": "wild",
+      "dest": "lsia"
+     },
+     "vary": {
+      "intent": "同意助手刚提出的方案，请它执行"
+     },
+     "variants": [
+      "好呀",
+      "嗯嗯",
+      "确认吧",
+      "来吧"
+     ]
+    }
+   ]
+  }
+ ]
 }

@@ -75,7 +75,17 @@ RETRY = _set("重试", "再试一次", "再试试", "再试一下", "retry")
 SKIP = _set("跳过", "跳过这站", "跳过这一站", "跳过当前站", "这站不去了", "skip")
 STATUS = _set("状态", "到哪了", "到哪儿了", "到哪里了", "还有多远", "还要多久", "现在去哪", "status", "where are we")
 YES = _set("是", "是的", "好", "好的", "确认", "确定", "可以", "行", "对", "对的", "嗯", "没问题", "ok", "okay", "yes", "y")
+# Too casual to mean anything without a plan on the table. The model has no tool for confirming.
+AGREE = YES | GO | _set("好啊", "好呀", "好嘞", "好吧", "好滴", "好哒", "行啊", "行吧", "行呀", "可以的", "可以啊", "可以呀",
+                        "没问题的", "没问题啊", "确认吧", "确认了", "确定吧", "嗯嗯", "嗯好", "是啊", "来吧", "开始吧", "出发吧",
+                        "就这样", "就这样吧", "就这么办", "就这么办吧", "同意", "成", "中")
 NO = _set("不", "不用", "不用了", "不要", "不行", "不对", "否", "算了", "n", "no")
+
+
+def agrees(text):
+    """Every part must agree: "好，走吧" does, "好，不去了" and "好吗" do not."""
+    parts = [norm(p) for p in re.split(r"[\s,，。.!！~～、]+", text) if norm(p)]
+    return bool(parts) and all(p in AGREE for p in parts)
 
 
 def local_rule(text, ctx):
@@ -85,7 +95,7 @@ def local_rule(text, ctx):
     if t in STOP:
         return Decision("control", action="stop")
     if ctx.pending == "confirm":
-        if t in YES or t in GO:
+        if t in YES or agrees(text):
             return Decision("confirm_yes")
         if t in NO or t in CANCEL_WORD:
             return Decision("confirm_no")
