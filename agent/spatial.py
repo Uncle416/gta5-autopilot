@@ -46,7 +46,7 @@ def _motion(ego, item):
 def describe(data):
     """Chinese summary of nearby traffic, relative to our own car. Occlusion is unknown."""
     ego, vehicles = data["ego"], data["vehicles"]
-    # Plugins before 2026-12-24 20:00 also list drivers as pedestrians, at their vehicle's position.
+    # Older plugins also list drivers as pedestrians, at their vehicle's position.
     walkers = [p for p in data["peds"] if all(p["pos"] != v["pos"] for v in vehicles)]
     seen, unseen = [], []
     for v in vehicles:
@@ -55,7 +55,7 @@ def describe(data):
     lines = [f"游戏实测（提问时，不含本车；方位以本车车头为准）：本车 {ego['speed_mps'] * 3.6:.0f} km/h。",
              f"镜头范围内 {len(seen)} 辆车" + ("：" + "；".join(seen) if seen else "") + "。",
              f"镜头范围外 {len(unseen)} 辆车" + ("：" + "；".join(unseen) if unseen else "") + "。",
-             f"50 米内车外行人 {len(walkers)} 名，其中镜头范围内 {sum(bool(p['screen']) for p in walkers)} 名。"]
+             f"50 米内车外行人{'至少' if len(data['peds']) >= 10 else ''} {len(walkers)} 名，其中镜头范围内 {sum(bool(p['screen']) for p in walkers)} 名。"]
     if len(vehicles) >= 10:
         lines.append("只列出 100 米内最近的 10 辆，可能还有更多。")
     return "\n".join(lines)

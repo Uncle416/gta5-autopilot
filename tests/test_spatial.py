@@ -39,6 +39,14 @@ class SpatialTest(unittest.TestCase):
             self.assertIn(part, text)
         self.assertNotIn("可能还有更多", text)
 
+    def test_describe_marks_capped_lists(self):
+        data = self.scene()
+        data["vehicles"] *= 4
+        data["peds"] = [data["peds"][1]] * 10
+        text = describe(data)
+        self.assertIn("可能还有更多", text)
+        self.assertIn("行人至少 10 名", text)
+
     def test_describe_empty_road(self):
         text = describe(dict(self.scene(), vehicles=[], peds=[]))
         self.assertIn("镜头范围内 0 辆车。", text)
