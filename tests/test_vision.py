@@ -22,19 +22,21 @@ class VisionTest(unittest.TestCase):
     @patch("agent.llm.time.sleep")
     def test_connect_retry_only(self, sleep):
         import ssl
-        from agent.llm import VisionConnection
+        from agent.llm import Connection
         with patch("http.client.HTTPSConnection.connect", side_effect=[ssl.SSLEOFError(), ConnectionResetError(), None]) as connect:
-            VisionConnection("example.invalid").connect()
+            conn = Connection("example.invalid")
+            conn.attempts = 5
+            conn.connect()
             self.assertEqual(connect.call_count, 3)
         with patch("http.client.HTTPSConnection.connect", side_effect=ssl.SSLCertVerificationError()) as connect:
             with self.assertRaises(ssl.SSLCertVerificationError):
-                VisionConnection("example.invalid").connect()
+                Connection("example.invalid").connect()
             self.assertEqual(connect.call_count, 1)
 
     def test_reuse_and_no_replay(self):
         from agent.llm import Provider, LLMError
-        with patch("agent.llm.VisionConnection") as conn, patch("urllib.request.getproxies", return_value={}), patch("select.select", return_value=([], [], [])):
-            client = Provider("vision", "https://example.invalid", "mock", "mock")
+        with patch("agent.llm.Connection") as conn, patch("urllib.request.getproxies", return_value={}), patch("select.select", return_value=([], [], [])):
+            client = Provider("deepseek", "https://example.invalid", "mock", "mock")
             channel = conn.return_value
             response = channel.getresponse.return_value
             response.status = 200
@@ -49,6 +51,29 @@ class VisionTest(unittest.TestCase):
                 client.chat([])
             self.assertEqual(channel.request.call_count, 3)
             self.assertIsNone(client.session.conn)
+
+    def test_rejection_reason_survives_and_overlapping_call_does_not_wait(self):
+        from agent.llm import Provider, LLMError
+        with patch("agent.llm.Connection") as conn, patch("agent.llm.https_proxy", return_value=None):
+            client = Provider("deepseek", "https://example.invalid", "mock", "mock")
+            response = conn.return_value.getresponse.return_value
+            response.status, response.read.return_value = 400, b"why it failed"
+            with client._session_lock:      # another call is still running on the shared connection
+                with self.assertRaisesRegex(LLMError, "HTTP 400 why it failed"):
+                    client.chat([])
+            self.assertIsNone(client.session.conn)
+            with self.assertRaisesRegex(LLMError, "HTTP 400 why it failed"):
+                client.chat([])
+            self.assertFalse(client._session_lock.locked())
+            self.assertIsNotNone(client.session.conn)
+
+    def test_prompt_changes_only_at_the_end(self):
+        from agent.nlu import Context, build_messages
+        gaz = Gazetteer()
+        idle, driving = (build_messages("去机场", Context(nav=nav, queue=queue), gaz, "GUIDE")[0]["content"]
+                         for nav, queue in (("idle", []), ("driving", [{"id": "casino", "name": "赌场"}])))
+        self.assertEqual(idle.split("【当前状态】")[0], driving.split("【当前状态】")[0])
+        self.assertLess(len(driving.split("【当前状态】")[1]), 100)
 
     def test_metrics_redaction_and_no_stale_usage(self):
         import json

@@ -23,7 +23,7 @@ from pathlib import Path
 
 from agent.core import Agent
 from agent.gazetteer import Gazetteer
-from agent.llm import LLMError, open_url
+from agent.llm import LLMError, Session
 
 from .phrasing import suggest
 from .world import OPEN_ROAD, SceneCamera, SimGame
@@ -199,7 +199,7 @@ def probe(chain):
     for _ in range(3):
         started = time.monotonic()
         try:
-            open_url(urllib.request.Request(chain.providers[0].base_url + "/models"), 15).close()
+            Session().open(urllib.request.Request(chain.providers[0].base_url + "/models"), 15).close()
         except urllib.error.HTTPError as exc:
             exc.close()         # 401 is expected
         except (OSError, ValueError):

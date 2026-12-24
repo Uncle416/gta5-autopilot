@@ -33,7 +33,6 @@ def explicit_style(text):
     return None
 
 
-
 @dataclass
 class Decision:
     kind: str                       # route | clarify | control | say | confirm_yes | confirm_no | confirm_unsure | failed
@@ -111,11 +110,7 @@ def local_rule(text, ctx):
         return Decision("control", action="status")
     if t in CONTINUE or t in GO:
         return Decision("control", action="retry" if ctx.nav == "stuck" else "continue")
-    if ctx.pending == "clarify" and ctx.pending_option_ids and t.isdigit():
-        n = int(t)
-        if 1 <= n <= len(ctx.pending_option_ids):
-            return None  # handled by interpret(): the number is rewritten to the option's name
-    return None
+    return None     # a bare number answering a question is handled by interpret()
 
 
 # --------------------------------------------------------------------------
@@ -174,10 +169,6 @@ SYSTEM_TEMPLATE = """你是 GTA5 车载导航助手的"指令理解"模块。你
 【泛称】
 {ambiguity}
 
-【当前状态】
-导航状态：{nav}，当前驾驶风格：{drive_style}
-剩余行程（按顺序）：{queue}
-
 【规则】
 1. 每次必须调用且只调用一个工具，不要直接输出文字。
 2. 只能使用地点表或剩余行程里出现的 id，绝不编造 id，绝不输出坐标。
@@ -205,15 +196,21 @@ SYSTEM_TEMPLATE = """你是 GTA5 车载导航助手的"指令理解"模块。你
 （剩余行程 lsia → casino）用户：再加一站天文台 → propose_route(stops=["lsia","casino","observatory"])
 （剩余行程 lsia → casino）用户：不去机场了，改去高尔夫 → propose_route(stops=["golf","casino"])
 用户：先去机场，算了别去机场 → ask_user(question="你前后说的不一致：要去机场还是不去？")"""
+# Goes last: providers cache the unchanged start of a prompt.
+STATE_TEMPLATE = """
+
+【当前状态】
+导航状态：{nav}，当前驾驶风格：{drive_style}
+剩余行程（按顺序）：{queue}"""
 
 
-def build_messages(text, ctx, gazetteer):
+def build_messages(text, ctx, gazetteer, guide=""):
     if ctx.queue:
-        queue = " → ".join(f"{_queue_token(i, s)}({s.get('name', '')})" for i, s in enumerate(ctx.queue))
+        queue = " → ".join(f"{queue_token(i, s)}({s.get('name', '')})" for i, s in enumerate(ctx.queue))
     else:
         queue = "（空）"
-    system = SYSTEM_TEMPLATE.format(places=gazetteer.prompt_table(), ambiguity=gazetteer.ambiguity_table(),
-                                    nav=ctx.nav, queue=queue, drive_style=ctx.drive_style)
+    system = SYSTEM_TEMPLATE.format(places=gazetteer.prompt_table(), ambiguity=gazetteer.ambiguity_table())
+    system += guide + STATE_TEMPLATE.format(nav=ctx.nav, queue=queue, drive_style=ctx.drive_style)
     messages = [{"role": "system", "content": system}]
     for role, content in ctx.history[-8:]:
         messages.append({"role": role, "content": content})
@@ -221,7 +218,7 @@ def build_messages(text, ctx, gazetteer):
     return messages
 
 
-def _queue_token(index, stop):
+def queue_token(index, stop):
     """Stops without a gazetteer id (picked on the in-game map) are referred to as @1, @2, ..."""
     return stop.get("id") or f"@{index + 1}"
 
@@ -301,7 +298,7 @@ def _validate(name, args, text, ctx, gazetteer):
         unresolved = []
     unresolved = [str(u).strip() for u in unresolved if str(u).strip()]
 
-    queue_tokens = {_queue_token(i, s) for i, s in enumerate(ctx.queue)}
+    queue_tokens = {queue_token(i, s) for i, s in enumerate(ctx.queue)}
     bad = [s for s in stops if not gazetteer.get(s) and s not in queue_tokens]
     if bad:
         return None, ("这些 id 不存在：" + "、".join(bad) + "。只能用地点表里的 id；"
@@ -352,15 +349,16 @@ def _validate(name, args, text, ctx, gazetteer):
 
 def ask_llm(text, ctx, gazetteer, llm, scene=None):
     """One model call, plus at most one corrective retry. Raises LLMError if unusable."""
-    messages = build_messages(text, ctx, gazetteer)
+    guide = ""
     tools = TOOLS
     if scene:
         from .perception import INSPECT
         tools = TOOLS + [INSPECT]
-        messages[0]["content"] += scene.guide()
+        guide += scene.guide()
     if ctx.pending == "confirm":
         tools = tools + [ANSWER_PLAN]
-        messages[0]["content"] += PLAN_GUIDE
+        guide += PLAN_GUIDE
+    messages = build_messages(text, ctx, gazetteer, guide)
     feedback = None
     for attempt in range(2):
         if feedback:

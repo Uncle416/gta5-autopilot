@@ -17,11 +17,14 @@ docs on 2026-11-17. If a call fails with 400/404, check the model name first.
 """
 import fnmatch
 import http.client
+import io
 import ssl
 import time
 import json
 import os
+import select
 import socket
+import threading
 import urllib.parse
 import urllib.error
 import urllib.request
@@ -73,90 +76,66 @@ def https_proxy(host):
     return None if any(fnmatch.fnmatchcase(host.lower(), e) for e in names) else proxy
 
 
-class _Tunnel(urllib.request.BaseHandler):
-    """Applies a proxy already chosen. As a handler it runs after the Host header is set, which must name the target."""
-    handler_order = 100     # before the handler that connects
-
-    def __init__(self, address):
-        self.address = address
-
-    def https_open(self, req):
-        req.set_proxy(self.address, "http")
-
-
-def open_url(req, timeout):
-    """urllib.request.urlopen for HTTPS model endpoints, without the reverse DNS lookup."""
-    target = urllib.parse.urlsplit(req.full_url)
-    if target.scheme != "https":
-        return urllib.request.urlopen(req, timeout=timeout)
-    proxy = https_proxy(target.hostname)
-    handlers = [urllib.request.ProxyHandler({})]        # switches off urllib's own proxy choice
-    if proxy:
-        endpoint = urllib.parse.urlsplit(proxy if "://" in proxy else "http://" + proxy)
-        if endpoint.scheme != "http" or endpoint.username or not endpoint.hostname:
-            return urllib.request.urlopen(req, timeout=timeout)
-        handlers.append(_Tunnel(f"{endpoint.hostname}:{endpoint.port or 80}"))
-    return urllib.request.build_opener(*handlers).open(req, timeout=timeout)
-
-
-class VisionConnection(http.client.HTTPSConnection):
+class Connection(http.client.HTTPSConnection):
     """Only reconnect before HTTP request bytes are sent. Never replay a paid POST."""
+    attempts = 2
+
     def connect(self):
         start = time.monotonic()
-        for attempt in range(5):
+        for attempt in range(self.attempts):
             try:
                 return super().connect()
             except ssl.SSLCertVerificationError:
                 raise
-            except (ssl.SSLEOFError, ConnectionError, socket.gaierror, TimeoutError):
+            # Windows reports some broken TLS handshakes as FileNotFoundError.
+            except (ssl.SSLEOFError, ConnectionError, FileNotFoundError, socket.gaierror, TimeoutError):
                 if self.sock is not None:
                     self.sock.close()
                     self.sock = None
-                if attempt == 4 or time.monotonic() - start > 6:
+                if attempt == self.attempts - 1 or time.monotonic() - start > 6:
                     raise
                 time.sleep(.45 * (attempt + 1))
 
 
-class VisionSession:
-    """One persistent HTTPS channel per vision provider. Calls are serialized by Vision."""
-    def __init__(self):
+class Session:
+    """One persistent HTTPS channel to one provider, kept for 60 s (both vendors held 75 s idle, 2026-12-24). Not thread-safe: Provider lends it to one call at a time."""
+    def __init__(self, attempts=2):
+        self.attempts = attempts    # connection attempts, not requests
         self.conn = None
 
     def open(self, req, timeout):
-        import select
         target = urllib.parse.urlsplit(req.full_url)
         if target.scheme != "https":
-            raise ValueError("Vision requires HTTPS")
+            return urllib.request.urlopen(req, timeout=timeout)     # a local model server
         if self.conn:
             sock = self.conn.sock
             if (not sock or self.host != target.netloc or
-                    time.monotonic() - self.last > 40 or select.select([sock], [], [], 0)[0]):
+                    time.monotonic() - self.last > 60 or select.select([sock], [], [], 0)[0]):
                 self.close()
         if not self.conn:
-            self.host = target.netloc
             proxy = https_proxy(target.hostname)
             if proxy:
                 endpoint = urllib.parse.urlsplit(proxy if "://" in proxy else "http://" + proxy)
-                if endpoint.scheme != "http" or endpoint.username:
-                    self.host = None
+                if endpoint.scheme != "http" or endpoint.username or not endpoint.hostname:
                     return urllib.request.urlopen(req, timeout=timeout)
-                self.conn = VisionConnection(endpoint.hostname, endpoint.port or 80, timeout=timeout)
+                self.conn = Connection(endpoint.hostname, endpoint.port or 80, timeout=timeout)
                 self.conn.set_tunnel(target.hostname, target.port or 443)
             else:
-                self.conn = VisionConnection(target.netloc, timeout=timeout)
+                self.conn = Connection(target.netloc, timeout=timeout)
+            self.conn.attempts = self.attempts
+            self.host = target.netloc
         try:
             self.conn.request(req.get_method(), req.selector, req.data, dict(req.header_items()))
             response = self.conn.getresponse()
-            self.last = time.monotonic()
-            if response.status >= 300:
-                raise urllib.error.HTTPError(req.full_url, response.status, response.reason,
-                                             response.headers, response)
-            return response
-        except urllib.error.HTTPError:
-            raise
+            rejected = response.read() if response.status >= 300 else None
         except Exception:
             self.close()
             raise
+        self.last = time.monotonic()
+        if rejected is not None:    # read already, so the reason survives closing the connection
+            raise urllib.error.HTTPError(req.full_url, response.status, response.reason, response.headers,
+                                         io.BytesIO(rejected))
+        return response
 
     def close(self):
         if self.conn:
@@ -170,8 +149,30 @@ class Provider:
         self.tool_choice = tool_choice
         self.extra_body = dict(extra_body or {})    # vendor-specific request fields
         self.last_usage = {}
-        self.session = VisionSession() if name == "vision" else None
+        self.session = Session(attempts=5 if name == "vision" else 2)
+        self._session_lock = threading.Lock()
         self.name, self.base_url, self.api_key, self.model, self.timeout = name, base_url.rstrip("/"), api_key, model, timeout
+
+    def _send(self, req):
+        if self.name == "vision" and not req.full_url.startswith("https:"):
+            raise ValueError("Vision requires HTTPS")
+        # A newer question must not wait for a dropped one, so an overlapping call gets its own connection.
+        shared = self._session_lock.acquire(blocking=False)
+        session = self.session if shared else Session(self.session.attempts)
+        reusable = False
+        try:
+            with session.open(req, timeout=self.timeout) as resp:
+                raw = resp.read()
+            reusable = shared
+            return raw
+        except urllib.error.HTTPError:
+            reusable = shared       # a complete answer, only not the wanted one
+            raise
+        finally:
+            if not reusable:
+                session.close()
+            if shared:
+                self._session_lock.release()
 
     def chat(self, messages, tools=None):
         """Returns the assistant message dict: {'content': str|None, 'tool_calls': [...]|None}."""
@@ -187,9 +188,7 @@ class Provider:
             headers={"Content-Type": "application/json", "Authorization": "Bearer " + self.api_key},
             method="POST")
         try:
-            send = self.session.open if self.session else open_url
-            with send(req, timeout=self.timeout) as resp:
-                raw = resp.read().decode("utf-8", errors="replace")
+            raw = self._send(req).decode("utf-8", errors="replace")
         except urllib.error.HTTPError as e:
             detail = ""
             try:
@@ -204,8 +203,6 @@ class Provider:
                 raise LLMError("timeout", f"{self.name} no answer within {self.timeout}s") from None
             raise LLMError("network", f"{self.name} {e.reason}") from None
         except (OSError, http.client.HTTPException) as e:
-            if self.session:
-                self.session.close()
             raise LLMError("network", f"{self.name} {e}") from None
         try:
             data = json.loads(raw)

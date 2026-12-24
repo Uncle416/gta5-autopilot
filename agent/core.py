@@ -5,6 +5,7 @@ Threads: user input (submit), one worker per model call, the game event loop, ti
 All shared state is guarded by self._lock. Model calls run outside the lock, and their
 results are applied only if no newer user input arrived in the meantime (self._epoch).
 """
+import json
 import os
 import sys
 import threading
@@ -12,7 +13,7 @@ import time
 
 from .perception import SceneTurn
 from .spatial import describe, snapshot
-from .nlu import Context, interpret, local_rule, STYLES
+from .nlu import Context, interpret, local_rule, queue_token, STYLES
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 from gta_client import GameClient, GameConnectionError, NoAck  # noqa: E402
@@ -31,6 +32,8 @@ BLOCK_TEXT = {
     "vehicle_destroyed": "车辆已损毁，导航已暂停，行程保留。换一辆车上车后会自动继续。",
     "player_dead": "角色死亡，导航已暂停，行程保留。",
 }
+
+REGISTER_NUM6 = '{"type":"register_agent","id":"num6"}'
 
 
 class Agent:
@@ -89,7 +92,6 @@ class Agent:
                 self._note(type="say", text=text)
             client = self._input_client
             if self._from_game and client and client is self.client and client.connected:
-                import json
                 phase = (self._pending or {}).get("kind", "done") if self._answering else "notice"
                 client.send_raw(json.dumps({"type": "agent_reply", "text": text, "phase": phase}, ensure_ascii=False))
         except Exception:
@@ -137,7 +139,7 @@ class Agent:
                     if self._closed or not candidate.connected:
                         return False
                     if self.game_input:
-                        candidate.send_raw('{"type":"register_agent","id":"num6"}')
+                        candidate.send_raw(REGISTER_NUM6)
                     self._num6_retry_at = None
                     self.client = candidate
                     self._probe = None
@@ -311,8 +313,7 @@ class Agent:
             self._say("我不确定你是不是同意，方案还没有执行。回复「好」执行，「不」放弃，也可以直接说新的要求。")
             return
         if d.kind == "confirm_yes":
-            plan = self._pending["plan"]
-            self._execute(plan)
+            self._execute(self._pending["plan"])
             return
         if d.kind == "confirm_no":
             self._pending = None
@@ -322,9 +323,7 @@ class Agent:
 
         # Anything else replaces a pending confirmation: an unconfirmed plan is never executed later.
         if self._pending and self._pending["kind"] == "confirm":
-            self._pending = None
             self._scope = ""
-
         self._pending = None
         if d.kind == "say":
             self._scope = ""
@@ -339,13 +338,11 @@ class Agent:
                 question += "\n" + "\n".join(f"  {i + 1}. {self.gaz.name(pid)}" for i, pid in enumerate(d.option_ids))
             self._say(question, remember=d.source != "vision")
         elif d.kind == "control":
-            self._pending = None
             self._scope = ""
             self._control(d.action)
         elif d.kind == "style":
             self._offer_style(d.drive_style, d.notes)
         elif d.kind == "route":
-            self._pending = None
             self._propose(d)
 
     def _offer_style(self, style, notes=None):
@@ -361,7 +358,7 @@ class Agent:
             self._say(problem + " 行程没有改动。")
             return
         old = list(state.get("queue") or [])
-        old_tokens = [s.get("id") or f"@{i + 1}" for i, s in enumerate(old)]
+        old_tokens = [queue_token(i, s) for i, s in enumerate(old)]
         new = list(d.stops)
         active = state.get("nav") != "idle"
 
@@ -456,7 +453,7 @@ class Agent:
             else:
                 self._say(err or "没有确认风格切换成功，请查询状态。")
             return
-        current = [s.get("id") or f"@{i + 1}" for i, s in enumerate(state.get("queue") or [])]
+        current = [queue_token(i, s) for i, s in enumerate(state.get("queue") or [])]
 
         if plan["mode"] == "append":
             # Stops may have been reached while the user was deciding; appending is still correct.
@@ -572,7 +569,7 @@ class Agent:
                             and time.monotonic() >= self._num6_retry_at):
                         self._num6_retry_at = time.monotonic() + 5
                         try:
-                            client.send_raw('{"type":"register_agent","id":"num6"}')
+                            client.send_raw(REGISTER_NUM6)
                         except GameConnectionError:
                             pass    # the socket is closed now; handled as a disconnect below
                     if ev is None:
@@ -597,34 +594,36 @@ class Agent:
             self._paused_notice_at = time.monotonic()
             self._say("有一会儿没收到游戏的状态了：游戏可能暂停了或开着地图，期间导航不会推进。", remember=False)
 
+    def _on_num6_event(self, name, ev, client):
+        if name == "_orphan_ack":
+            ack = ev.get("ack") or {}
+            if ack.get("id") == "num6":
+                self._input_client = client if ack.get("ok") else None
+                if not self._input_client and ack.get("error") == "agent_busy":
+                    if self._num6_retry_at is None:
+                        self._say("Num6 已被占用，请在旧助手终端输入「退出」。本窗口会自动重试。", remember=False)
+                    self._num6_retry_at = time.monotonic() + 5
+                else:
+                    self._num6_retry_at = None
+                    self._say("Num6 已连接。" if self._input_client else
+                              "Num6 注册失败，请检查游戏插件版本。", remember=False)
+        elif client is self._input_client and name == "chat_closed":
+            if self._from_game:
+                self._epoch += 1
+                self._pending = None
+                self._scope = ""
+                self._from_game = False
+        elif client is self._input_client:
+            text = ev.get("text")
+            if isinstance(text, str) and 0 < len(text.strip()) <= 200:
+                self.submit(text, from_game=True)
+
     def _on_event(self, ev, client):
         if self._closed or client is not self.client:
             return
         name = ev.get("event")
         if self.game_input and name in ("_orphan_ack", "user_input", "chat_closed"):
-            if name == "_orphan_ack":
-                ack = ev.get("ack") or {}
-                if ack.get("id") == "num6":
-                    self._input_client = client if ack.get("ok") else None
-                    if not self._input_client and ack.get("error") == "agent_busy":
-                        if self._num6_retry_at is None:
-                            self._say("Num6 已被占用，请在旧助手终端输入「退出」。本窗口会自动重试。", remember=False)
-                        self._num6_retry_at = time.monotonic() + 5
-                    else:
-                        self._num6_retry_at = None
-                        self._say("Num6 已连接。" if self._input_client else
-                                  "Num6 注册失败，请检查游戏插件版本。", remember=False)
-            elif client is self._input_client and name == "chat_closed":
-                if self._from_game:
-                    self._epoch += 1
-                    self._pending = None
-                    self._scope = ""
-                    self._from_game = False
-            elif client is self._input_client:
-                text = ev.get("text")
-                if isinstance(text, str) and 0 < len(text.strip()) <= 200:
-                    self.submit(text, from_game=True)
-            return
+            return self._on_num6_event(name, ev, client)
         mine = ev.get("mission_id") is not None and ev.get("mission_id") == self.mission_id
         stop = (ev.get("stop") or {}).get("name", "?")
 
