@@ -81,6 +81,7 @@ python -m agent.cli
 | `agent/` | 外部导航 Agent：地点库、LLM 客户端、意图解析、对话与执行、终端、采点、评测 |
 | `tools/` | 协议客户端 `gta_client.py`、Windows 打通脚本 `smoke_test.py`、模拟游戏端 `mock_game.py`；运行日志写到 `tools/logs/`（已忽略） |
 | `tests/` | 协议与 Agent 的单元 / 集成测试 |
+| `autotest/` | 独立的[自动测试 Agent](docs/AUTOTEST.md)：在模拟游戏里替人输入、确认并判定结果 |
 | `docs/` | `PROTOCOL.md` 协议约定、`AGENT.md` Agent 行为、`WINDOWS_SMOKE_TEST.md` Windows 验收表 |
 | `nlu_sidecar/` | 旧外部 NLU，待 `agent/` 实测后移除 |
 

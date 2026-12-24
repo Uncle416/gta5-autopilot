@@ -1,0 +1,86 @@
+"""Simulated game for the test agent: the mock plugin plus scenes, driving profiles and Num6.
+
+A scene is what the plugin would measure (traffic, red light) together with what a camera would show.
+There are no pixels here: "view" stands in for the vision model's answer.
+"""
+import queue
+
+from tools.mock_game import MockGame
+
+PROFILES = {"comfort": (50, .05), "standard": (80, .20), "sport": (120, .55), "wild": (180, .95)}
+HEADINGS = {"same": (0, 1), "opposite": (0, -1), "cross": (1, 0)}
+OPEN_ROAD = {"speed_mps": 14, "at_light": False, "vehicles": [], "peds": [], "view": "道路畅通，前方没有车。"}
+
+
+class SimGame(MockGame):
+    def __init__(self, **options):
+        super().__init__(**dict({"port": 0, "speedup": 1.0, "heartbeat_s": 0.1}, **options))
+        self.scene = OPEN_ROAD
+        self.profile = "standard"
+        self.num6 = None
+        self.replies = queue.Queue()        # (phase, text) shown in the Num6 window
+
+    def type_num6(self, text):
+        self._send(self.num6, {"type": "event", "event": "user_input", "text": text})
+
+    def _handle_line(self, cid, line):
+        import json
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            obj = None
+        if not isinstance(obj, dict):
+            return super()._handle_line(cid, line)
+        kind, rid, style = obj.get("type"), obj.get("id"), obj.get("drive_style")
+        if kind == "register_agent":
+            self.num6 = cid
+            return self._ack(cid, rid)
+        if kind == "agent_reply":
+            self.replies.put((obj.get("phase"), obj.get("text", "")))
+            return None
+        if kind == "get_spatial":
+            return self._ack(cid, rid, spatial=self.spatial())
+        if kind in ("set_style", "set_route") and (kind == "set_style" or style is not None):
+            if style not in PROFILES:
+                return self._nack(cid, rid, "invalid_style", "unknown drive_style")
+            if kind == "set_style":
+                self.profile = style
+                return self._ack(cid, rid, drive_style=style)
+        super()._handle_line(cid, line)
+        # The plugin applies the profile only if it accepted the route.
+        if kind == "set_route" and style and self.mission_id == obj.get("mission_id"):
+            self.profile = style
+        return None
+
+    def _state(self):
+        state = super()._state()
+        kmh, aggression = PROFILES[self.profile]
+        state.update(drive_style=self.profile, target_kmh=kmh, style=aggression,
+                     at_light=self.scene["at_light"], queuing=False,
+                     speed_mps=self.scene["speed_mps"] if state["nav"] == "driving" else 0)
+        return state
+
+    def spatial(self):
+        """Our car faces north, so ahead is +y and right is +x."""
+        scene = self.scene
+
+        def item(entry):
+            dx, dy = HEADINGS[entry.get("heading", "same")]
+            speed = entry.get("kmh", 0) / 3.6
+            return {"pos": {"x": self.pos[0] + entry["right"], "y": self.pos[1] + entry["ahead"], "z": self.pos[2]},
+                    "velocity": {"x": dx * speed, "y": dy * speed, "z": 0},
+                    "screen": {"u": .5, "v": .5} if entry.get("seen", entry["ahead"] > 0) else None}
+
+        return {"clock_ms": self.clock_ms,
+                "ego": {"pos": dict(zip("xyz", self.pos)), "forward": {"x": 0, "y": 1, "z": 0},
+                        "right": {"x": 1, "y": 0, "z": 0}, "speed_mps": scene["speed_mps"]},
+                "vehicles": [item(v) for v in scene["vehicles"]], "peds": [item(p) for p in scene["peds"]]}
+
+
+class SceneCamera:
+    """Stands in for agent.vision: returns the scene's written view."""
+    def __init__(self, game):
+        self.game = game
+
+    def answer(self, question):
+        return "画面答复：" + self.game.scene["view"]
