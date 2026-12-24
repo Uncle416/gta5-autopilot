@@ -6,7 +6,7 @@ from unittest.mock import Mock
 from agent.core import Agent
 from agent.gazetteer import Gazetteer
 from agent.llm import LLMError
-from agent.nlu import local_rule, Context, interpret
+from agent.nlu import Decision, local_rule, Context, interpret
 from agent.perception import SceneTurn
 
 
@@ -244,6 +244,15 @@ class PlannerTests(unittest.TestCase):
                 self.assertEqual(self.run_turn(text).stops, ["del_perro_pier"])
                 self.assertNotIn("inspect_scene", str(self.nav.chat.call_args.args[1]))
         self.camera.answer.assert_not_called()
+
+    def test_there_beside_a_named_goal_is_not_in_view(self):
+        def turn(text):
+            return SceneTurn(text, self.ctx, self.gaz, self.nav, self.camera, (time.monotonic(), "红灯前有车"), lambda: True)
+        route = Decision("route", stops=["lsia"])
+        for text in ("不去原来那儿了，就机场一个地儿", "那儿不去了，去机场", "别去那里，改去机场"):
+            self.assertFalse(turn(text).blind_action(route), text)
+        for text in ("去那儿", "带我去那里", "去那儿的加油站", "在那儿停一下", "去前面那栋楼"):
+            self.assertTrue(turn(text).blind_action(route), text)
 
     def test_insisting_on_looking_still_offers_the_route(self):
         self.nav.chat.return_value = call("inspect_scene", focus="路况")

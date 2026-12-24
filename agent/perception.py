@@ -72,7 +72,9 @@ class SceneTurn:
         self.trigger = None     # why this turn looked: shortcut | planner | guard | fallback
         self.explicit = text.startswith(("看图", "看画面"))
         dialogue = not self.explicit and DIALOGUE.search(text)
-        self.follow_up = bool(self.previous and (FOLLOW.search(text) or THERE.search(text)))
+        # "Not there, just the airport" names its goal, so "there" is the old one and not something in view.
+        renamed = (TARGET.search(text) or TRIP_EDIT.search(text)) and self.previous and gaz.find_in_text(text)[0]
+        self.follow_up = bool(self.previous and not renamed and (FOLLOW.search(text) or THERE.search(text)))
         self.target = bool(not self.explicit and not dialogue and TARGET.search(text)
                            and (REFERENCE.search(text) or self.follow_up))
         self.likely = bool(not dialogue and (self.target or visual_question(text)
