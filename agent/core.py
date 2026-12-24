@@ -85,6 +85,8 @@ class Agent:
             del self._history[:-10]
         try:
             self._say_cb(text)
+            if not self._from_game:
+                self._note(type="say", text=text)
             client = self._input_client
             if self._from_game and client and client is self.client and client.connected:
                 import json
@@ -92,6 +94,11 @@ class Agent:
                 client.send_raw(json.dumps({"type": "agent_reply", "text": text, "phase": phase}, ensure_ascii=False))
         except Exception:
             pass
+
+    def _note(self, **fields):
+        """Terminal dialogue and look decisions go to the session log. Num6 traffic is there already."""
+        if self.client:
+            self.client.note(**fields)
 
     # ------------------------------------------------------------------
     # connection
@@ -218,6 +225,8 @@ class Agent:
             return
         with self._lock:
             self._from_game = from_game
+            if not from_game:
+                self._note(type="user_input", text=text)
             self._epoch += 1
             epoch = self._epoch
             ctx = self._context()
@@ -242,6 +251,8 @@ class Agent:
         with self._lock:
             if not current():
                 return
+            if scene.trigger:
+                self._note(type="look", trigger=scene.trigger, seen=bool(scene.observation))
             if scene.observation:
                 self._scene_memory = scene.observation
             self._apply(decision, text)

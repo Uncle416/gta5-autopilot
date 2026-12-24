@@ -99,7 +99,9 @@ class VisionSession:
 
 
 class Provider:
-    def __init__(self, name, base_url, api_key, model, timeout=12.0, extra_body=None):
+    def __init__(self, name, base_url, api_key, model, timeout=12.0, extra_body=None,
+                 tool_choice="auto"):
+        self.tool_choice = tool_choice
         self.extra_body = dict(extra_body or {})    # vendor-specific request fields
         self.last_usage = {}
         self.session = VisionSession() if name == "vision" else None
@@ -112,7 +114,7 @@ class Provider:
                 **self.extra_body}
         if tools:
             body["tools"] = tools
-            body["tool_choice"] = "auto"
+            body["tool_choice"] = self.tool_choice
         req = urllib.request.Request(
             self.base_url + "/chat/completions",
             data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
@@ -194,7 +196,8 @@ def chain_from_env(env=None):
             env["DEEPSEEK_API_KEY"], env.get("DEEPSEEK_MODEL", "deepseek-flash"), timeout,
             # Thinking is on by default and then requires reasoning_content to be echoed with
             # tool calls (HTTP 400 otherwise). The scene turn builds its tool call locally.
-            extra_body={"thinking": {"type": "disabled"}})
+            # "required" is only accepted with thinking off. It avoids plain-text replies and a retry.
+            extra_body={"thinking": {"type": "disabled"}}, tool_choice="required")
     if env.get("DASHSCOPE_API_KEY"):
         available["qwen"] = Provider(
             "qwen", env.get("QWEN_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1"),

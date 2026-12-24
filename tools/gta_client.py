@@ -177,6 +177,10 @@ class GameClient:
         elif kind == "event":
             self._events.put(msg)
 
+    def note(self, **fields):
+        """Add a local entry to the session log. Nothing is sent to the game."""
+        self._record("local", json.dumps(fields, ensure_ascii=False))
+
     def _record(self, direction, line):
         with self._log_lock:
             if self._log:

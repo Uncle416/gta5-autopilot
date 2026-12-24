@@ -60,9 +60,10 @@ class PlannerTests(unittest.TestCase):
 
     def test_no_picture_does_not_guess(self):
         self.camera.answer.return_value = "没有新鲜的游戏画面"
+        self.nav.chat.return_value = call("inspect_scene", focus="加油站")
         out=self.run_turn("去前面这个加油站")
         self.assertEqual(out.kind,"say")
-        self.nav.chat.assert_not_called()
+        self.assertEqual(self.nav.chat.call_count, 1)
 
     def test_ordinary_route_and_stop_do_not_look(self):
         self.nav.chat.return_value = call("propose_route",stops=["lsc_lsia"])
@@ -99,18 +100,40 @@ class PlannerTests(unittest.TestCase):
                 self.run_turn(text)
                 self.camera.answer.assert_not_called()
 
-    def test_scene_references_still_look(self):
-        self.nav.chat.return_value = call("say", text="看到了")
-        for text in ("去前面那个加油站", "刚才经过的那栋楼是什么", "看看前面堵不堵再决定"):
+    def test_planner_may_answer_without_looking(self):
+        self.nav.chat.return_value = call("say", text="下一站是机场。")
+        self.assertEqual(self.run_turn("前面有什么安排").text, "下一站是机场。")
+        self.camera.answer.assert_not_called()
+
+    def test_blind_actions_look_first(self):
+        for text, reply in (("如果前面堵车就开慢点", call("set_style", drive_style="comfort")),
+                            ("前面停了几辆车？", call("control", action="stop")),
+                            ("去前面那个加油站", call("propose_route", stops=["fuel_seoul"]))):
             with self.subTest(text):
                 self.camera.answer.reset_mock()
-                self.run_turn(text)
+                self.nav.chat.return_value = reply
+                self.assertNotIn(self.run_turn(text).kind, ("control", "route"))
                 self.camera.answer.assert_called_once()
+
+    def test_named_route_with_condition_is_offered(self):
+        self.nav.chat.return_value = call("propose_route", stops=["lsia"])
+        self.assertEqual(self.run_turn("去机场，看情况再去码头").stops, ["lsia"])
+        self.camera.answer.assert_not_called()
+
+    def test_planner_failure_falls_back_to_looking_once(self):
+        self.nav.chat.side_effect = LLMError("timeout", "offline")
+        self.assertIn("画面答复", self.run_turn("刚才经过的那栋楼是什么").text)
+        self.assertEqual(self.nav.chat.call_count, 1)
+
+    def test_vision_off_is_explained(self):
+        self.nav.chat.return_value = call("inspect_scene", focus="车流")
+        scene = SceneTurn("附近热闹吗", self.ctx, self.gaz, self.nav, None, None, lambda: True)
+        self.assertIn("Start-Vision", interpret(scene.text, self.ctx, self.gaz, self.nav, scene).text)
 
     def test_there_refers_to_recent_scene(self):
         def scene(previous):
             return SceneTurn("送我去那里", self.ctx, self.gaz, self.nav, self.camera, previous, lambda: True)
-        self.assertFalse(scene(None).required)
+        self.assertFalse(scene(None).likely)
         self.assertTrue(scene((time.monotonic(), "右侧有加油站")).target)
 
     def test_style_offer_keeps_scene_out_of_history(self):

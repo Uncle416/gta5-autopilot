@@ -320,7 +320,7 @@ def ask_llm(text, ctx, gazetteer, llm, scene=None):
     """One model call, plus at most one corrective retry. Raises LLMError if unusable."""
     messages = build_messages(text, ctx, gazetteer)
     tools = TOOLS
-    if scene and scene.vision:
+    if scene:
         from .perception import INSPECT
         tools = TOOLS + [INSPECT]
         messages[0]["content"] += scene.guide()
@@ -337,6 +337,8 @@ def ask_llm(text, ctx, gazetteer, llm, scene=None):
             continue
         decision, feedback = _validate(name, args, text, ctx, gazetteer)
         if decision is not None:
+            if scene and scene.blind_action(decision):
+                return scene.inspect(trigger="guard")
             return decision
     raise LLMError("bad_response", "model output invalid twice: " + (feedback or ""))
 
@@ -393,15 +395,22 @@ def interpret(text, ctx, gazetteer, llm, scene=None):
     if ctx.pending == "clarify" and ctx.pending_option_ids and t.isdigit() and 1 <= int(t) <= len(ctx.pending_option_ids):
         text = gazetteer.name(ctx.pending_option_ids[int(t) - 1])
 
-    if scene and scene.required:
-        return scene.inspect()
+    if scene and scene.explicit:
+        return scene.inspect(trigger="shortcut")
+
+    def without_planner(why):
+        if scene and scene.likely:
+            scene.llm = None        # it just failed; do not wait for it again to word the answer
+            return scene.inspect(trigger="fallback")
+        return fallback_parse(text, ctx, gazetteer, why)
+
     if llm is None:
-        return fallback_parse(text, ctx, gazetteer, "未配置")
+        return without_planner("未配置")
     try:
         return ask_llm(text, ctx, gazetteer, llm, scene)
     except LLMError as e:
         reason = {"timeout": "超时", "network": "网络错误", "http": "接口报错",
                   "bad_response": "输出不合格式", "not_configured": "未配置 API key"}.get(e.kind, e.kind)
-        return fallback_parse(text, ctx, gazetteer, reason)
+        return without_planner(reason)
     except Exception as e:  # a bug here must not take the agent down
-        return fallback_parse(text, ctx, gazetteer, f"内部错误 {type(e).__name__}")
+        return without_planner(f"内部错误 {type(e).__name__}")

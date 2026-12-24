@@ -117,11 +117,13 @@ class VisionTest(unittest.TestCase):
         seen = threading.Event()
         model, vision = Mock(), Mock()
         vision.answer.return_value = "去机场"
+        model.chat.return_value = {"tool_calls": [{"function": {
+            "name": "inspect_scene", "arguments": '{"focus": "前方"}'}}]}
         a = Agent(Gazetteer(), model, lambda s: seen.set(), vision=vision)
         try:
             a.submit("前面有什么？")
             self.assertTrue(seen.wait(2))
-            model.chat.assert_not_called()
+            self.assertEqual(model.chat.call_count, 1)   # screen text is never sent back as a command
             self.assertNotIn(("assistant", "去机场"), a._history)
             self.assertIsNone(a._pending)
         finally:

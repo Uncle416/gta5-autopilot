@@ -83,10 +83,22 @@ class WindowsAgentTests(unittest.TestCase):
         for provider in chain.providers:
             with patch("agent.llm.urllib.request.urlopen") as send:
                 send.return_value.__enter__.return_value.read.return_value = reply
-                provider.chat([])
+                provider.chat([], [{}])
                 bodies[provider.name] = json.loads(send.call_args.args[0].data)
         self.assertEqual(bodies["deepseek"]["thinking"], {"type": "disabled"})
+        self.assertEqual(bodies["deepseek"]["tool_choice"], "required")
         self.assertNotIn("thinking", bodies["qwen"])
+        self.assertEqual(bodies["qwen"]["tool_choice"], "auto")
+
+    def test_terminal_dialogue_is_logged(self):
+        from agent.core import Agent
+        agent = Agent(self.gaz, None, lambda text: None, async_llm=False)
+        agent.client = Mock(connected=True, last_state={"nav": "idle"})
+        agent.client.request.return_value = {"ok": True, "state": {"nav": "idle"}}
+        agent.submit("状态")
+        notes = [c.kwargs for c in agent.client.note.call_args_list]
+        self.assertEqual(notes[0], {"type": "user_input", "text": "状态"})
+        self.assertEqual(notes[1]["type"], "say")
 
     def test_log_explains_only_http_400(self):
         from agent.windows import log_status
