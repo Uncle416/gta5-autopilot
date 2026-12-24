@@ -36,7 +36,7 @@ def explicit_style(text):
 
 @dataclass
 class Decision:
-    kind: str                       # route | clarify | control | say | confirm_yes | confirm_no | failed
+    kind: str                       # route | clarify | control | say | confirm_yes | confirm_no | confirm_unsure | failed
     stops: list = None              # route: the full remaining itinerary after the change (place ids / "@n")
     question: str = None            # clarify
     option_ids: list = None         # clarify: candidate place ids, if the question is "which one?"
@@ -78,7 +78,7 @@ YES = _set("是", "是的", "好", "好的", "确认", "确定", "可以", "行"
 # Too casual to mean anything without a plan on the table. The model has no tool for confirming.
 AGREE = YES | GO | _set("好啊", "好呀", "好嘞", "好吧", "好滴", "好哒", "行啊", "行吧", "行呀", "可以的", "可以啊", "可以呀",
                         "没问题的", "没问题啊", "确认吧", "确认了", "确定吧", "嗯嗯", "嗯好", "是啊", "来吧", "开始吧", "出发吧",
-                        "就这样", "就这样吧", "就这么办", "就这么办吧", "同意", "成", "中")
+                        "去吧", "就这样", "就这样吧", "就这么办", "就这么办吧", "同意", "成", "中")
 NO = _set("不", "不用", "不用了", "不要", "不行", "不对", "否", "算了", "n", "no")
 
 
@@ -152,6 +152,19 @@ TOOLS = [
         "description": "与导航无关的闲聊或无法归类的话，简短回应。",
         "parameters": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}},
 ]
+
+# Offered only while a plan waits for the user. Agreement is the one reply that executes something,
+# so the program has the last word: any hint of doubt or of a new request means asking again.
+ANSWER_PLAN = {"type": "function", "function": {
+    "name": "answer_plan",
+    "description": "用户在答复助手刚提出、正等待确认的方案：同意执行，或放弃。",
+    "parameters": {"type": "object", "properties": {
+        "agree": {"type": "boolean", "description": "明确同意为 true，拒绝为 false"}}, "required": ["agree"]}}}
+PLAN_GUIDE = """
+助手刚提出的方案正在等用户答复。用户只是同意或拒绝时，调用 answer_plan，不要重新提出同一方案。
+用户提出别的要求、修改方案或提问时，照常使用其他工具。"""
+DOUBT = re.compile(r"[不别没未勿?？吗呢嘛么]|先|但|如果|要是|等|换|改|再|取消|算了|停|慢|快|模式|档|万一|为什么|怎")
+
 
 SYSTEM_TEMPLATE = """你是 GTA5 车载导航助手的"指令理解"模块。你不开车，也不知道坐标；你只负责把用户的话变成一次工具调用。
 
@@ -251,6 +264,13 @@ def _validate(name, args, text, ctx, gazetteer):
         if args.get("stops"):
             return None, "包含目的地时请使用 propose_route。"
         return Decision("style", drive_style=style, source="llm"), None
+    if name == "answer_plan":
+        if ctx.pending != "confirm" or not isinstance(args.get("agree"), bool):
+            return None, "现在没有等待答复的方案。"
+        if not args["agree"]:
+            return Decision("confirm_no", source="llm"), None
+        clear = len(text) <= 20 and not DOUBT.search(text.replace("没问题", "").replace("没事", ""))
+        return Decision("confirm_yes" if clear and not any(gazetteer.find_in_text(text)) else "confirm_unsure", source="llm"), None
     if name == "say":
         reply = args.get("text")
         if not isinstance(reply, str) or not reply.strip():
@@ -338,6 +358,9 @@ def ask_llm(text, ctx, gazetteer, llm, scene=None):
         from .perception import INSPECT
         tools = TOOLS + [INSPECT]
         messages[0]["content"] += scene.guide()
+    if ctx.pending == "confirm":
+        tools = tools + [ANSWER_PLAN]
+        messages[0]["content"] += PLAN_GUIDE
     feedback = None
     for attempt in range(2):
         if feedback:

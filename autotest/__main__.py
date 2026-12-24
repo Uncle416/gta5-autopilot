@@ -16,6 +16,8 @@ import re
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -164,22 +166,46 @@ def reworded(case, original, phrase, origin):
     return case
 
 
-def expand(case, chain, vary):
-    """The case itself, then its rewordings: the saved ones offline, new ones from the model with --vary."""
-    yield case
-    for step in case["steps"]:
-        if chain is None:
-            for phrase in step.get("variants", []):
-                yield reworded(case, step["say"], phrase, "saved")
-        elif vary and "vary" in step:
-            try:
-                phrases, rejected = suggest(chain, step, vary)
-            except LLMError as exc:
-                print(f"没能为「{step['say']}」生成说法：{exc.kind}", flush=True)
-                continue
-            print(f"「{step['say']}」换成 {len(phrases)} 种说法（弃用 {rejected} 句）：{' / '.join(phrases)}", flush=True)
-            for phrase in phrases:
-                yield reworded(case, step["say"], phrase, "model")
+def saved_rewordings(case):
+    return [reworded(case, step["say"], phrase, "saved") for step in case["steps"] for phrase in step.get("variants", [])]
+
+
+def new_rewordings(cases, chain, count):
+    """Returns ({case id: reworded cases}, coverage). Coverage shows lines that ended up under-tested."""
+    jobs = [(case, step) for case in cases for step in case["steps"] if "vary" in step]
+
+    def work(job):
+        case, step = job
+        entry = {"case": case["title"], "line": step["say"], "wanted": count, "phrases": [], "rejected": [], "error": None}
+        try:
+            entry["phrases"], entry["rejected"] = suggest(chain, step, count)
+        except LLMError as exc:
+            entry["error"] = exc.kind
+        return entry
+
+    found, coverage = {}, []
+    with ThreadPoolExecutor(WORKERS) as pool:
+        for (case, step), entry in zip(jobs, pool.map(work, jobs)):
+            coverage.append(entry)
+            print(f"「{step['say']}」得到 {len(entry['phrases'])}/{count} 种说法"
+                  + (f"，生成出错：{entry['error']}" if entry["error"] else ""), flush=True)
+            found.setdefault(case["id"], []).extend(reworded(case, step["say"], p, "model") for p in entry["phrases"])
+    return found, coverage
+
+
+def probe(chain):
+    """Seconds for bare requests without a key: connection cost alone, to compare with the model's answer time."""
+    times = []
+    for _ in range(3):
+        started = time.monotonic()
+        try:
+            urllib.request.urlopen(chain.providers[0].base_url + "/models", timeout=15).close()
+        except urllib.error.HTTPError as exc:
+            exc.close()         # 401 is expected
+        except (OSError, ValueError):
+            continue
+        times.append(round(time.monotonic() - started, 2))
+    return times
 
 
 def run_and_confirm(case, scenes, chain, folder, number):
@@ -214,14 +240,23 @@ def version():
         return "unknown"
 
 
-def write_report(folder, results, mode, commit):
+def write_report(folder, results, mode, commit, coverage=(), connection=None):
     (folder / "results.json").write_text(json.dumps(
-        {"mode": mode, "commit": commit, "results": results}, ensure_ascii=False, indent=2), encoding="utf-8")
+        {"mode": mode, "commit": commit, "connection_seconds": connection, "coverage": list(coverage),
+         "results": results}, ensure_ascii=False, indent=2), encoding="utf-8")
     count = {s: sum(r["status"] == s for r in results) for s in LABELS}
     lines = ["# 自动测试报告", "",
              f"- 模式：{'真实语言模型' if mode == 'live' else '预设模型回复'} + 模拟游戏（没有运行 GTA，没有真实画面）",
-             f"- 代码版本：{commit}", "- 结果：" + "，".join(f"{LABELS[s]} {n}" for s, n in count.items()), "",
-             "| 用例 | 结果 | 最长答复 |", "|---|---|---|"]
+             f"- 代码版本：{commit}", "- 结果：" + "，".join(f"{LABELS[s]} {n}" for s, n in count.items())]
+    calls = sorted(c["seconds"] for r in results for s in r["steps"] for c in s["planner"])
+    if mode == "live" and calls:
+        lines.append(f"- 模型每次调用：中位 {calls[len(calls) // 2]} 秒；不带密钥的空连接：{connection or '失败'} 秒")
+    if coverage:
+        lines += ["", "## 换说法的覆盖情况", "", "| 原话 | 用例 | 得到 | 弃用的说法 |", "|---|---|---|---|"]
+        for c in coverage:
+            got = f"{len(c['phrases'])}/{c['wanted']}" + (f"（出错：{c['error']}）" if c["error"] else "")
+            lines.append(f"| {c['line']} | {c['case']} | {got} | {' / '.join(c['rejected']).replace('|', ' ') or '无'} |")
+    lines += ["", "| 用例 | 结果 | 最长答复 |", "|---|---|---|"]
     for r in results:
         slowest = max((s["seconds"] for s in r["steps"]), default=0)
         lines.append(f"| {label(r)} | {LABELS[r['status']]} | {slowest:.1f} 秒 |")
@@ -278,8 +313,12 @@ def main(argv=None):
     folder = args.out or ROOT / "tools" / "logs" / time.strftime("autotest-%Y%m%d-%H%M%S")
     folder.mkdir(parents=True, exist_ok=True)
     scenes = {name: dict(OPEN_ROAD, **scene) for name, scene in data["scenes"].items()}
-    runs = [run for case in chosen
-            for run in ([case] if args.replace else expand(case, chain, args.vary)) for _ in range(args.repeat)]
+    connection = probe(chain) if chain else None
+    found, coverage = new_rewordings(chosen, chain, args.vary) if args.vary and not args.replace else ({}, [])
+    runs = []
+    for case in chosen:
+        extra = [] if args.replace else saved_rewordings(case) if chain is None else found.get(case["id"], [])
+        runs += [run for run in [case] + extra for _ in range(args.repeat)]
     results = []
     with ThreadPoolExecutor(WORKERS) as pool:
         for result in pool.map(lambda job: run_and_confirm(job[1], scenes, chain, folder, job[0]), enumerate(runs, 1)):
@@ -291,7 +330,7 @@ def main(argv=None):
                     print(f"    「{step['say']}」：{problem}", flush=True)
             if "error" in result:
                 print("    " + result["error"], flush=True)
-    write_report(folder, results, "live" if args.live else "scripted", version())
+    write_report(folder, results, "live" if args.live else "scripted", version(), coverage, connection)
     print("报告：" + str(folder / "report.md"))
     return 0 if all(r["status"] == "pass" for r in results) else 1
 

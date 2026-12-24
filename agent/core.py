@@ -304,6 +304,12 @@ class Agent:
             self._answering = False
 
     def _apply_decision(self, d, text):
+        if d.kind.startswith("confirm_") and (self._pending or {}).get("kind") != "confirm":
+            self._say("刚才的方案已经失效，请重新说一次。")     # e.g. the game cancelled it meanwhile
+            return
+        if d.kind == "confirm_unsure":
+            self._say("我不确定你是不是同意，方案还没有执行。回复「好」执行，「不」放弃，也可以直接说新的要求。")
+            return
         if d.kind == "confirm_yes":
             plan = self._pending["plan"]
             self._execute(plan)

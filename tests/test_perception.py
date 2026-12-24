@@ -299,3 +299,26 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual((out.kind, out.drive_style), ("style", "comfort"))
         offered = {t["function"]["name"] for t in self.nav.chat.call_args.args[1]}
         self.assertEqual(offered, {"say", "ask_user", "decide_style"})
+
+    def plan_reply(self, text, agree=True):
+        """What happens to a waiting plan when the model reads text as an answer to it."""
+        a = Agent(self.gaz, self.nav, lambda s: None, async_llm=False, vision=self.camera)
+        self.addCleanup(a.close)
+        a._execute = Mock()
+        a._pending = {"kind": "confirm", "plan": {"mode": "style", "drive_style": "wild"}}
+        self.nav.chat.return_value = call("answer_plan", agree=agree)
+        a.submit(text)
+        return a._execute.called, a._pending is not None
+
+    def test_model_can_pass_on_an_answer_but_doubt_never_executes(self):
+        # 2026-12-24 21:44: "ok, as you say" made the planner offer another profile instead.
+        for text in ("可以，按你说的来", "没问题，执行吧", "听你的"):
+            self.assertTrue(self.plan_reply(text)[0], text)
+        for text in ("这样真的可以吗", "行是行，但是先等等", "听你的，不过慢一点", "去游乐园也行", "不太想"):
+            self.assertEqual(self.plan_reply(text), (False, True), text)
+        self.assertEqual(self.plan_reply("还是免了", agree=False), (False, False))
+
+    def test_answer_tool_exists_only_while_a_plan_waits(self):
+        self.nav.chat.return_value = call("answer_plan", agree=True)
+        self.assertEqual(self.run_turn("听你的").kind, "failed")
+        self.assertNotIn("answer_plan", [t["function"]["name"] for t in self.nav.chat.call_args.args[1]])
