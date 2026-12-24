@@ -332,6 +332,10 @@ def ask_llm(text, ctx, gazetteer, llm, scene=None):
             messages = messages + [{"role": "user", "content": "（系统提示：上一次输出无效。" + feedback + " 请重新调用一个工具。）"}]
         message = llm.chat(messages, tools)
         name, args = parse_tool_call(message)
+        if scene and name == "inspect_scene" and scene.names_destination():
+            tools = TOOLS
+            feedback = "用户说的是已知地点，不需要看画面，请直接处理行程。"
+            continue
         if scene and name == "inspect_scene":
             return scene.inspect(args.get("focus", ""))
         if name is None:

@@ -82,8 +82,7 @@ class Agent:
         if not text:
             return
         if remember:
-            self._history.append(("assistant", text))
-            del self._history[:-10]
+            self._remember("assistant", text)
         try:
             self._say_cb(text)
             if not self._from_game:
@@ -95,6 +94,10 @@ class Agent:
                 client.send_raw(json.dumps({"type": "agent_reply", "text": text, "phase": phase}, ensure_ascii=False))
         except Exception:
             pass
+
+    def _remember(self, role, text):
+        self._history.append((role, text))
+        del self._history[:-10]
 
     def _note(self, **fields):
         """Terminal dialogue and look decisions go to the session log. Num6 traffic is there already."""
@@ -233,8 +236,7 @@ class Agent:
             ctx = self._context()
             # Rules first, under the lock: "停下" must never wait for a model.
             decision = local_rule(text, ctx)
-            self._history.append(("user", text))
-            del self._history[:-10]
+            self._remember("user", text)
             if decision is not None:
                 self._apply(decision, text)
                 return
@@ -259,6 +261,9 @@ class Agent:
             if scene.observation:
                 self._scene_memory = scene.observation
             self._apply(decision, text)
+            if decision.source == "vision":
+                # Close the turn without keeping the stale scene, or the model answers it again next time.
+                self._remember("assistant", "（这句已根据当时的画面处理完。）")
 
     def _surroundings(self):
         """Measured traffic for a scene answer, or None. Read-only, and never worth failing a turn for."""

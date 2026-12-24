@@ -234,3 +234,26 @@ class PlannerTests(unittest.TestCase):
         a.submit("前面有几辆车")
         self.assertEqual(a.client.note.call_args_list[1].kwargs,
                          {"type": "look", "trigger": "planner", "seen": True, "measured": False})
+
+    def test_known_destination_is_routed_even_if_planner_wants_to_look(self):
+        # 2026-12-24 20:21: "go to the amusement park" was answered with a scene description.
+        for text in ("去游乐园", "不去机场了，换成游乐园"):
+            with self.subTest(text):
+                self.nav.chat.side_effect = [call("inspect_scene", focus="路况"),
+                                             call("propose_route", stops=["del_perro_pier"])]
+                self.assertEqual(self.run_turn(text).stops, ["del_perro_pier"])
+                self.assertNotIn("inspect_scene", str(self.nav.chat.call_args.args[1]))
+        self.camera.answer.assert_not_called()
+
+    def test_insisting_on_looking_still_offers_the_route(self):
+        self.nav.chat.return_value = call("inspect_scene", focus="路况")
+        self.assertEqual(self.run_turn("去游乐园").stops, ["del_perro_pier"])
+        self.camera.answer.assert_not_called()
+
+    def test_answered_scene_turn_is_closed_in_history(self):
+        a = Agent(self.gaz, self.nav, lambda s: None, async_llm=False, vision=self.camera)
+        self.addCleanup(a.close)
+        self.nav.chat.side_effect = [call("inspect_scene", focus="车流"), verdict(False, reason="只是在等红灯。")]
+        a.submit("堵车就开慢点")
+        self.assertEqual(a._history[-1][0], "assistant")
+        self.assertNotIn("红灯", a._history[-1][1])

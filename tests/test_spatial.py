@@ -50,3 +50,8 @@ class SpatialTest(unittest.TestCase):
     def test_describe_empty_road(self):
         text = describe(dict(self.scene(), vehicles=[], peds=[]))
         self.assertIn("镜头范围内 0 辆车。", text)
+
+    def test_describe_counts_what_is_in_front(self):
+        data = self.scene()
+        data["vehicles"][1]["pos"]["y"] = 1       # alongside, in view
+        self.assertIn("“前面”：1 辆车，1 名行人。", describe(data))

@@ -48,6 +48,9 @@ def describe(data):
     ego, vehicles = data["ego"], data["vehicles"]
     # Older plugins also list drivers as pedestrians, at their vehicle's position.
     walkers = [p for p in data["peds"] if all(p["pos"] != v["pos"] for v in vehicles)]
+    def in_front(items):
+        return sum(bool(i["screen"]) and _relative(ego, i)[0] >= 4 for i in items)
+
     seen, unseen = [], []
     for v in vehicles:
         ahead, right, distance = _relative(ego, v)
@@ -56,6 +59,7 @@ def describe(data):
              f"镜头范围内 {len(seen)} 辆车" + ("：" + "；".join(seen) if seen else "") + "。",
              f"镜头范围外 {len(unseen)} 辆车" + ("：" + "；".join(unseen) if unseen else "") + "。",
              f"50 米内车外行人{'至少' if len(data['peds']) >= 10 else ''} {len(walkers)} 名，其中镜头范围内 {sum(bool(p['screen']) for p in walkers)} 名。"]
+    lines.append(f"“前面”：{in_front(vehicles)} 辆车，{in_front(walkers)} 名行人。")
     if len(vehicles) >= 10:
         lines.append("只列出 100 米内最近的 10 辆，可能还有更多。")
     return "\n".join(lines)
