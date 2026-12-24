@@ -21,9 +21,13 @@ GUIDE = """
 例如“那栋楼是做什么的”“车道是不是堵了”应调用 inspect_scene。
 """
 
-REFERENCE = re.compile(r"前面|眼前|前方|左边|右边|左侧|右侧|路边|刚才|刚刚|那里|那儿|这里|这儿|画面|屏幕|看到|看见|对面|刚经过|(?:^|去|在|到|往|靠近)(?:这|那)(?:个|家|栋|辆|座|间|边)")
+REFERENCE = re.compile(r"前面|眼前|前方|左边|右边|左侧|右侧|路边|刚才|刚刚|这里|这儿|画面|屏幕|看到|看见|对面|刚经过|(?:^|去|在|到|往|靠近)(?:这|那)(?:个|家|栋|辆|座|间|边)")
+# "There" means the scene only right after one was described; otherwise it is about the conversation.
+THERE = re.compile(r"那里|那儿")
+# About earlier dialogue or the itinerary. The planner has both and can still choose to look.
+DIALOGUE = re.compile(r"(?:刚才|刚刚|之前)(?:你|我|咱们?|我们)?(?:说|提|讲|问|加|选|定|去)|(?:哪一?|几)站|到站")
 TARGET = re.compile(r"停(?!了|着|车位|车场|多少|几辆|在[哪什])|靠边|去(?!哪|了)|开到|开往|送我|带我|拐|转向|跟上|跟着|导航到")
-CONDITIONAL = re.compile(r"(?:如果|要是|假如).*(?:堵|车流|车多|红灯|行人|雨|路况|前方|前面|看见|看到)|看看.*再|看情况|根据.*(?:路况|车流|画面)")
+CONDITIONAL = re.compile(r"(?:如果|要是|假如).*(?:堵|车流|车多|红灯|行人|雨|路况|前方|前面|看见|看到)|看情况|根据.*(?:路况|车流|画面)")
 FOLLOW = re.compile(r"^(它|那它|那辆|那家|那个|刚说的|你说的|那边|那儿|有几|什么颜色|还有呢|能看清)")
 
 
@@ -34,10 +38,13 @@ class SceneTurn:
         self.current = current
         self.previous = previous if previous and time.monotonic() - previous[0] < 30 else None
         self.observation = None
-        self.target = bool(not text.startswith(("看图", "看画面")) and TARGET.search(text) and (REFERENCE.search(text) or
-                           (self.previous and FOLLOW.search(text))))
-        self.required = bool(self.target or visual_question(text) or CONDITIONAL.search(text)
-                             or (self.previous and FOLLOW.search(text)))
+        explicit = text.startswith(("看图", "看画面"))
+        dialogue = not explicit and DIALOGUE.search(text)
+        follow_up = self.previous and (FOLLOW.search(text) or THERE.search(text))
+        self.target = bool(not explicit and not dialogue and TARGET.search(text)
+                           and (REFERENCE.search(text) or follow_up))
+        self.required = bool(not dialogue and (self.target or visual_question(text)
+                                               or CONDITIONAL.search(text) or follow_up))
 
     def guide(self):
         extra = ""

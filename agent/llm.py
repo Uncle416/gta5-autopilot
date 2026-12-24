@@ -99,7 +99,8 @@ class VisionSession:
 
 
 class Provider:
-    def __init__(self, name, base_url, api_key, model, timeout=12.0):
+    def __init__(self, name, base_url, api_key, model, timeout=12.0, extra_body=None):
+        self.extra_body = dict(extra_body or {})    # vendor-specific request fields
         self.last_usage = {}
         self.session = VisionSession() if name == "vision" else None
         self.name, self.base_url, self.api_key, self.model, self.timeout = name, base_url.rstrip("/"), api_key, model, timeout
@@ -107,7 +108,8 @@ class Provider:
     def chat(self, messages, tools=None):
         """Returns the assistant message dict: {'content': str|None, 'tool_calls': [...]|None}."""
         self.last_usage = {}
-        body = {"model": self.model, "messages": messages, "temperature": 0.1, "max_tokens": 600, "stream": False}
+        body = {"model": self.model, "messages": messages, "temperature": 0.1, "max_tokens": 600, "stream": False,
+                **self.extra_body}
         if tools:
             body["tools"] = tools
             body["tool_choice"] = "auto"
@@ -117,9 +119,7 @@ class Provider:
             headers={"Content-Type": "application/json", "Authorization": "Bearer " + self.api_key},
             method="POST")
         try:
-            send = urllib.request.urlopen
-            if self.name == "vision":
-                send = self.session.open
+            send = self.session.open if self.session else urllib.request.urlopen
             with send(req, timeout=self.timeout) as resp:
                 raw = resp.read().decode("utf-8", errors="replace")
         except urllib.error.HTTPError as e:
@@ -191,7 +191,10 @@ def chain_from_env(env=None):
     if env.get("DEEPSEEK_API_KEY"):
         available["deepseek"] = Provider(
             "deepseek", env.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
-            env["DEEPSEEK_API_KEY"], env.get("DEEPSEEK_MODEL", "deepseek-flash"), timeout)
+            env["DEEPSEEK_API_KEY"], env.get("DEEPSEEK_MODEL", "deepseek-flash"), timeout,
+            # Thinking is on by default and then requires reasoning_content to be echoed with
+            # tool calls (HTTP 400 otherwise). The scene turn builds its tool call locally.
+            extra_body={"thinking": {"type": "disabled"}})
     if env.get("DASHSCOPE_API_KEY"):
         available["qwen"] = Provider(
             "qwen", env.get("QWEN_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1"),

@@ -21,7 +21,7 @@ Press **Num6** to open the conversation. Confirm a proposed route or style befor
 | Natural-language understanding accuracy | 60-case evaluation set | Measured 2026-12-01: DeepSeek (`deepseek-flash`) 59/60, median latency 0.96 s; Qwen (`qwen-plus`) 54/60, median 0.56 s, with 8 fallbacks after no valid tool call; keyword fallback (no model) 22/60. Raw results in `eval_results/`. The one case both models failed (new-13) was caused by an over-strict ambiguity check in the program; fixed, re-run pending |
 | Place database `agent/places.json` (81 places) | Yes | The Windows launcher offers [30 approximate destinations](docs/PLACES.md) after confirmation. Other unverified placeholders still require capture. |
 
-**What this project is not:** the driving itself is GTA V's built-in NPC AI (`TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE`), not a driving algorithm written here, and a list of places is not road-level path planning. The model does not see the game screen yet, so the project does not claim vision-language or end-to-end visual navigation.
+**What this project is not:** the driving itself is GTA V's built-in NPC AI (`TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE`), not a driving algorithm written here, and a list of places is not road-level path planning. An optional mode ([docs/VISION.md](docs/VISION.md), Chinese) lets a vision-language model describe the game window when asked. It can suggest a driving profile, which needs confirmation, but it does not steer or locate targets, so the project does not claim end-to-end visual navigation.
 
 ## Architecture
 
@@ -93,7 +93,7 @@ API keys are read from environment variables only. Never commit them.
 2. Finish the 12-step Windows acceptance test; capture coordinates for common places.
 3. Replace the mock game with replayed real logs so tests reflect real game behaviour.
 4. Verify reverse clearance in obstructed scenarios. Outside the 40 m arrival zone, reissue after 12 s without movement. At 24 s check for a wall, nearby traffic and rear clearance before a brief reverse (up to 600 ms). Otherwise reissue only. Red lights reset the timer. The 90 s stuck fallback remains.
-5. **Perception:** capture game frames and add a vision-language model so the agent can describe the scene and react to it, evaluated with task success rate, latency and decision consistency.
+5. **Perception:** on-demand scene questions and conditional profile changes work in a first in-game run. Next, test follow-ups, multi-frame questions and `get_spatial` in game, then evaluate task success rate, latency and decision consistency.
 
 ## Known issues
 

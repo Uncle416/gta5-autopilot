@@ -122,6 +122,21 @@ class KeyboardTests(unittest.TestCase):
         self.assertEqual(self.next_action()['type'], 'agent_reply')
         self.assertIsNone(self.agent._num6_retry_at)
 
+    def test_busy_retry_survives_disconnect(self):
+        import time
+        from unittest.mock import patch
+        from agent.core import GameConnectionError
+        client = self.agent.client
+        def drop(line):
+            client.connected = False
+            raise GameConnectionError("send failed")
+        with patch.object(client, 'send_raw', side_effect=drop):
+            self.agent._num6_retry_at = 0
+            deadline = time.monotonic() + 3
+            while self.agent.client is not None and time.monotonic() < deadline:
+                time.sleep(.02)
+        self.assertIsNone(self.agent.client)    # detached, so reconnecting can start
+
     def test_busy_ignores_input(self):
         self.send(type='ack', id='num6', ok=False, error='agent_busy')
         self.keyboard('停下')

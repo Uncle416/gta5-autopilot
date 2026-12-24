@@ -73,3 +73,25 @@ class WindowsAgentTests(unittest.TestCase):
             gaz = local_places(path)
             self.assertTrue(gaz.get("A")["verified"])
             self.assertIsNone(gaz.get("B"))
+
+    def test_deepseek_disables_thinking(self):
+        from unittest.mock import patch
+        from agent.llm import chain_from_env
+        chain = chain_from_env({"DEEPSEEK_API_KEY": "mock", "DASHSCOPE_API_KEY": "mock"})
+        reply = b'{"choices":[{"message":{"content":"ok"}}]}'
+        bodies = {}
+        for provider in chain.providers:
+            with patch("agent.llm.urllib.request.urlopen") as send:
+                send.return_value.__enter__.return_value.read.return_value = reply
+                provider.chat([])
+                bodies[provider.name] = json.loads(send.call_args.args[0].data)
+        self.assertEqual(bodies["deepseek"]["thinking"], {"type": "disabled"})
+        self.assertNotIn("thinking", bodies["qwen"])
+
+    def test_log_explains_only_http_400(self):
+        from agent.windows import log_status
+        self.assertEqual(log_status(LLMError("http", 'deepseek HTTP 400 {"error":\n "bad field"}')),
+                         'HTTP 400 {"error": "bad field"}')
+        self.assertEqual(log_status(LLMError("http", "deepseek HTTP 400 ")), "HTTP 400")
+        self.assertEqual(log_status(LLMError("http", "deepseek HTTP 401 key sk-secret")), "HTTP 401")
+        self.assertEqual(log_status(LLMError("timeout", "deepseek no answer")), "timeout")

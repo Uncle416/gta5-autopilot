@@ -315,7 +315,9 @@ class Agent:
     def _offer_style(self, style, notes=None):
         self._scope = ""
         self._pending = {"kind":"confirm", "plan":{"mode":"style", "drive_style":style}}
-        self._say(("\n".join(notes) + "\n" if notes else "") + f"切换为{STYLES[style]}，保留原路线。确认吗？（好 / 不）")
+        question = f"切换为{STYLES[style]}，保留原路线。确认吗？（好 / 不）"
+        # Notes describe a past scene. Keep them out of the history, like other visual replies.
+        self._say("\n".join([*(notes or []), question]), remember=not notes)
 
     def _propose(self, d):
         state, problem = self._game_state()
@@ -533,7 +535,10 @@ class Agent:
                     if (self._num6_retry_at is not None and client.connected
                             and time.monotonic() >= self._num6_retry_at):
                         self._num6_retry_at = time.monotonic() + 5
-                        client.send_raw('{"type":"register_agent","id":"num6"}')
+                        try:
+                            client.send_raw('{"type":"register_agent","id":"num6"}')
+                        except GameConnectionError:
+                            pass    # the socket is closed now; handled as a disconnect below
                     if ev is None:
                         if client.connected:
                             self._check_heartbeat(client)
@@ -542,7 +547,7 @@ class Agent:
                     self._on_event(ev, client)
             except Exception as e:  # never let one bad event kill the loop
                 self._say(f"（处理游戏事件时出错：{type(e).__name__}: {e}）", remember=False)
-            if ev.get("event") == "disconnected":
+            if ev and ev.get("event") == "disconnected":
                 return
 
     def _check_heartbeat(self, client):

@@ -1,5 +1,6 @@
 import json
 import threading
+import time
 import unittest
 from unittest.mock import Mock
 from agent.core import Agent
@@ -89,3 +90,32 @@ class PlannerTests(unittest.TestCase):
         scene=SceneTurn("前面有什么",self.ctx,self.gaz,self.nav,self.camera,None,alive.is_set)
         self.assertEqual(scene.inspect().kind,"failed")
         self.nav.chat.assert_not_called()
+
+    def test_conversation_references_stay_with_planner(self):
+        self.nav.chat.return_value = call("propose_route", stops=["casino"])
+        for text in ("去刚才说的那个赌场", "把刚才加的那站去掉，去赌场", "送我去那里",
+                     "看看能不能先去机场再去赌场", "你刚才说什么", "前面是哪一站"):
+            with self.subTest(text):
+                self.run_turn(text)
+                self.camera.answer.assert_not_called()
+
+    def test_scene_references_still_look(self):
+        self.nav.chat.return_value = call("say", text="看到了")
+        for text in ("去前面那个加油站", "刚才经过的那栋楼是什么", "看看前面堵不堵再决定"):
+            with self.subTest(text):
+                self.camera.answer.reset_mock()
+                self.run_turn(text)
+                self.camera.answer.assert_called_once()
+
+    def test_there_refers_to_recent_scene(self):
+        def scene(previous):
+            return SceneTurn("送我去那里", self.ctx, self.gaz, self.nav, self.camera, previous, lambda: True)
+        self.assertFalse(scene(None).required)
+        self.assertTrue(scene((time.monotonic(), "右侧有加油站")).target)
+
+    def test_style_offer_keeps_scene_out_of_history(self):
+        self.nav.chat.return_value = call("set_style", drive_style="comfort")
+        a = Agent(self.gaz, self.nav, lambda s: None, async_llm=False, vision=self.camera)
+        self.addCleanup(a.close)
+        a.submit("如果前面堵车就开慢点")
+        self.assertNotIn("招牌模糊", str(a._history))

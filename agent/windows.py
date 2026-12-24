@@ -75,6 +75,18 @@ def failure(exc):
     return status.group(0) if status else exc.kind
 
 
+def log_status(exc):
+    """failure() plus the server's explanation of a rejected request. Local log only.
+
+    Limited to 400: a 401 body can echo part of the API key.
+    """
+    status = failure(exc)
+    if status != 'HTTP 400':
+        return status
+    body = ' '.join(exc.detail.partition('HTTP 400')[2].split())
+    return status + (' ' + body if body else '')
+
+
 def check(provider, gaz):
     try:
         prompt, expected = PROMPT, ['B', 'A']
@@ -137,7 +149,7 @@ def main():
     else:
         record('离线关键词模式，不调用模型。可试「状态」。')
     def attempt(provider, error):
-        status = failure(error) if error else 'response'
+        status = log_status(error) if error else 'response'
         with report.open('a', encoding='utf-8') as f:
             print(time.strftime('%H:%M:%S'), provider.name, provider.model, status, file=f)
 
