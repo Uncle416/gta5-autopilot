@@ -257,3 +257,12 @@ class PlannerTests(unittest.TestCase):
         a.submit("堵车就开慢点")
         self.assertEqual(a._history[-1][0], "assistant")
         self.assertNotIn("红灯", a._history[-1][1])
+
+    def test_loose_wild_wording_asks_for_the_explicit_name(self):
+        # 2026-12-24 20:29: the reply claimed the profile can only be changed in the car's menu.
+        out = self.style_turn(verdict(True, "wild"), "堵车就换成疯狂模式")
+        self.assertEqual(out.kind, "say")
+        self.assertIn("明确说“狂野模式”", out.text)
+        self.assertIn("没有改变", out.text)
+        out = self.style_turn(verdict(True, "wild"), "堵车就换成狂野模式")
+        self.assertEqual((out.kind, out.drive_style), ("style", "wild"))
