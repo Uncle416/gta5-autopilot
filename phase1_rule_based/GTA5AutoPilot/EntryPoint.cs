@@ -122,6 +122,7 @@ namespace GTA5AutoPilot
         private void OnTick(object sender, EventArgs e)
         {
             AdvanceClock();
+            if (_chat.Active) _chat.Trip = TripLine();
 
             // ---- TCP: execute queued requests on the script thread ----
             DrainTcpRequests();
@@ -1194,6 +1195,19 @@ namespace GTA5AutoPilot
             GTA.UI.Screen.ShowSubtitle(text, 7500);
         }
 
+        private string TripLine()
+        {
+            string profile = Profile.Label + "档";
+            var target = _waypointManager.Current;
+            if (target == null || _waypointManager.State == NavigateState.Idle) return "未在导航 · " + profile;
+            var player = Game.Player.Character;
+            if (player == null || !player.Exists()) return target.Name + " · " + profile;
+            float metres = WaypointManager.Distance2D(player.Position, target.Position);
+            string distance = metres >= 1000 ? (metres / 1000).ToString("F1") + " km" : metres.ToString("F0") + " m";
+            string prefix = _blockedReason != null || _waypointManager.State != NavigateState.Driving ? "已暂停 · " : "";
+            return prefix + target.Name + " · " + distance + " · " + profile;
+        }
+
         private void OpenChat()
         {
             if (_chat.Active) return;
@@ -1207,6 +1221,7 @@ namespace GTA5AutoPilot
                 AgentSubtitle("Chat unavailable. Use the navigation terminal.");
                 return;
             }
+            _chat.Trip = TripLine();
             _chat.Open(_agentId);
         }
 

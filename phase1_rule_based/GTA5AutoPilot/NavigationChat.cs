@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -16,6 +19,7 @@ namespace GTA5AutoPilot
         private volatile bool stopping;
         public volatile bool Active;
         public volatile bool Failed;
+        public volatile string Trip = "";      // one-line trip status, written by the script thread
         private Thread worker;
 
         public void Open(int owner)
@@ -66,177 +70,413 @@ namespace GTA5AutoPilot
         }
     }
 
-    internal sealed class ChatWindow : Form
+    internal static class Theme
     {
+        internal static readonly Color Back = Color.FromArgb(17, 20, 26);
+        internal static readonly Color Surface = Color.FromArgb(35, 40, 50);
+        internal static readonly Color Accent = Color.FromArgb(99, 232, 191);
+        internal static readonly Color UserBubble = Color.FromArgb(32, 88, 78);
+        internal static readonly Color Text = Color.FromArgb(238, 241, 245);
+        internal static readonly Color Muted = Color.FromArgb(146, 156, 171);
+        internal static readonly Color Danger = Color.FromArgb(255, 138, 128);
+
+        internal static void FillRound(Graphics g, Color color, Rectangle r, int radius)
+        {
+            int d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
+            if (d <= 0) return;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var path = new GraphicsPath())
+            using (var brush = new SolidBrush(color))
+            {
+                path.AddArc(r.X, r.Y, d, d, 180, 90);
+                path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+                path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+                path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+                path.CloseFigure();
+                g.FillPath(brush, path);
+            }
+        }
+    }
+
+    // Never takes focus, so typing continues after a click.
+    internal sealed class PillButton : Control
+    {
+        private readonly Color fill;
+        private bool hover;
+
+        internal PillButton(string text, Color fill, Color fore, Action click)
+        {
+            this.fill = fill;
+            Text = text;
+            ForeColor = fore;
+            Cursor = Cursors.Hand;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            SetStyle(ControlStyles.Selectable, false);
+            Click += (s, e) => click();
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent.BackColor);
+            Theme.FillRound(e.Graphics, hover ? ControlPaint.Light(fill, 0.25f) : fill,
+                            new Rectangle(0, 0, Width - 1, Height - 1), Height / 2);
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, ForeColor,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    internal enum Speaker { Agent, User, Notice }
+
+    internal sealed class BubbleList : Control
+    {
+        private const TextFormatFlags Wrap = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl |
+                                             TextFormatFlags.NoPrefix;
+        private const int MaxItems = 60;
+
+        private sealed class Item { internal Speaker Who; internal string Text; internal int Top; internal Size Size; }
+
+        private readonly List<Item> items = new List<Item>();
+        private readonly float scale;
+        private int total, scroll, dots;
+        private bool busy;
+
+        internal BubbleList(float scale)
+        {
+            this.scale = scale;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            SetStyle(ControlStyles.Selectable, false);
+        }
+
+        internal int Count => items.Count;
+        private int S(int value) => (int)(value * scale);
+        private int MaxScroll => Math.Max(0, total - Height);
+
+        internal bool Busy
+        {
+            set { if (busy == value) return; busy = value; dots = 0; Arrange(); scroll = MaxScroll; }
+        }
+
+        internal void Clear() { items.Clear(); scroll = 0; Arrange(); }
+
+        internal void Add(Speaker who, string text)
+        {
+            bool following = who == Speaker.User || scroll >= MaxScroll - S(4);
+            items.Add(new Item { Who = who, Text = text.Replace("\r", "").Trim() });
+            if (items.Count > MaxItems) items.RemoveAt(0);
+            Arrange();
+            scroll = following ? MaxScroll : Math.Min(scroll, MaxScroll);   // do not interrupt reading back
+        }
+
+        internal void ScrollBy(int pixels)
+        {
+            scroll = Math.Max(0, Math.Min(MaxScroll, scroll + pixels));
+            Invalidate();
+        }
+
+        internal void Animate() { if (busy) { dots++; Invalidate(); } }
+
+        protected override void OnResize(EventArgs e) { base.OnResize(e); Arrange(); scroll = MaxScroll; }
+
+        private void Arrange()
+        {
+            int y = S(4), limit = Math.Max(1, Width * 82 / 100 - S(24));
+            foreach (var item in items)
+            {
+                item.Top = y;
+                int wrapAt = item.Who == Speaker.Notice ? Math.Max(1, Width - S(12)) : limit;
+                item.Size = TextRenderer.MeasureText(item.Text, Font, new Size(wrapAt, int.MaxValue), Wrap);
+                y += item.Size.Height + (item.Who == Speaker.Notice ? S(10) : S(26));
+            }
+            total = y + (busy ? S(40) : 0);
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(BackColor);
+            foreach (var item in items)
+            {
+                int y = item.Top - scroll;
+                if (y > Height || y + item.Size.Height + S(20) < 0) continue;
+                if (item.Who == Speaker.Notice)
+                {
+                    var line = new Rectangle((Width - item.Size.Width) / 2, y, item.Size.Width, item.Size.Height);
+                    TextRenderer.DrawText(g, item.Text, Font, line, Theme.Muted, Wrap | TextFormatFlags.HorizontalCenter);
+                    continue;
+                }
+                bool user = item.Who == Speaker.User;
+                int width = item.Size.Width + S(24), x = user ? Width - width - S(10) : 0;
+                Theme.FillRound(g, user ? Theme.UserBubble : Theme.Surface,
+                                new Rectangle(x, y, width, item.Size.Height + S(16)), S(12));
+                TextRenderer.DrawText(g, item.Text, Font,
+                    new Rectangle(x + S(12), y + S(8), item.Size.Width, item.Size.Height), Theme.Text, Wrap);
+            }
+            if (busy)
+            {
+                int y = total - S(40) - scroll;
+                Theme.FillRound(g, Theme.Surface, new Rectangle(0, y, S(58), S(30)), S(12));
+                for (int i = 0; i < 3; i++)
+                    Theme.FillRound(g, dots / 8 % 3 == i ? Theme.Accent : Theme.Muted,
+                                    new Rectangle(S(15 + i * 11), y + S(12), S(6), S(6)), S(3));
+            }
+            if (MaxScroll > 0)
+            {
+                int length = Math.Max(S(24), Height * Height / total);
+                Theme.FillRound(g, Theme.Surface, new Rectangle(Width - S(4),
+                    (int)((long)(Height - length) * scroll / MaxScroll), S(3), length), S(2));
+            }
+        }
+    }
+
+    internal class ChatWindow : Form
+    {
+        private const int ConfirmGuardMs = 600;     // a second Enter typed before the plan was visible is ignored
         private readonly NavigationChat bridge;
-        private readonly RichTextBox history = new RichTextBox();
+        private readonly BubbleList bubbles;
         private readonly TextBox editor = new TextBox();
-        private readonly Label hint = new Label();
-        private readonly Button yes, no;
-        private int owner;
+        private readonly Label hint = new Label(), trip = new Label();
+        private readonly PillButton yes, no;
+        private readonly List<PillButton> shortcuts = new List<PillButton>();
+        private readonly List<string> sent = new List<string>();
+        private readonly float scale;
+        private int owner, recall;
+        private bool confirming;
+        private IntPtr game;
+        private DateTime confirmFrom;
         private DateTime hideAt = DateTime.MaxValue;
         private DateTime timeout = DateTime.MaxValue;
-        private static readonly Color Mint = Color.FromArgb(99, 232, 191);
-        private static readonly Color Pale = Color.FromArgb(165, 190, 215);
-        private static readonly Color PanelColor = Color.FromArgb(31, 44, 59);
 
         internal ChatWindow(NavigationChat bridge)
         {
             this.bridge = bridge;
+            using (var graphics = CreateGraphics()) scale = Math.Max(1f, graphics.DpiX / 96f);
             Text = "GTA5 导航助手";
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
+            AutoScaleMode = AutoScaleMode.None;
             TopMost = true;
             ShowInTaskbar = false;
             KeyPreview = true;
-            BackColor = Color.FromArgb(15, 24, 35);
-            ForeColor = Color.White;
-            Font = new Font("Microsoft YaHei UI", 11);
+            DoubleBuffered = true;
+            BackColor = Theme.Back;
+            ForeColor = Theme.Text;
+            Font = new Font("Microsoft YaHei UI", 10);
+            var small = new Font(Font.FontFamily, 8.5f);
+            ClientSize = new Size(S(420), S(448));
 
-            AutoScaleMode = AutoScaleMode.None;
-            ClientSize = new Size(556, 386);
-            Controls.Add(new Label { Text="导航助手", ForeColor=Mint, Bounds=new Rectangle(20,14,120,30),
-                Font=new Font(Font, FontStyle.Bold) });
-            var close = MakeButton("收起  Esc", 438, 10, 98, Dismiss);
-            close.ForeColor = Pale;
-            history.SetBounds(20,54,516,212);
-            history.BackColor = BackColor;
-            history.BorderStyle = BorderStyle.None;
-            history.ReadOnly = true;
-            history.TabStop = false;
-            history.DetectUrls = false;
-            history.ScrollBars = RichTextBoxScrollBars.Vertical;
-            history.ForeColor = ForeColor;
-            Controls.Add(history);
-            hint.SetBounds(20,278,300,32);
-            hint.TextAlign = ContentAlignment.MiddleLeft;
-            hint.ForeColor = Pale;
-            Controls.Add(hint);
-            no = MakeButton("放弃", 338, 278, 78, () => SendLine("不"));
-            yes = MakeButton("确认路线", 424, 278, 112, () => SendLine("好"));
-            yes.ForeColor = Mint;
-            var box = new Panel { BackColor=PanelColor, Bounds=new Rectangle(20,322,410,44) };
-            box.Controls.Add(new Label { Text="你", ForeColor=Pale, Bounds=new Rectangle(11,10,32,26) });
-            editor.SetBounds(46,10,350,26);
+            Place(new Label { Text = "导航助手", ForeColor = Theme.Accent, Font = new Font(Font, FontStyle.Bold) }, 18, 13, 90, 24);
+            trip.Font = small;
+            trip.ForeColor = Theme.Muted;
+            trip.AutoEllipsis = true;
+            trip.UseMnemonic = false;
+            trip.TextAlign = ContentAlignment.MiddleRight;
+            Place(trip, 110, 13, 292, 24);
+
+            bubbles = new BubbleList(scale) { BackColor = Theme.Back };
+            Place(bubbles, 18, 46, 390, 270);
+
+            int x = 18;
+            foreach (var (label, line, width) in new[] { ("到哪了", "到哪了", 72), ("前面路况", "前面路况怎么样", 84),
+                                                         ("开慢点", "开慢点", 72), ("停下", "停下", 60) })
+            {
+                var chip = new PillButton(label, Theme.Surface, line == "停下" ? Theme.Danger : Theme.Text,
+                                          () => SendLine(line)) { Font = small };
+                Place(chip, x, 326, width, 30);
+                shortcuts.Add(chip);
+                x += width + 8;
+            }
+            yes = new PillButton("确认  Enter", Theme.Accent, Theme.Back, () => SendLine("好")) { Font = new Font(Font, FontStyle.Bold) };
+            no = new PillButton("放弃", Theme.Surface, Theme.Text, () => SendLine("不"));
+            Place(yes, 18, 324, 268, 34);
+            Place(no, 294, 324, 108, 34);
+
+            var box = new Panel { BackColor = Theme.Back };
+            box.Paint += (s, e) => Theme.FillRound(e.Graphics, Theme.Surface, new Rectangle(0, 0, box.Width - 1, box.Height - 1), S(14));
+            box.Click += (s, e) => editor.Focus();
+            Place(box, 18, 368, 384, 42);
             editor.MaxLength = 200;
-            editor.ForeColor = Color.White;
-            editor.BackColor = PanelColor;
+            editor.ForeColor = Theme.Text;
+            editor.BackColor = Theme.Surface;
             editor.BorderStyle = BorderStyle.None;
             editor.ImeMode = ImeMode.NoControl;
-            editor.TextChanged += (s,e) => { if (editor.TextLength > 0) hideAt = DateTime.MaxValue; };
+            editor.Font = new Font(Font.FontFamily, 11);
+            editor.SetBounds(S(14), (S(42) - editor.PreferredHeight) / 2, S(356), editor.PreferredHeight);
+            editor.TextChanged += (s, e) => { if (editor.TextLength > 0) hideAt = DateTime.MaxValue; };
             box.Controls.Add(editor);
-            Controls.Add(box);
-            var send = MakeButton("发送", 440, 322, 96, () => SendLine(editor.Text));
-            send.Height = 44;
-            send.BackColor = Mint;
-            send.ForeColor = BackColor;
-            AcceptButton = send;
-            using (var graphics = CreateGraphics())
+
+            hint.Font = small;
+            hint.ForeColor = Theme.Muted;
+            hint.TextAlign = ContentAlignment.MiddleLeft;
+            Place(hint, 18, 416, 300, 22);
+            var close = new Label { Text = "Esc 收起", Font = small, ForeColor = Theme.Muted, Cursor = Cursors.Hand,
+                                    TextAlign = ContentAlignment.MiddleRight };
+            close.Click += (s, e) => Dismiss();
+            Place(close, 322, 416, 80, 22);
+
+            KeyDown += OnKey;
+            MouseWheel += (s, e) => { hideAt = DateTime.MaxValue; bubbles.ScrollBy(-e.Delta * S(48) / 120); };
+            FormClosing += (s, e) =>
             {
-                float scale = graphics.DpiX / 96f;
-                if (scale > 1f) Scale(new SizeF(scale, scale));
-            }
-            KeyDown += (s,e) =>
-            {
-                if (e.KeyCode == Keys.Escape) { e.SuppressKeyPress = true; Dismiss(); }
-            };
-            FormClosing += (s,e) =>
-            {
-                if (e.CloseReason == CloseReason.UserClosing) { e.Cancel=true; Dismiss(); }
+                if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Dismiss(); }
             };
         }
 
-        private Button MakeButton(string label, int x, int y, int width, Action click)
+        private int S(int value) => (int)(value * scale);
+
+        private void Place(Control control, int x, int y, int width, int height)
         {
-            var b = new Button { Text=label, Bounds=new Rectangle(x,y,width,34),
-                BackColor=PanelColor, FlatStyle=FlatStyle.Flat, Cursor=Cursors.Hand };
-            b.FlatAppearance.BorderSize = 0;
-            b.Click += (s,e) => click();
-            Controls.Add(b);
-            return b;
+            control.SetBounds(S(x), S(y), S(width), S(height));
+            Controls.Add(control);
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                int round = 2;      // Windows 11 only. Older systems keep square corners.
+                DwmSetWindowAttribute(Handle, 33, ref round, sizeof(int));
+            }
+            catch (Exception ex) when (ex is DllNotFoundException || ex is EntryPointNotFoundException) { }
+        }
+
+        private void OnKey(object sender, KeyEventArgs e)
+        {
+            switch (e.KeyCode)
+            {
+                case Keys.Escape:
+                    Dismiss();
+                    break;
+                case Keys.Enter:
+                    if (editor.Text.Trim().Length > 0) SendLine(editor.Text);
+                    else if (confirming && DateTime.UtcNow >= confirmFrom) SendLine("好");
+                    break;
+                case Keys.Up:
+                case Keys.Down:
+                    if (sent.Count == 0) break;
+                    recall = Math.Max(0, Math.Min(sent.Count, recall + (e.KeyCode == Keys.Up ? -1 : 1)));
+                    editor.Text = recall < sent.Count ? sent[recall] : "";
+                    editor.SelectionStart = editor.TextLength;
+                    break;
+                case Keys.PageUp:
+                case Keys.PageDown:
+                    hideAt = DateTime.MaxValue;
+                    bubbles.ScrollBy((e.KeyCode == Keys.PageUp ? -1 : 1) * bubbles.Height * 3 / 4);
+                    break;
+                default:
+                    return;
+            }
+            e.Handled = e.SuppressKeyPress = true;
         }
 
         internal void OpenChat(int id)
         {
-            if (owner != id) history.Clear();
-            owner = id;
-            hideAt = timeout = DateTime.MaxValue;
-            yes.Visible = no.Visible = false;
-            hint.Text = "输入目的地或查询行程";
-            if (history.TextLength == 0) AddLine(false, "想去哪儿？试试「先去 A 点，再去 B 点」。");
+            game = GetForegroundWindow();
+            Prepare(id);
             var area = Screen.FromPoint(Cursor.Position).WorkingArea;
-            Location = new Point(area.Left + (area.Width-Width)/2, area.Top + Math.Max(0,(area.Height-Height)/3));
+            if (GetWindowRect(game, out var r) && r.Right - r.Left >= Width && r.Bottom - r.Top >= Height)
+                area = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+            // Lower right: clear of the road ahead, the minimap and the subtitles.
+            Location = new Point(area.Right - Width - S(28), area.Bottom - Height - S(48));
             Show();
             Activate();
             editor.Focus();
         }
 
-        private void AddLine(bool user, string text)
+        internal void Prepare(int id)
         {
-            if (history.TextLength > 16000)
-            {
-                history.Select(0, history.Text.IndexOf('\n', 4000)+1);
-                history.SelectedText = "";
-            }
-            history.Select(history.TextLength,0);
-            history.SelectionColor = user ? Pale : Mint;
-            if (history.TextLength > 0) history.AppendText("\n");
-            history.AppendText(user ? "你    " : "导航    ");
-            history.SelectionColor = Color.White;
-            history.AppendText(text);
-            history.Select(history.TextLength,0);
-            history.ScrollToCaret();
+            if (owner != id) bubbles.Clear();
+            owner = id;
+            hideAt = timeout = DateTime.MaxValue;
+            recall = sent.Count;
+            bubbles.Busy = false;
+            SetConfirming(false);
+            hint.Text = "Enter 发送 · ↑ 上一条";
+            trip.Text = bridge.Trip;
+            if (bubbles.Count == 0) bubbles.Add(Speaker.Agent, "想去哪儿？也可以问我前面的路况。\n例如：先去机场，再去游乐园");
         }
 
-        private void SendLine(string line)
+        private void SetConfirming(bool value)
+        {
+            confirming = value;
+            confirmFrom = DateTime.UtcNow.AddMilliseconds(ConfirmGuardMs);
+            yes.Visible = no.Visible = value;
+            foreach (var chip in shortcuts) chip.Visible = !value;
+        }
+
+        internal void SendLine(string line)
         {
             line = line.Trim();
             if (line.Length == 0) return;
             editor.Clear();
-            yes.Visible = no.Visible = false;
-            AddLine(true, line);
+            if (!confirming && (sent.Count == 0 || sent[sent.Count - 1] != line)) sent.Add(line);
+            if (sent.Count > 30) sent.RemoveAt(0);
+            recall = sent.Count;
+            SetConfirming(false);
+            bubbles.Add(Speaker.User, line);
+            bubbles.Busy = true;
             hint.Text = "正在处理…";
             hideAt = DateTime.MaxValue;
             timeout = DateTime.UtcNow.AddSeconds(65);
-            bridge.Inputs.Enqueue((owner,line));
+            bridge.Inputs.Enqueue((owner, line));
             editor.Focus();
         }
 
         internal void Receive(string text, string phase, int id)
         {
             if (owner != id) return;
-            AddLine(false, text);
+            bubbles.Add(phase == "notice" ? Speaker.Notice : Speaker.Agent, text);
             if (!Visible || phase == "notice") return;
             timeout = hideAt = DateTime.MaxValue;
-            yes.Visible = no.Visible = phase == "confirm";
-            if (phase == "confirm") hint.Text = "请核对路线，也可以直接改口";
-            else if (phase == "clarify") hint.Text = "请补充信息，回车发送";
+            bubbles.Busy = false;
+            SetConfirming(phase == "confirm");
+            if (phase == "confirm") hint.Text = "也可以直接输入新的要求";
+            else if (phase == "clarify") hint.Text = "请补充信息，Enter 发送";
             else
             {
-                hint.Text = "继续输入，或稍后自动收起";
+                hint.Text = "可继续输入，稍后自动收起";
                 if (editor.TextLength == 0)
-                    hideAt = DateTime.UtcNow.AddSeconds(Math.Min(12, 4 + text.Length/18));
+                    hideAt = DateTime.UtcNow.AddSeconds(Math.Min(12, 4 + text.Length / 18));
             }
         }
 
         internal void CheckDeadline()
         {
             if (!Visible) return;
+            bubbles.Animate();
+            if (trip.Text != bridge.Trip) trip.Text = bridge.Trip;
             if (DateTime.UtcNow >= timeout)
             {
                 timeout = DateTime.MaxValue;
+                bubbles.Busy = false;
                 hint.Text = "未收到回复，请检查助手连接";
             }
-            if (DateTime.UtcNow >= hideAt && editor.TextLength == 0) Dismiss();
+            if (DateTime.UtcNow >= hideAt && editor.TextLength == 0 && !Bounds.Contains(Cursor.Position)) Dismiss();
         }
 
         private void Dismiss()
         {
             if (!Visible) return;
-            bridge.Inputs.Enqueue((owner,null));
+            bridge.Inputs.Enqueue((owner, null));
             editor.Clear();
+            // Only hand focus back to the game if the user has not already switched elsewhere.
+            if (game != IntPtr.Zero && GetForegroundWindow() == Handle) SetForegroundWindow(game);
             Hide();
             bridge.Active = false;
         }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Rect { public int Left, Top, Right, Bottom; }
+
+        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+        [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
+        [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
     }
 }
