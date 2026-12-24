@@ -1,0 +1,75 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock
+
+from agent.windows import check, local_places, PROMPT
+from agent.llm import LLMChain, LLMError
+
+
+class WindowsAgentTests(unittest.TestCase):
+    def setUp(self):
+        with tempfile.TemporaryDirectory() as directory:
+            file = Path(directory) / "points.json"
+            file.write_text(json.dumps({label: dict(x=i, y=2, z=3)
+                                        for i, label in enumerate("AB")}), encoding="utf-8")
+            self.gaz = local_places(file)
+
+    @staticmethod
+    def provider(stops):
+        mock = Mock()
+        mock.chat.return_value = {"tool_calls": [{"type": "function", "function": {
+            "name": "propose_route", "arguments": json.dumps({"stops": stops})}}]}
+        return mock
+
+    def test_local_route(self):
+        self.assertEqual(self.gaz.find_in_text(PROMPT)[0], ["B", "A"])
+        self.assertTrue(self.gaz.get("B")["verified"])
+        self.assertEqual(self.gaz.stop("B")["x"], 1)
+
+    def test_reject_reversed(self):
+        self.assertEqual(check(self.provider(["A", "B"]), self.gaz), "route_mismatch")
+
+    def test_error_and_fallback(self):
+        bad = Mock()
+        bad.chat.side_effect = LLMError("http", "HTTP 401 private details")
+        self.assertEqual(check(bad, self.gaz), "HTTP 401")
+        chain = LLMChain([bad, self.provider(["B", "A"])])
+        self.assertEqual(check(chain, self.gaz), "PASS")
+
+
+    def test_network_retry(self):
+        from unittest.mock import patch
+        from agent.windows import select_models
+        provider = self.provider(['B','A'])
+        provider.name = 'deepseek'
+        provider.chat.side_effect = [LLMError('network','UNEXPECTED_EOF secret'), provider.chat.return_value]
+        log = []
+        with patch('agent.windows.credentials', return_value=LLMChain([provider])) as keys, patch('builtins.input', return_value=''):
+            chain = select_models(self.gaz, log.append)
+        keys.assert_called_once()
+        self.assertEqual(chain.providers, [provider])
+        self.assertEqual(log, ['deepseek network / TLS 连接提前断开','deepseek PASS'])
+
+    def test_manual_offline(self):
+        from unittest.mock import patch
+        from agent.windows import select_models
+        from agent.nlu import interpret, Context
+        provider = Mock()
+        provider.name = 'deepseek'
+        provider.chat.side_effect = LLMError('network','example')
+        with patch('agent.windows.credentials', return_value=LLMChain([provider])), patch('builtins.input', return_value='o'):
+            self.assertFalse(select_models(self.gaz, lambda msg: None).providers)
+        self.assertEqual(interpret(PROMPT, Context(), self.gaz, None).stops, ['B','A'])
+
+    def test_fresh_install_and_partial_capture(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "points.json"
+            gaz = local_places(path)
+            self.assertIsNone(gaz.get("A"))
+            self.assertEqual(check(self.provider(["casino", "observatory"]), gaz), "PASS")
+            path.write_text(json.dumps({"A": dict(x=1, y=2, z=3)}), encoding="utf-8")
+            gaz = local_places(path)
+            self.assertTrue(gaz.get("A")["verified"])
+            self.assertIsNone(gaz.get("B"))

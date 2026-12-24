@@ -1,6 +1,10 @@
 # GTA5AutoPilot TCP 协议 v2
 
-状态：2026-11-17 起草。C# 端实现尚未在 Windows / GTA V 中验证，本文件是两端的约定，实测后如有出入以实测为准并回改本文件。
+Windows 扩展更新于 2026-12-24。
+
+- register_agent 注册唯一 Num6 客户端，接收 user_input 和 chat_closed。agent_reply 的 phase 可为 confirm、clarify、done 或 notice。
+- set_style 或 set_route 的 drive_style 可选 comfort、standard、sport、wild。单独切换风格不替换队列。非法值返回 invalid_style。
+- 状态新增 drive_style、target_kmh、drive_flags、at_light 和 near_parked_ms，保留旧 style 数值。40 米内连续停稳 18 秒才触发就近到达，等红灯、起步或离开范围会重置计时。
 
 ## 传输
 

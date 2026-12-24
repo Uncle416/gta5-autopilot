@@ -76,8 +76,6 @@ namespace GTA5AutoPilot
         public const int StateHeartbeatMs = 1000;         // TCP state heartbeat interval
         public const int MaxRouteStops = 20;
         public const int AiTaskReissueInterval = 300;  // ~10s, longer so AI can complete maneuvers (e.g. stop at red lights)
-        public const float AiDrivingSpeed = 25f;
-        public const int AiDrivingFlags = 1 | 2 | 8 | 16 | 32 | 64 | 128 | 2048;
 
         // --- LLM ---
         // Place a GGUF model at this path (relative to GTA V root)

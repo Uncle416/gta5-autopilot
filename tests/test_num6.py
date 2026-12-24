@@ -1,0 +1,96 @@
+"""Exercise the Num6 exchange over loopback, without GTA or an API key."""
+import json
+import socket
+import unittest
+from unittest.mock import Mock
+
+from agent.core import Agent
+from agent.gazetteer import Gazetteer
+
+
+class KeyboardTests(unittest.TestCase):
+    def setUp(self):
+        listener = socket.socket()
+        self.addCleanup(listener.close)
+        listener.bind(('127.0.0.1', 0))
+        listener.listen()
+        listener.settimeout(3)
+        self.model = Mock()
+        self.model.chat.return_value = {'tool_calls': [{'type': 'function', 'function': {
+            'name': 'propose_route', 'arguments': '{"stops":["lsia"]}'}}]}
+        self.agent = Agent(Gazetteer(), self.model, lambda text: None,
+                           port=listener.getsockname()[1], game_input=True,
+                           reconnect=False, allow_unverified=True)
+        self.assertTrue(self.agent.connect())
+        self.addCleanup(self.agent.close)
+        conn, _ = listener.accept()
+        self.addCleanup(conn.close)
+        conn.settimeout(3)
+        self.io = conn.makefile('rwb', buffering=0)
+        self.addCleanup(self.io.close)
+        self.assertEqual(self.read(), {'id':'num6','type':'register_agent'})
+
+    def read(self):
+        return json.loads(self.io.readline())
+
+    def send(self, **fields):
+        self.io.write((json.dumps(fields) + '\n').encode())
+
+    def keyboard(self, text):
+        self.send(type='event', event='user_input', text=text)
+
+    def next_action(self):
+        while True:
+            msg = self.read()
+            if msg['type'] != 'get_state':
+                return msg
+            self.send(type='ack', id=msg['id'], ok=True, state={'nav':'idle','queue':[]})
+
+    def propose(self):
+        self.send(type='ack', id='num6', ok=True)
+        self.keyboard('去洛圣都国际机场')
+        reply = self.next_action()
+        self.assertEqual(reply['type'], 'agent_reply')
+        self.assertIn('确认', reply['text'])
+        self.assertEqual(reply['phase'], 'confirm')
+        self.assertEqual(self.model.chat.call_count, 1)
+
+    def test_confirm(self):
+        self.propose()
+        self.keyboard('确认')
+        route = self.next_action()
+        self.assertEqual(route['type'], 'set_route')
+        self.assertEqual(route['stops'][0]['id'], 'lsia')
+        self.send(type='ack', id=route['id'], ok=True, nav='driving')
+        self.assertEqual(self.read()['type'], 'agent_reply')
+
+    def test_decline(self):
+        self.propose()
+        self.keyboard('不')
+        answer = self.next_action()
+        self.assertIn('放弃', answer['text'])
+        self.assertEqual(answer['phase'], 'done')
+
+    def test_close_discards_confirmation(self):
+        self.propose()
+        self.send(type='event', event='chat_closed')
+        self.keyboard('状态')
+        self.assertEqual(self.next_action()['phase'], 'done')
+        self.assertIsNone(self.agent._pending)
+
+    def test_question_stays_open(self):
+        self.send(type='ack', id='num6', ok=True)
+        self.model.chat.return_value['tool_calls'][0]['function'] = {
+            'name':'ask_user', 'arguments':'{"question":"去哪一个机场？"}'}
+        self.keyboard('去机场')
+        self.assertEqual(self.next_action()['phase'], 'clarify')
+        self.send(type='event', event='paused')
+        self.assertEqual(self.read()['phase'], 'notice')
+
+    def test_busy_ignores_input(self):
+        self.send(type='ack', id='num6', ok=False, error='agent_busy')
+        self.keyboard('停下')
+        self.send(type='ack', id='num6', ok=True)
+        self.keyboard('状态')
+        self.assertEqual(self.next_action()['type'], 'agent_reply')
+        self.model.chat.assert_not_called()

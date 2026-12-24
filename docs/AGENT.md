@@ -1,6 +1,6 @@
 # 导航 Agent
 
-状态：2026-11-17。对模拟游戏端开发并测试；**没有连过真游戏，也没有调用过真实的 Qwen / DeepSeek 接口**（开发环境访问不到它们）。真实模型的理解准确率要用 `agent/eval.py` 实测。
+Windows 实测进度见 [中文说明](../README.zh-CN.md)。Num6 使用 python -m agent.windows，支持 set_style 和带 drive_style 的 propose_route。
 
 ## 运行
 
@@ -38,7 +38,7 @@ python -m agent.cli
 | `agent/core.py` | 对话状态、方案确认、通过 TCP 执行、响应游戏事件 |
 | `agent/cli.py` / `capture.py` / `eval.py` | 终端聊天、采点、评测 |
 
-模型只做一件事：从四个工具里选一个（`propose_route` / `ask_user` / `control` / `say`）。它只能给地点 id，坐标永远由程序查库。`propose_route.stops` 是"改动后完整的剩余行程"，新建、追加、删除、替换、插入都用这一种表达，程序拿它和游戏里的当前队列做对比，再决定发追加还是整体替换。
+模型只做一件事：从五个工具里选一个（`set_style` / `propose_route` / `ask_user` / `control` / `say`）。它只能给地点 id，坐标永远由程序查库。`propose_route.stops` 是"改动后完整的剩余行程"，新建、追加、删除、替换、插入都用这一种表达，程序拿它和游戏里的当前队列做对比，再决定发追加还是整体替换。
 
 ## 各种情况怎么处理
 

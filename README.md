@@ -6,16 +6,18 @@ A natural-language navigation agent for **GTA V (Enhanced)**. You tell it where 
 
 The longer-term goal is a **multimodal game agent** that perceives the game screen with a vision-language model and decides what to do next. This repository is the language and control layer that such an agent needs.
 
-> **Status (2026-12-01).** The table below is the single source of truth. Code existing in the repo does not mean a feature has been verified end to end.
+## Windows update · 2026-12-24
 
-## What works today
+Build the current plugin for Story Mode using [the Windows instructions](README.zh-CN.md#构建-开发者). Disable pausing on focus loss. Run **Start-Navigation.cmd** or **python -m agent.windows** from this repository with Python 3.9+. Skip both keys for offline keyword mode. Configured providers run a potentially billable startup check. Keys entered at the prompts last for the session.
+
+Press **Num6** to open the conversation. Confirm a proposed route or style before execution. Esc dismisses an unconfirmed change. For local test stops, park at two road locations and run `python tools/smoke_test.py capture A` and `python tools/smoke_test.py capture B` respectively, then restart the assistant. Local captures and logs are excluded from Git.
 
 | Capability | Code | Verification |
 | --- | --- | --- |
-| Map-selected waypoints, waypoint queue, NPC-style driving, adjustable driving style | Yes (C#) | Previously run in-game by the author; not re-run after the latest changes |
-| TCP protocol v2: acks, events, 1 Hz state heartbeat, rejection of stale commands ([docs/PROTOCOL.md](docs/PROTOCOL.md)) | Yes (C#) | Not compiled or run in-game yet; 18 protocol tests pass against a mock game server |
-| Separate "arrived" vs "stuck" detection, near-arrival, append / skip / retry | Yes (C#) | As above; watchdog thresholds (90 s stuck, 18 s within 40 m counts as arrived) are untuned starting points |
-| External navigation agent (`agent/`, [docs/AGENT.md](docs/AGENT.md)) | Yes (Python, standard library only) | 35 tests pass with a fake model against the mock game; real LLMs used in offline evaluation only (next row); not yet connected to the real game |
+| TCP v2, Windows chat and multi-stop navigation | C# and Python | Tested in Enhanced Story Mode with two captured stops, confirmation, four-second dwell, automatic continuation and final stop. |
+| DeepSeek and Qwen | Python | Both passed startup checks in an earlier session. The latest chat run used offline mode. |
+| Driving profiles and near-arrival timer | C# and Python | Local regression tests passed. In-game retest pending. Num4/5 select comfort, standard, sport or wild (50/80/120/180 km/h targets). Only wild omits the traffic light flag. |
+
 | Natural-language understanding accuracy | 60-case evaluation set | Measured 2026-12-01: DeepSeek (`deepseek-flash`) 59/60, median latency 0.96 s; Qwen (`qwen-plus`) 54/60, median 0.56 s, with 8 fallbacks after no valid tool call; keyword fallback (no model) 22/60. Raw results in `eval_results/`. The one case both models failed (new-13) was caused by an over-strict ambiguity check in the program; fixed, re-run pending |
 | Place database `agent/places.json` (51 places) | Yes | Coordinates not yet captured in-game; the agent refuses to navigate to unverified places by default |
 
@@ -38,7 +40,7 @@ User (types in a terminal)
 
 ## Design decisions
 
-- **Constrained tool calling.** The LLM chooses one of four tools: `propose_route`, `ask_user`, `control` or `say`. `propose_route` always returns the *complete remaining trip*, so creating, appending, removing, replacing and inserting stops share one representation; the program diffs it against the live queue in the game.
+- **Constrained tool calling.** The LLM chooses one of five tools: `set_style`, `propose_route`, `ask_user`, `control` or `say`. `propose_route` always returns the *complete remaining trip*, so creating, appending, removing, replacing and inserting stops share one representation; the program diffs it against the live queue in the game.
 - **The model never produces coordinates.** It outputs place ids only. Ids are validated against the place database; invented ids trigger one retry with the error message, then a fallback.
 - **Ambiguity is resolved by asking, not guessing.** Generic places with several candidates ("hospital", "police station", "home") always lead to a follow-up question, even if the model picked one.
 - **Graceful degradation.** If both LLM providers time out or fail, the agent falls back to a keyword mode that only accepts simple "go to A then B" sentences, labels itself clearly and always asks for confirmation. Sentences that look like edits ("not", "change", "add") are rejected rather than guessed.
@@ -53,7 +55,7 @@ Requires Python 3.9+. No third-party dependencies.
 
 ```bash
 # Tests (no game, no API keys needed)
-python -m unittest discover -s tests -v          # 53 tests: 18 protocol + 35 agent
+python -m unittest discover -s tests -v          # protocol, agent and Windows launcher tests
 
 # Measure real-model understanding accuracy (no game needed)
 export DEEPSEEK_API_KEY=...
@@ -88,9 +90,9 @@ API keys are read from environment variables only. Never commit them.
 ## Roadmap
 
 1. Re-run `agent.eval` to confirm the new-13 fix; tune the prompt for Qwen's failure modes (unstable tool-call format, picking a place instead of asking, dropping existing stops when editing).
-2. Compile the C# changes and run the 12-step Windows acceptance test; capture coordinates for common places.
+2. Finish the 12-step Windows acceptance test; capture coordinates for common places.
 3. Replace the mock game with replayed real logs so tests reflect real game behaviour.
-4. Staged recovery when the car gets stuck (reverse, relax driving flags); forward the in-game text box to the agent.
+4. Staged recovery when the car gets stuck (reverse, relax driving flags).
 5. **Perception:** capture game frames and add a vision-language model so the agent can describe the scene and react to it, evaluated with task success rate, latency and decision consistency.
 
 ## Known issues
@@ -101,7 +103,7 @@ API keys are read from environment variables only. Never commit them.
 
 ## Requirements and in-game controls
 
-- GTA V Enhanced (Epic Games) v1.0.1013.34, [Script Hook V](http://www.dev-c.com/gta5/scripthookv/) (Enhanced), [Script Hook V .NET Enhanced v3](https://github.com/nitanmarcel/ScriptHookVDotNet/releases). Steam Enhanced should work but is untested; Legacy is untested. FiveM / GTA Online are not supported.
+- GTA V Enhanced (Epic Games) v1.0.1158.16, [Script Hook V](https://www.dev-c.com/gtav/scripthookv/) (Enhanced), [Script Hook V .NET Enhanced v3](https://github.com/Chiheb-Bacha/ScriptHookVDotNetEnhanced/releases). Steam Enhanced should work but is untested; Legacy is untested. FiveM / GTA Online are not supported.
 - Build: .NET SDK 8.0 (x86) targeting .NET Framework 4.8, then copy `GTA5AutoPilot.dll` into the game's `scripts/` folder. See the Chinese README for exact commands.
 
 | Key | Action |
@@ -110,8 +112,8 @@ API keys are read from environment variables only. Never commit them.
 | Num1 | Continue to the next stop |
 | Num2 | Stop navigation |
 | Num3 | Hold to show the waypoint queue |
-| Num4 / Num5 | Driving style down / up (Sloth → Base → Aggressive → Mad Max) |
-| Num6 | Legacy in-game NLU input (frozen; use the external agent instead) |
+| Num4 / Num5 | Driving style down / up (comfort → standard → sport → wild) |
+| Num6 | Navigation chat with the Windows agent |
 | Decimal (.) | Emergency stop |
 
 Known limitations: GTA V keeps only one map marker at a time, so waypoints are added one by one; lane choice and detours are decided by the game's AI and cannot be controlled precisely.

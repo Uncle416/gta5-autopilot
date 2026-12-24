@@ -77,6 +77,14 @@ class LLMChain:
     def __init__(self, providers):
         self.providers = list(providers)
         self.last_used = None
+        self.on_attempt = None
+
+    def _report(self, provider, error):
+        if self.on_attempt is not None:
+            try:
+                self.on_attempt(provider, error)
+            except OSError:
+                pass
 
     def chat(self, messages, tools=None):
         if not self.providers:
@@ -86,8 +94,10 @@ class LLMChain:
             try:
                 message = provider.chat(messages, tools)
                 self.last_used = provider.name
+                self._report(provider, None)
                 return message
             except LLMError as e:
+                self._report(provider, e)
                 last = e
         raise last
 

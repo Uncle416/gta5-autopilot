@@ -4,23 +4,26 @@
 
 GTA V Enhanced 多途经点导航原型，正在向「LLM 导航 Agent」推进：用户用自然语言说要去哪、怎么改行程，外部 Agent 解析成经过校验的地点序列，通过 TCP 交给 mod，由游戏原生 NPC AI 依次开过去，并对各种失败给出明确反馈。
 
-**状态更新：2026-12-01。** 已用真实的 DeepSeek / Qwen 跑完 60 条理解评测（结果见下表和 `eval_results/`）。**C# 改动仍没有编译过，也没有进游戏运行；Agent 还没有连过真游戏，地点坐标全部未实测。** 下表是唯一的状态口径。
+## Windows 进展 · 2026-12-24
+
+在故事模式关闭失焦暂停，安装下方构建的插件后，双击 **Start-Navigation.cmd** 或在仓库根目录运行 `python -m agent.windows`。首次使用可以跳过两个密钥进入离线模式。配置模型后会运行可能计费的路线自检。手动输入的密钥仅用于本次会话。助手断线后需重新启动。
+
+在两个路边停车点分别执行 `python tools/smoke_test.py capture A` 和 `python tools/smoke_test.py capture B`，然后重启助手。采点和日志只保存在本机。未采集时可先测试「状态」。
 
 ## 当前完成范围
 
-以实际验证记录为准，不把“仓库有代码”当作“功能已跑通”。
-
-| 能力 | 代码 | 验证情况 |
+| 能力 | 实现 | 验证情况 |
 | --- | --- | --- |
-| 地图选点、途经点队列、NPC 式驾驶、驾驶风格调节 | 有 | 作者此前在游戏中跑通；本轮改动后未重新运行 |
-| TCP 协议 v2：回执、事件、每秒状态心跳、过期指令拒绝（[docs/PROTOCOL.md](docs/PROTOCOL.md)） | 有（C#） | 未编译、未进游戏；18 个协议测试对模拟游戏端通过 |
-| 到达与卡住分离、就近到达、追加 / 跳过 / 重试 | 有（C#） | 同上；看门狗阈值（90 秒判卡住、40 米内 18 秒算就近到达）是未实测的起点 |
-| 外部导航 Agent（`agent/`，[docs/AGENT.md](docs/AGENT.md)） | 有（Python，仅标准库） | 35 个测试用假模型对模拟游戏端通过；真实模型只在离线评测中调用过（见下一行），未连真游戏 |
+| TCP v2 和多站驾驶 | C# 插件、Python 助手 | Windows 增强版实测了状态回执、心跳、无效指令拒绝、两站驾驶及中途停车 4 秒后自动继续 |
+| Num6 聊天浮窗 | 中文输入、追问、确认、自动收起 | 离线模式实测了 A 点到 B 点，最终停车并清空队列 |
+| 外部模型 | DeepSeek、百炼 Qwen | 两家曾通过启动自检。最近一次浮窗测试使用离线模式 |
+| 四档风格与红灯计时 | 热键、模型工具和离线短语 | 已编译并通过本地回归测试，更新后尚待真机验证 |
+
 | 自然语言理解准确率 | 有评测集（60 条） | 2026-12-01 实测：DeepSeek（`deepseek-flash`）59/60，中位延迟 0.96 秒；Qwen（`qwen-plus`）54/60，中位延迟 0.56 秒，8 次未给出合格工具调用而降级；无模型的关键词模式 22/60。原始结果在 `eval_results/`。两家共同失败的 new-13 是程序的歧义检查过严，已修复，待重跑评测确认 |
 | 地点库 `agent/places.json`（51 个地点） | 有 | 坐标全部未实测，Agent 默认拒绝导航到未实测地点 |
 | 嵌入式 NLU（LlamaSharp + GGUF） | 有 | 冻结，不再开发，也未删除 |
 | `nlu_sidecar/`（旧的外部 NLU） | 有 | 将由 `agent/` 取代；已知 `extract_yes_no` 子串误判问题未修 |
-| 卡住后的阶梯恢复（倒车、放宽驾驶标志）、游戏内输入框转发给 Agent | 无 | 待 Windows 实测后再做 |
+| 卡住后的阶梯恢复（倒车、放宽驾驶标志） | 无 | 待 Windows 实测后再做 |
 
 旧的 [PLAN.md](PLAN.md) 和 [phase1_status.md](phase1_rule_based/phase1_status.md) 只作历史参考，与本页冲突时以本页和当前源码为准。
 
@@ -31,7 +34,7 @@ GTA V Enhanced 多途经点导航原型，正在向「LLM 导航 Agent」推进�
   → agent/  外部 Python 进程，与游戏在同一台 Windows 上
        固定说法（停下 / 取消 / 继续 / 跳过 / 重试 / 到哪了）本地精确匹配，不经过模型
        其余交给云端 LLM（DeepSeek / Qwen，OpenAI 兼容接口，两家顺序回退）
-       模型只能从 4 个工具里选一个，只给地点 id；坐标由程序查 places.json
+       模型只能从 5 个工具里选一个，只给地点 id；坐标由程序查 places.json
        任何路线改动先复述、等用户确认
   → TCP 127.0.0.1:21556（协议 v2，每行一个 JSON）
   → C# mod：只做确定性执行，在游戏脚本线程里改队列、下发驾驶任务、上报事件
@@ -52,7 +55,7 @@ GTA V Enhanced 多途经点导航原型，正在向「LLM 导航 Agent」推进�
 
 ```bash
 # 测试（不需要游戏，不需要 key）
-python -m unittest discover -s tests -v          # 53 个：18 协议 + 35 Agent
+python -m unittest discover -s tests -v          # 协议、Agent 与启动器测试
 
 # 量一下真实模型的理解准确率（不需要游戏）
 export DEEPSEEK_API_KEY=...
@@ -87,10 +90,10 @@ python -m agent.cli
 按顺序，每步都要留下可复现的记录（日期、commit、版本、输入、预期、实际、日志位置、通过 / 失败 / 未测）。
 
 1. **Mac，无需游戏**：重跑 `agent.eval` 确认 new-13 已修复；针对 Qwen 的失败用例（工具调用格式不稳、该追问时自行选点、改行程时丢站）调提示词。
-2. **Mac，可选**：装 .NET SDK 试编译 C#，先把语法级错误清掉。
+2. **驾驶验证**：在相同路线上对比四档速度、变道和等灯行为，复测 40 米范围内的静止计时。
 3. **Windows**：按 [docs/WINDOWS_SMOKE_TEST.md](docs/WINDOWS_SMOKE_TEST.md) 编译并跑 12 项验收，回传 `tools/logs/session-*.jsonl` 和 `scripts/GTA5AutoPilot.log`；用 `agent.capture` 采常用地点的坐标。
 4. 模拟游戏端改为回放真实日志，让开发测试贴近真实行为。
-5. mod 内的阶梯恢复；游戏内输入框转发给 Agent；`nlu_sidecar/` 下线。
+5. mod 内的阶梯恢复；`nlu_sidecar/` 下线。
 
 已知未处理：
 
@@ -106,7 +109,11 @@ python -m agent.cli
 - Windows：先保护本机未提交的工作，再拉取；按验收表实测，把结果、日志和修复提交推送，并更新本页的完成范围与下一步。
 - 不要提交 API key、Codex / Claude 配置、登录凭据或本地缓存。
 
-### 最近一次交接
+### 2026-12-24 Windows 交接
+
+70 项 Python 测试通过。C# Release 构建通过，4 个警告。运行 tests/DrivingRulesTest.cs 时与 Configuration.cs 和 DrivingRules.cs 一起编译。A、B 为可选的本机采点，未采点时自检使用赌场与天文台，不会发车。
+
+### 2026-12-01 历史交接
 
 - 日期：2026-12-01（Mac 端，Claude 协助）。
 - 本轮：用真实模型跑完理解评测（DeepSeek 59/60，Qwen 54/60），结果存入 `eval_results/`；修复 new-13：用户用修饰词限定泛称时（如「机场那家改车王」），歧义检查不再强行改成追问，新增 2 个测试；CLI 重复显示「你>」的问题已修；用故障注入发现重连时的连接泄漏，记入已知未处理。
@@ -127,17 +134,15 @@ python -m agent.cli
 
 ## 环境要求
 
-- **GTA V Enhanced** (Epic Games) v1.0.1013.34
-- [Script Hook V](http://www.dev-c.com/gta5/scripthookv/) (Enhanced 版)
-- [Script Hook V .NET Enhanced v3](https://github.com/nitanmarcel/ScriptHookVDotNet/releases)
+- **GTA V Enhanced** (Epic Games) v1.0.1158.16
+- [Script Hook V](https://www.dev-c.com/gtav/scripthookv/) (Enhanced 版)
+- [Script Hook V .NET Enhanced v3](https://github.com/Chiheb-Bacha/ScriptHookVDotNetEnhanced/releases)
 
 > Steam Enhanced 版理论兼容，未测试。Legacy 版未测试。**不支持 FiveM / GTA Online。**
 
-## 安装（原有说明，需 Windows 复核）
+## 安装
 
-1. 安装 Script Hook V + SHVDN Enhanced v3
-2. 将 `scripts/` 目录下的所有文件复制到 `D:\Epic Games\GTAVEnhanced\scripts\`
-3. （可选）下载 [Qwen 0.5B GGUF](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) 模型，放到 `scripts/models/qwen-0.5b-q4.gguf` 用于验证嵌入式 NLU；下载模型不代表链路已跑通
+安装与游戏版本兼容的两套 Script Hook，在 phase1_rule_based/deps 下放置 ScriptHookVDotNet3.dll。按文末步骤编译并在游戏退出后将 GTA5AutoPilot.dll 和 Newtonsoft.Json.dll 放入游戏的 scripts 目录。Num6 通过外部助手通信，无需 GGUF 模型。
 
 ## 键位
 
@@ -164,28 +169,24 @@ python -m agent.cli
 2. 到达途经点后自动刹停，屏幕提示 **Num1 继续 / Num2 停止**
 3. 到达最终目的地后自动停止
 
-### 游戏内 NLU 输入框（旧入口，走嵌入式 NLU，已冻结）
+### Num6 对话
 
-自然语言导航请用外部 Agent（见上方“快速开始”）。游戏内输入框目前不会转发给 Agent。
-
-1. **Num6** 打开输入框
-2. 输入 "去机场然后回家" → 回车
-3. 预期解析地名并加入队列；需核验解析结果、加载行为及实际驾驶结果
+输入「先去A点，再去B点」，核对路线并点击确认或输入「好」。需要补充时窗口保持打开。Esc 放弃未确认的改动，正在执行的驾驶继续。要停车请用 Num2 或输入「停下」。
 
 ## 驾驶风格
 
-| 档位 | Aggressiveness | 说明 |
-|------|---------------|------|
-| Sloth | 0.0 | 保守驾驶配置；实际交通行为需验证 |
-| Base | 0.1 | 温和，日常驾驶 |
-| Aggressive | 0.15 | 默认配置；交通合规不作保证 |
-| Mad Max | 0.2 | 激进，快速变道 |
+| 档位 | 攻击性 | 目标速度 | 等红灯 |
+| --- | --- | --- | --- |
+| 舒适 | 0.05 | 50 km/h | 是 |
+| 标准（默认） | 0.20 | 80 km/h | 是 |
+| 运动 | 0.55 | 120 km/h | 是 |
+| 狂野 | 0.95 | 180 km/h | 否 |
 
-行驶中随时按 **Num4/Num5** 切换，立即生效。
+Num4 降档，Num5 升档。也可以输入「慢慢开」「开快点」或「去A点，运动模式」。实际速度取决于游戏 AI 和路况。
 
 ## TCP 接口
 
-协议 v2（带回执、事件和状态心跳，代码已写、待 Windows 验证）见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。下面的旧版消息仍然兼容：
+协议 v2（带回执、事件和状态心跳，代码已写）见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。下面的旧版消息仍然兼容：
 
 ```
 端口: 21556
@@ -214,4 +215,3 @@ PATH="/c/Program Files (x86)/dotnet:$PATH" dotnet build -c Release
 # 部署
 cp bin/Release/net48/GTA5AutoPilot.dll "D:/Epic Games/GTAVEnhanced/scripts/"
 ```
-

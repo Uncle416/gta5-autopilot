@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 
-from .nlu import Context, interpret, local_rule
+from .nlu import Context, interpret, local_rule, STYLES
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 from gta_client import GameClient, GameConnectionError, NoAck  # noqa: E402
@@ -34,7 +34,11 @@ BLOCK_TEXT = {
 class Agent:
     def __init__(self, gazetteer, llm, say, host="127.0.0.1", port=21556, log_path=None,
                  allow_unverified=False, confirm=True, auto_continue=True, dwell_s=3.0,
-                 max_auto_retry=1, async_llm=True, reconnect=True, ack_timeout=3.0):
+                 max_auto_retry=1, async_llm=True, reconnect=True, ack_timeout=3.0, game_input=False):
+        self.game_input = game_input
+        self._input_client = None
+        self._from_game = False
+        self._answering = False
         self.gaz = gazetteer
         self.llm = llm
         self._say_cb = say
@@ -71,6 +75,11 @@ class Agent:
             del self._history[:-10]
         try:
             self._say_cb(text)
+            client = self._input_client
+            if self._from_game and client and client is self.client and client.connected:
+                import json
+                phase = (self._pending or {}).get("kind", "done") if self._answering else "notice"
+                client.send_raw(json.dumps({"type": "agent_reply", "text": text, "phase": phase}, ensure_ascii=False))
         except Exception:
             pass
 
@@ -85,6 +94,13 @@ class Agent:
             return False
         with self._lock:
             self.client = client
+            if self.game_input:
+                # No waiting on the event thread. Registration is acknowledged separately.
+                try:
+                    client.send_raw('{"type":"register_agent","id":"num6"}')
+                except GameConnectionError:
+                    client.close()
+                    return False
         threading.Thread(target=self._event_loop, args=(client,), name="agent-events", daemon=True).start()
         return True
 
@@ -135,12 +151,13 @@ class Agent:
     # ------------------------------------------------------------------
     # user input
     # ------------------------------------------------------------------
-    def submit(self, text):
+    def submit(self, text, *, from_game=False):
         """Handle one user utterance. Returns immediately when the model is needed (async_llm)."""
         text = (text or "").strip()
         if not text:
             return
         with self._lock:
+            self._from_game = from_game
             self._epoch += 1
             epoch = self._epoch
             ctx = self._context()
@@ -172,6 +189,7 @@ class Agent:
         pending = self._pending or {}
         return Context(
             nav=state.get("nav", "idle"),
+            drive_style=state.get("drive_style", "standard"),
             queue=list(state.get("queue") or []),
             history=list(self._history),
             pending=pending.get("kind"),
@@ -183,6 +201,13 @@ class Agent:
     # decisions
     # ------------------------------------------------------------------
     def _apply(self, d, text):
+        self._answering = True
+        try:
+            self._apply_decision(d, text)
+        finally:
+            self._answering = False
+
+    def _apply_decision(self, d, text):
         if d.kind == "confirm_yes":
             plan = self._pending["plan"]
             self._execute(plan)
@@ -198,6 +223,7 @@ class Agent:
             self._pending = None
             self._scope = ""
 
+        self._pending = None
         if d.kind == "say":
             self._scope = ""
             self._say(d.text)
@@ -214,9 +240,16 @@ class Agent:
             self._pending = None
             self._scope = ""
             self._control(d.action)
+        elif d.kind == "style":
+            self._offer_style(d.drive_style)
         elif d.kind == "route":
             self._pending = None
             self._propose(d)
+
+    def _offer_style(self, style):
+        self._scope = ""
+        self._pending = {"kind":"confirm", "plan":{"mode":"style", "drive_style":style}}
+        self._say(f"切换为{STYLES[style]}，保留原路线。确认吗？（好 / 不）")
 
     def _propose(self, d):
         state, problem = self._game_state()
@@ -244,6 +277,8 @@ class Agent:
             return self.gaz.name(token)
 
         route_text = " → ".join(label(t) for t in new)
+        if new == old_tokens and d.drive_style:
+            return self._offer_style(d.drive_style)
         if new == old_tokens:
             self._say(f"行程本来就是：{route_text}，没有变化。")
             self._scope = ""
@@ -281,7 +316,12 @@ class Agent:
             summary += "\n注：" + note
 
         plan = {"mode": mode, "new": new, "old": old_tokens, "added": added if mode == "append" else None}
-        if self.confirm or d.source == "fallback":
+        if d.drive_style:
+            plan["drive_style"] = d.drive_style
+            summary += "\n驾驶风格：" + STYLES[d.drive_style]
+        elif state.get("drive_style") == "wild":
+            summary += "\n沿用狂野模式（不等红灯）"
+        if self.confirm or d.source == "fallback" or d.drive_style:
             self._pending = {"kind": "confirm", "plan": plan}
             self._say(summary + "\n确认吗？（好 / 不）")
         else:
@@ -294,6 +334,19 @@ class Agent:
         if state is None:
             self._pending = {"kind": "confirm", "plan": plan}
             self._say(problem + " 这次改动没有生效，连上后回复「确认」可以重发。")
+            return
+        style = plan.get("drive_style")
+        if style and "drive_style" not in state:
+            self._pending = None
+            self._say("当前插件还不支持驾驶风格，请更新插件。行程未改动。")
+            return
+        if plan["mode"] == "style":
+            self._pending = None
+            ack, err = self._request("set_style", drive_style=style)
+            if ack and ack.get("ok") and ack.get("drive_style") == style:
+                self._say("已切换为" + STYLES[style] + "。")
+            else:
+                self._say(err or "没有确认风格切换成功，请查询状态。")
             return
         current = [s.get("id") or f"@{i + 1}" for i, s in enumerate(state.get("queue") or [])]
 
@@ -317,6 +370,8 @@ class Agent:
             fields = {"mode": "replace", "autostart": True, "mission_id": sent_mission,
                       "stops": [self.gaz.stop(t) for t in new]}
 
+        if style:
+            fields["drive_style"] = style
         ack, problem = self._request("set_route", **fields)
         if ack is None:
             self._pending = {"kind": "confirm", "plan": plan}
@@ -343,7 +398,9 @@ class Agent:
     def _control(self, action):
         if action == "status":
             state, problem = self._game_state()
-            self._say(problem if state is None else self._describe_state(state) + self._mission_drift(state))
+            label = STYLES.get((state or {}).get("drive_style"))
+            self._say(problem if state is None else self._describe_state(state) + self._mission_drift(state)
+                      + (" 当前风格：" + label if label else ""))
             return
         if action == "stop":
             ack, problem = self._request("stop")
@@ -425,6 +482,26 @@ class Agent:
 
     def _on_event(self, ev, client):
         name = ev.get("event")
+        if self.game_input and name in ("_orphan_ack", "user_input", "chat_closed"):
+            if client is not self.client or self._closed:
+                return
+            if name == "_orphan_ack":
+                ack = ev.get("ack") or {}
+                if ack.get("id") == "num6":
+                    self._input_client = client if ack.get("ok") else None
+                    self._say("Num6 已连接。" if self._input_client else
+                              "Num6 注册失败，请检查游戏插件版本或关闭重复助手。", remember=False)
+            elif client is self._input_client and name == "chat_closed":
+                if self._from_game:
+                    self._epoch += 1
+                    self._pending = None
+                    self._scope = ""
+                    self._from_game = False
+            elif client is self._input_client:
+                text = ev.get("text")
+                if isinstance(text, str) and 0 < len(text.strip()) <= 200:
+                    self.submit(text, from_game=True)
+            return
         mine = ev.get("mission_id") is not None and ev.get("mission_id") == self.mission_id
         stop = (ev.get("stop") or {}).get("name", "?")
 

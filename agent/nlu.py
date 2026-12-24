@@ -3,7 +3,7 @@
 Pipeline:  local rules  ->  LLM (tool call)  ->  deterministic guards  ->  degraded keyword mode
 
 The LLM is never trusted with coordinates and never executes anything. It picks one
-of four tools; this module checks the result against the gazetteer and the current
+of the available tools; this module checks the result against the gazetteer and the current
 queue, and anything doubtful becomes a question to the user instead of an action.
 """
 import json
@@ -14,6 +14,22 @@ from .gazetteer import norm
 from .llm import LLMError
 
 MAX_STOPS = 20
+STYLES = {"comfort": "舒适 50 km/h", "standard": "标准 80 km/h",
+          "sport": "运动 120 km/h", "wild": "狂野 180 km/h（不等红灯）"}
+STYLE_ARG = {"type": "string", "enum": list(STYLES)}
+STYLE_WORDS = {"舒适": "comfort", "慢慢开": "comfort", "慢一点": "comfort",
+               "标准": "standard", "正常开": "standard", "不要闯红灯": "standard",
+               "正常开就行": "standard", "开快一点": "sport", "开慢点": "comfort",
+               "运动": "sport", "快一点": "sport", "开快点": "sport", "我赶时间": "sport",
+               "狂野": "wild"}
+
+
+def explicit_style(text):
+    for word, style in STYLE_WORDS.items():
+        if norm(text) in (word, word + "模式", "切换到" + word, "切换到" + word + "模式"):
+            return style
+    return None
+
 
 
 @dataclass
@@ -25,6 +41,7 @@ class Decision:
     action: str = None              # control: stop | continue | skip | retry | status
     text: str = None                # say / failed
     notes: list = field(default_factory=list)   # things the user should see next to the plan
+    drive_style: str = None
     source: str = "rule"            # rule | llm | fallback
 
 
@@ -35,6 +52,7 @@ class Context:
     history: list = field(default_factory=list)     # [(role, text)], oldest first, short
     pending: str = None                             # None | "confirm" | "clarify"
     pending_option_ids: list = field(default_factory=list)
+    drive_style: str = "standard"
     scope_text: str = ""                            # earlier user turns of the same unfinished request
 
 
@@ -92,9 +110,13 @@ def local_rule(text, ctx):
 
 TOOLS = [
     {"type": "function", "function": {
+        "name": "set_style", "description": "只调整驾驶风格，不改变路线。",
+        "parameters": {"type":"object","properties":{"drive_style":STYLE_ARG},"required":["drive_style"]}}},
+    {"type": "function", "function": {
         "name": "propose_route",
         "description": "用户想设定或修改行程。stops 是修改之后【完整的剩余行程】，按到达顺序排列。",
         "parameters": {"type": "object", "properties": {
+            "drive_style": STYLE_ARG,
             "stops": {"type": "array", "items": {"type": "string"}, "description": "地点 id 列表，只能用地点表或当前队列里的 id"},
             "unresolved": {"type": "array", "items": {"type": "string"}, "description": "用户提到、但地点表里没有的地点原话"},
         }, "required": ["stops"]}}},
@@ -126,7 +148,7 @@ SYSTEM_TEMPLATE = """你是 GTA5 车载导航助手的"指令理解"模块。你
 {ambiguity}
 
 【当前状态】
-导航状态：{nav}
+导航状态：{nav}，当前驾驶风格：{drive_style}
 剩余行程（按顺序）：{queue}
 
 【规则】
@@ -144,6 +166,10 @@ SYSTEM_TEMPLATE = """你是 GTA5 车载导航助手的"指令理解"模块。你
 8. 注意顺序词："去A之前先去B"的顺序是 B、A；"最后去C"表示C在末尾。
 9. 停下、取消全部、继续、跳过当前站、重试、询问进度，用 control。
 10. 和导航无关的话用 say，一句话回应。
+11. 只调驾驶风格用 set_style。目的地和风格一起说用 propose_route 加 drive_style；没要求调风格时省略此字段。
+慢慢开=comfort，正常开或不要闯红灯=standard，赶时间或开快点=sport，只有明确说狂野才用 wild。前三档遵守红灯，狂野不等红灯。
+用户：去机场，开快一点 → propose_route(stops=["lsia"], drive_style="sport")
+用户：慢一点 → set_style(drive_style="comfort")
 
 【示例】
 用户：先去机场接个人，不过出发前先回趟麦克家 → propose_route(stops=["michael_house","lsia"])
@@ -160,7 +186,7 @@ def build_messages(text, ctx, gazetteer):
     else:
         queue = "（空）"
     system = SYSTEM_TEMPLATE.format(places=gazetteer.prompt_table(), ambiguity=gazetteer.ambiguity_table(),
-                                    nav=ctx.nav, queue=queue)
+                                    nav=ctx.nav, queue=queue, drive_style=ctx.drive_style)
     messages = [{"role": "system", "content": system}]
     for role, content in ctx.history[-8:]:
         messages.append({"role": role, "content": content})
@@ -201,6 +227,16 @@ def parse_tool_call(message):
 
 def _validate(name, args, text, ctx, gazetteer):
     """Returns (Decision, None) or (None, feedback_for_the_model)."""
+    style = args.get("drive_style")
+    if name == "set_style" or "drive_style" in args:
+        if not isinstance(style, str) or style not in STYLES or name not in ("set_style", "propose_route"):
+            return None, "只能指定四种预设驾驶风格。"
+        if style == "wild" and ("狂野" not in text or re.search("不|别|取消|禁止|遵守", text)):
+            return None, "未明确要求狂野模式，不能开启。"
+    if name == "set_style":
+        if args.get("stops"):
+            return None, "包含目的地时请使用 propose_route。"
+        return Decision("style", drive_style=style, source="llm"), None
     if name == "say":
         reply = args.get("text")
         if not isinstance(reply, str) or not reply.strip():
@@ -277,7 +313,7 @@ def _validate(name, args, text, ctx, gazetteer):
                 notes.append(f"「{term}」理解为{gazetteer.name(pid)}（不是默认的{gazetteer.name(group['default'])}）")
         elif not gazetteer.mentioned_literally(pid, scope):
             notes.append(f"{gazetteer.name(pid)}是根据你的描述推断的")
-    return Decision("route", stops=cleaned, notes=notes, source="llm"), None
+    return Decision("route", stops=cleaned, notes=notes, drive_style=style, source="llm"), None
 
 
 def ask_llm(text, ctx, gazetteer, llm):
@@ -307,6 +343,16 @@ _EDIT_MARKERS = ("不", "别", "取消", "改", "换", "删", "去掉", "除了"
 
 def fallback_parse(text, ctx, gazetteer, why):
     prefix = f"（模型不可用：{why}）"
+    style = explicit_style(text)
+    if style:
+        return Decision("style", drive_style=style, source="fallback")
+    if norm(text) in ("我赶时间开快一点", "我赶时间开快点"):
+        return Decision("style", drive_style="sport", source="fallback")
+    # Only strip a complete, unambiguous suffix in keyword mode.
+    parts = re.split(r"[,，。；;]", text.strip("。 "))
+    if len(parts) > 1 and explicit_style(parts[-1]):
+        style = explicit_style(parts[-1])
+        text = "，".join(parts[:-1])
     if any(m in text for m in _EDIT_MARKERS):
         return Decision("failed", source="fallback",
                         text=prefix + "这句话我没法只靠关键词可靠理解，原行程没有改动。"
@@ -320,7 +366,7 @@ def fallback_parse(text, ctx, gazetteer, why):
         return Decision("failed", source="fallback",
                         text=prefix + "我没能从这句话里认出地点，原行程没有改动。可以稍后再试，或在游戏地图上选点。")
     cleaned = [s for i, s in enumerate(ids) if i == 0 or s != ids[i - 1]]
-    return Decision("route", stops=cleaned, source="fallback",
+    return Decision("route", stops=cleaned, source="fallback", drive_style=style,
                     notes=[prefix + "以下是按关键词出现顺序匹配的结果，请仔细核对"])
 
 

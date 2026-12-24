@@ -61,6 +61,7 @@ namespace GTA5AutoPilot.Networking
 
         /// <summary>Number of currently connected clients.</summary>
         public int ClientCount => _clients.Count;
+        public bool IsConnected(int id) => _clients.TryGetValue(id, out var c) && !c.Closed;
 
         /// <summary>Last server-level error (e.g. port already in use), or null. Read from the script thread.</summary>
         public string LastError => _lastError;
