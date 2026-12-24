@@ -15,6 +15,7 @@ Configuration comes from environment variables (never put keys in code or in git
 Model names and endpoints change; the defaults were checked against the vendors'
 docs on 2026-11-17. If a call fails with 400/404, check the model name first.
 """
+import fnmatch
 import http.client
 import ssl
 import time
@@ -31,6 +32,54 @@ class LLMError(Exception):
         super().__init__(f"{kind}: {detail}")
         self.kind = kind        # timeout | network | http | bad_response | not_configured
         self.detail = detail
+
+
+def https_proxy(host):
+    """The proxy for this host, or None. Matches the Windows exception list by name only.
+
+    urllib would also look up the host's reverse DNS name before every request. On some networks
+    that stalls for about 5 s each time (measured 2026-12-24).
+    """
+    proxy = urllib.request.getproxies().get("https")
+    if not proxy:
+        return None
+    if os.name != "nt" or urllib.request.getproxies_environment():
+        return None if urllib.request.proxy_bypass(host) else proxy
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Internet Settings") as key:
+            exceptions = str(winreg.QueryValueEx(key, "ProxyOverride")[0]).split(";")
+    except OSError:
+        exceptions = []
+    names = [e.strip().lower() for e in exceptions if e.strip()]
+    return None if any(fnmatch.fnmatchcase(host.lower(), e) for e in names) else proxy
+
+
+class _Tunnel(urllib.request.BaseHandler):
+    """Applies a proxy already chosen. As a handler it runs after the Host header is set, which must name the target."""
+    handler_order = 100     # before the handler that connects
+
+    def __init__(self, address):
+        self.address = address
+
+    def https_open(self, req):
+        req.set_proxy(self.address, "http")
+
+
+def open_url(req, timeout):
+    """urllib.request.urlopen for HTTPS model endpoints, without the reverse DNS lookup."""
+    target = urllib.parse.urlsplit(req.full_url)
+    if target.scheme != "https":
+        return urllib.request.urlopen(req, timeout=timeout)
+    proxy = https_proxy(target.hostname)
+    handlers = [urllib.request.ProxyHandler({})]        # switches off urllib's own proxy choice
+    if proxy:
+        endpoint = urllib.parse.urlsplit(proxy if "://" in proxy else "http://" + proxy)
+        if endpoint.scheme != "http" or endpoint.username or not endpoint.hostname:
+            return urllib.request.urlopen(req, timeout=timeout)
+        handlers.append(_Tunnel(f"{endpoint.hostname}:{endpoint.port or 80}"))
+    return urllib.request.build_opener(*handlers).open(req, timeout=timeout)
 
 
 class VisionConnection(http.client.HTTPSConnection):
@@ -68,8 +117,8 @@ class VisionSession:
                 self.close()
         if not self.conn:
             self.host = target.netloc
-            proxy = urllib.request.getproxies().get("https")
-            if proxy and not urllib.request.proxy_bypass(target.hostname):
+            proxy = https_proxy(target.hostname)
+            if proxy:
                 endpoint = urllib.parse.urlsplit(proxy if "://" in proxy else "http://" + proxy)
                 if endpoint.scheme != "http" or endpoint.username:
                     self.host = None
@@ -121,7 +170,7 @@ class Provider:
             headers={"Content-Type": "application/json", "Authorization": "Bearer " + self.api_key},
             method="POST")
         try:
-            send = self.session.open if self.session else urllib.request.urlopen
+            send = self.session.open if self.session else open_url
             with send(req, timeout=self.timeout) as resp:
                 raw = resp.read().decode("utf-8", errors="replace")
         except urllib.error.HTTPError as e:

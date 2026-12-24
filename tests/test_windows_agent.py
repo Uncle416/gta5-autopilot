@@ -2,7 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from agent.windows import check, local_places, PROMPT
 from agent.llm import LLMChain, LLMError
@@ -81,7 +81,7 @@ class WindowsAgentTests(unittest.TestCase):
         reply = b'{"choices":[{"message":{"content":"ok"}}]}'
         bodies = {}
         for provider in chain.providers:
-            with patch("agent.llm.urllib.request.urlopen") as send:
+            with patch("agent.llm.open_url") as send:
                 send.return_value.__enter__.return_value.read.return_value = reply
                 provider.chat([], [{}])
                 bodies[provider.name] = json.loads(send.call_args.args[0].data)
@@ -107,3 +107,31 @@ class WindowsAgentTests(unittest.TestCase):
         self.assertEqual(log_status(LLMError("http", "deepseek HTTP 400 ")), "HTTP 400")
         self.assertEqual(log_status(LLMError("http", "deepseek HTTP 401 key sk-secret")), "HTTP 401")
         self.assertEqual(log_status(LLMError("timeout", "deepseek no answer")), "timeout")
+
+
+class ProxyTests(unittest.TestCase):
+    def test_request_through_proxy_still_names_the_target(self):
+        import urllib.request
+        from agent.llm import open_url
+        with patch("agent.llm.https_proxy", return_value="http://127.0.0.1:7897"), \
+                patch("http.client.HTTPSConnection") as connection:
+            conn = connection.return_value
+            conn.getresponse.return_value = Mock(status=200, code=200, reason="OK")
+            open_url(urllib.request.Request("https://api.deepseek.com/models"), 5)
+        self.assertEqual(connection.call_args.args[0], "127.0.0.1:7897")
+        self.assertEqual(conn.set_tunnel.call_args.args[0], "api.deepseek.com")
+        method, path = conn.request.call_args.args[:2]
+        self.assertEqual((method, path), ("GET", "/models"))
+        self.assertEqual(conn.request.call_args.args[3]["Host"], "api.deepseek.com")
+
+    def test_windows_exceptions_match_by_name_without_dns(self):
+        import os
+        from agent.llm import https_proxy
+        if os.name != "nt":
+            self.skipTest("Windows proxy settings")
+        with patch("urllib.request.getproxies", return_value={"https": "127.0.0.1:1"}), \
+                patch("urllib.request.getproxies_environment", return_value={}), \
+                patch("socket.getfqdn", side_effect=AssertionError("reverse DNS")), \
+                patch("winreg.QueryValueEx", return_value=("localhost;*.internal.test;<local>", 1)):
+            self.assertEqual(https_proxy("api.deepseek.com"), "127.0.0.1:1")
+            self.assertIsNone(https_proxy("model.internal.test"))

@@ -312,9 +312,9 @@ class PlannerTests(unittest.TestCase):
 
     def test_model_can_pass_on_an_answer_but_doubt_never_executes(self):
         # 2026-12-24 21:44: "ok, as you say" made the planner offer another profile instead.
-        for text in ("可以，按你说的来", "没问题，执行吧", "听你的"):
+        for text in ("可以，按你说的来", "没问题，执行吧", "听你的", "同意，就这么定了"):
             self.assertTrue(self.plan_reply(text)[0], text)
-        for text in ("这样真的可以吗", "行是行，但是先等等", "听你的，不过慢一点", "去游乐园也行", "不太想"):
+        for text in ("这样真的可以吗", "行是行，但是先等等", "听你的，不过慢一点", "去游乐园也行", "不太想", "怎么回事", "这是什么"):
             self.assertEqual(self.plan_reply(text), (False, True), text)
         self.assertEqual(self.plan_reply("还是免了", agree=False), (False, False))
 

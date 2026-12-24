@@ -23,7 +23,7 @@ from pathlib import Path
 
 from agent.core import Agent
 from agent.gazetteer import Gazetteer
-from agent.llm import LLMError
+from agent.llm import LLMError, open_url
 
 from .phrasing import suggest
 from .world import OPEN_ROAD, SceneCamera, SimGame
@@ -199,7 +199,7 @@ def probe(chain):
     for _ in range(3):
         started = time.monotonic()
         try:
-            urllib.request.urlopen(chain.providers[0].base_url + "/models", timeout=15).close()
+            open_url(urllib.request.Request(chain.providers[0].base_url + "/models"), 15).close()
         except urllib.error.HTTPError as exc:
             exc.close()         # 401 is expected
         except (OSError, ValueError):
@@ -221,7 +221,8 @@ def run_and_confirm(case, scenes, chain, folder, number):
     result = runs[0]
     result["rewording"] = case.get("rewording")
     if result["status"] == "fail" and chain is not None:
-        result["failed_runs"] = f"{sum(r['status'] == 'fail' for r in runs)}/{len(runs)}"
+        count = {s: sum(r["status"] == s for r in runs) for s in LABELS}
+        result["failed_runs"] = "，".join(f"{LABELS[s]} {n} 次" for s, n in count.items() if n)
     return result
 
 
@@ -270,7 +271,7 @@ def write_report(folder, results, mode, commit, coverage=(), connection=None):
             if rewording["origin"] == "model":
                 lines += ["这句话由模型改写。先确认意思没变，再当作漏洞处理。", ""]
         if "failed_runs" in r:
-            lines += [f"重复运行的失败次数：{r['failed_runs']}", ""]
+            lines += [f"重复运行：{r['failed_runs']}", ""]
         for s in r["steps"]:
             lines += [f"- 输入：{s['say']}", f"  - 回复：{' / '.join(s['reply'].splitlines()) or '（无）'}"]
             lines += [f"  - **{p}**" for p in s["problems"]]
@@ -323,7 +324,7 @@ def main(argv=None):
     with ThreadPoolExecutor(WORKERS) as pool:
         for result in pool.map(lambda job: run_and_confirm(job[1], scenes, chain, folder, job[0]), enumerate(runs, 1)):
             results.append(result)
-            note = f"（{result['failed_runs']} 次失败）" if "failed_runs" in result else ""
+            note = f"（{result['failed_runs']}）" if "failed_runs" in result else ""
             print(f"[{LABELS[result['status']]}] {label(result)}{note}", flush=True)
             for step in result["steps"]:
                 for problem in step["problems"]:

@@ -27,7 +27,8 @@ DECIDE = {"type": "function", "function": {
         "drive_style": STYLE_ARG,
         "reason": {"type": "string", "description": "一两句现状依据，不谈你会做什么"}},
         "required": ["apply", "drive_style", "reason"]}}}
-WANTS_STYLE = re.compile("开慢|慢点|慢一点|开快|快点|快一点|舒适|标准|运动|狂野|疯狂|模式|换档|档位|减速|提速|降速|慢慢|悠着|稳[一当]?点|稳着|别.{0,4}快")
+WANTS_STYLE = re.compile("开慢|慢点|慢一点|开快|快点|快一点|舒适|标准|运动|狂野|疯狂|模式|换档|档位|减速|提速|降速|慢慢|悠着|稳[一当]?点|稳着|别.{0,4}快"
+                         "|放慢|降下来|(?:速度|车速).{0,3}[降减放提]")
 UNCHANGED = "\n驾驶档位没有改变。"
 
 GUIDE = """
@@ -182,7 +183,7 @@ class SceneTurn:
             "镜头范围内的车也可能被遮挡。"
             "你说的话不会改变车辆。你只在本轮回应，不能持续观察或事后提醒，不要承诺或提议这些。")
         if may_decide and not wants_style:
-            system += "用户若是想按路况改变开车快慢，按下面的规则用 decide_style；否则用 say。"
+            system += "用户若是想按路况改变开车快慢，必须用 decide_style，本车已经慢下来也一样；其他情况用 say。"
         if may_decide:
             system += ("用 decide_style 判断换档条件是否成立。堵车指前方同向车辆在排队，或普遍慢于约 25 km/h；"
                        "本车已经慢下来或停在车流里，条件仍然成立。只是等红灯、路边停着车、前车与本车同速正常行驶，都不算堵车。"

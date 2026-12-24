@@ -68,7 +68,7 @@ class AutotestTests(unittest.TestCase):
         outcomes = [{"status": s, "steps": [], "title": "", "why": ""} for s in ("fail", "pass", "fail")]
         with patch("autotest.__main__.run_case", side_effect=outcomes):
             result = run_and_confirm(self.cases["crazy-mode"], self.scenes, Mock(), self.folder, 1)
-        self.assertEqual((result["status"], result["failed_runs"]), ("fail", "2/3"))
+        self.assertEqual((result["status"], result["failed_runs"]), ("fail", "通过 1 次，失败 2 次"))
 
     def test_live_reply_is_only_judged_live(self):
         state = {"drive_style": "sport", "nav": "driving", "current": None}
