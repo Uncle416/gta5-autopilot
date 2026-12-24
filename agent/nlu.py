@@ -316,15 +316,22 @@ def _validate(name, args, text, ctx, gazetteer):
     return Decision("route", stops=cleaned, notes=notes, drive_style=style, source="llm"), None
 
 
-def ask_llm(text, ctx, gazetteer, llm):
+def ask_llm(text, ctx, gazetteer, llm, scene=None):
     """One model call, plus at most one corrective retry. Raises LLMError if unusable."""
     messages = build_messages(text, ctx, gazetteer)
+    tools = TOOLS
+    if scene and scene.vision:
+        from .perception import INSPECT
+        tools = TOOLS + [INSPECT]
+        messages[0]["content"] += scene.guide()
     feedback = None
     for attempt in range(2):
         if feedback:
             messages = messages + [{"role": "user", "content": "（系统提示：上一次输出无效。" + feedback + " 请重新调用一个工具。）"}]
-        message = llm.chat(messages, TOOLS)
+        message = llm.chat(messages, tools)
         name, args = parse_tool_call(message)
+        if scene and name == "inspect_scene":
+            return scene.inspect(args.get("focus", ""))
         if name is None:
             feedback = "你没有调用工具。"
             continue
@@ -374,7 +381,7 @@ def fallback_parse(text, ctx, gazetteer, why):
 # Entry point
 # --------------------------------------------------------------------------
 
-def interpret(text, ctx, gazetteer, llm):
+def interpret(text, ctx, gazetteer, llm, scene=None):
     """Never raises. Always returns a Decision."""
     text = (text or "").strip()
     decision = local_rule(text, ctx)
@@ -386,10 +393,12 @@ def interpret(text, ctx, gazetteer, llm):
     if ctx.pending == "clarify" and ctx.pending_option_ids and t.isdigit() and 1 <= int(t) <= len(ctx.pending_option_ids):
         text = gazetteer.name(ctx.pending_option_ids[int(t) - 1])
 
+    if scene and scene.required:
+        return scene.inspect()
     if llm is None:
         return fallback_parse(text, ctx, gazetteer, "未配置")
     try:
-        return ask_llm(text, ctx, gazetteer, llm)
+        return ask_llm(text, ctx, gazetteer, llm, scene)
     except LLMError as e:
         reason = {"timeout": "超时", "network": "网络错误", "http": "接口报错",
                   "bad_response": "输出不合格式", "not_configured": "未配置 API key"}.get(e.kind, e.kind)

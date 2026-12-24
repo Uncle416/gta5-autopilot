@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 
+from .perception import SceneTurn
 from .nlu import Context, interpret, local_rule, STYLES
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
@@ -35,7 +36,10 @@ class Agent:
     def __init__(self, gazetteer, llm, say, host="127.0.0.1", port=21556, log_path=None,
                  allow_unverified=False, confirm=True, auto_continue=True, dwell_s=3.0,
                  max_auto_retry=1, async_llm=True, reconnect=True, ack_timeout=3.0, game_input=False,
-                 preview_places=False):
+                 preview_places=False, vision=None):
+        self.vision = vision
+        self._scene_memory = None
+        self._num6_retry_at = None
         self.game_input = game_input
         self.preview_places = preview_places
         self._input_client = None
@@ -123,6 +127,7 @@ class Agent:
                         return False
                     if self.game_input:
                         candidate.send_raw('{"type":"register_agent","id":"num6"}')
+                    self._num6_retry_at = None
                     self.client = candidate
                     self._probe = None
                     installed = True
@@ -142,6 +147,7 @@ class Agent:
     def _detach(self):
         # Caller holds _lock. Invalidate old confirmations and late model replies.
         client, self.client = self.client, None
+        self._scene_memory = None
         self._input_client = None
         self._from_game = False
         self._epoch += 1
@@ -228,10 +234,16 @@ class Agent:
             self._think(text, ctx, epoch)
 
     def _think(self, text, ctx, epoch):
-        decision = interpret(text, ctx, self.gaz, self.llm)     # slow; no lock held
+        def current():
+            with self._lock:
+                return not self._closed and self._epoch == epoch
+        scene = SceneTurn(text, ctx, self.gaz, self.llm, self.vision, self._scene_memory, current)
+        decision = interpret(text, ctx, self.gaz, self.llm, scene)
         with self._lock:
-            if epoch != self._epoch or self._closed:
-                return      # the user said something newer (e.g. "停下"); this result is stale
+            if not current():
+                return
+            if scene.observation:
+                self._scene_memory = scene.observation
             self._apply(decision, text)
 
     def _context(self):
@@ -280,30 +292,30 @@ class Agent:
         self._pending = None
         if d.kind == "say":
             self._scope = ""
-            self._say(d.text)
+            self._say(d.text, remember=d.source != "vision")
         elif d.kind == "failed":
             self._say(d.text)
         elif d.kind == "clarify":
-            self._scope = (self._scope + " " + text).strip()
+            self._scope = "" if d.source == "vision" else (self._scope + " " + text).strip()
             self._pending = {"kind": "clarify", "option_ids": list(d.option_ids or [])}
             question = d.question
             if d.option_ids:
                 question += "\n" + "\n".join(f"  {i + 1}. {self.gaz.name(pid)}" for i, pid in enumerate(d.option_ids))
-            self._say(question)
+            self._say(question, remember=d.source != "vision")
         elif d.kind == "control":
             self._pending = None
             self._scope = ""
             self._control(d.action)
         elif d.kind == "style":
-            self._offer_style(d.drive_style)
+            self._offer_style(d.drive_style, d.notes)
         elif d.kind == "route":
             self._pending = None
             self._propose(d)
 
-    def _offer_style(self, style):
+    def _offer_style(self, style, notes=None):
         self._scope = ""
         self._pending = {"kind":"confirm", "plan":{"mode":"style", "drive_style":style}}
-        self._say(f"切换为{STYLES[style]}，保留原路线。确认吗？（好 / 不）")
+        self._say(("\n".join(notes) + "\n" if notes else "") + f"切换为{STYLES[style]}，保留原路线。确认吗？（好 / 不）")
 
     def _propose(self, d):
         state, problem = self._game_state()
@@ -518,6 +530,10 @@ class Agent:
                 with self._lock:
                     if self._closed or client is not self.client:
                         return
+                    if (self._num6_retry_at is not None and client.connected
+                            and time.monotonic() >= self._num6_retry_at):
+                        self._num6_retry_at = time.monotonic() + 5
+                        client.send_raw('{"type":"register_agent","id":"num6"}')
                     if ev is None:
                         if client.connected:
                             self._check_heartbeat(client)
@@ -549,8 +565,14 @@ class Agent:
                 ack = ev.get("ack") or {}
                 if ack.get("id") == "num6":
                     self._input_client = client if ack.get("ok") else None
-                    self._say("Num6 已连接。" if self._input_client else
-                              "Num6 注册失败，请检查游戏插件版本或关闭重复助手。", remember=False)
+                    if not self._input_client and ack.get("error") == "agent_busy":
+                        if self._num6_retry_at is None:
+                            self._say("Num6 已被占用，请在旧助手终端输入「退出」。本窗口会自动重试。", remember=False)
+                        self._num6_retry_at = time.monotonic() + 5
+                    else:
+                        self._num6_retry_at = None
+                        self._say("Num6 已连接。" if self._input_client else
+                                  "Num6 注册失败，请检查游戏插件版本。", remember=False)
             elif client is self._input_client and name == "chat_closed":
                 if self._from_game:
                     self._epoch += 1

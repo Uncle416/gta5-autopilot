@@ -751,6 +751,20 @@ namespace GTA5AutoPilot
                     if (id != null) ReplyOk(clientId, id, null);
                     return;
 
+                case "get_spatial":
+                {
+                    if (_clockMs - _lastSpatialMs < 500)
+                    {
+                        Reply(clientId, id, "rate_limit", "wait 500 ms of game time");
+                        return;
+                    }
+                    _lastSpatialMs = _clockMs;
+                    var snapshot = SpatialSnapshot.Read(_clockMs);
+                    if (snapshot == null) Reply(clientId, id, "unavailable", "no player");
+                    else ReplyOk(clientId, id, new JObject { ["spatial"] = snapshot });
+                    return;
+                }
+
                 case "hello":
                 case "get_state":
                     ReplyOk(clientId, id, new JObject { ["state"] = BuildState() });
@@ -1019,6 +1033,8 @@ namespace GTA5AutoPilot
             }
             catch { /* logging is best-effort */ }
         }
+
+        private long _lastSpatialMs = -500;
 
         private JObject BuildState()
         {

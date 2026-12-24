@@ -1,0 +1,128 @@
+import threading
+import time
+import unittest
+from unittest.mock import Mock, patch
+
+from agent.core import Agent
+from agent.gazetteer import Gazetteer
+from agent.vision import Vision, choose, visual_question, start
+
+
+class VisionTest(unittest.TestCase):
+    def test_repeated_questions_after_failure(self):
+        from agent.llm import LLMError
+        model = Mock()
+        model.chat.side_effect = [{"content":"一"}, LLMError("network","EOF"), {"content":"三"}]
+        v = Vision(model)
+        v.frames.append((time.monotonic(), b"test"))
+        self.assertIn("一", v.answer("前面有什么"))
+        self.assertIn("中断", v.answer("现在画面里有什么"))
+        self.assertIn("三", v.answer("现在画面里有什么"))
+
+    @patch("agent.llm.time.sleep")
+    def test_connect_retry_only(self, sleep):
+        import ssl
+        from agent.llm import VisionConnection
+        with patch("http.client.HTTPSConnection.connect", side_effect=[ssl.SSLEOFError(), ConnectionResetError(), None]) as connect:
+            VisionConnection("example.invalid").connect()
+            self.assertEqual(connect.call_count, 3)
+        with patch("http.client.HTTPSConnection.connect", side_effect=ssl.SSLCertVerificationError()) as connect:
+            with self.assertRaises(ssl.SSLCertVerificationError):
+                VisionConnection("example.invalid").connect()
+            self.assertEqual(connect.call_count, 1)
+
+    def test_reuse_and_no_replay(self):
+        from agent.llm import Provider, LLMError
+        with patch("agent.llm.VisionConnection") as conn, patch("urllib.request.getproxies", return_value={}), patch("select.select", return_value=([], [], [])):
+            client = Provider("vision", "https://example.invalid", "mock", "mock")
+            channel = conn.return_value
+            response = channel.getresponse.return_value
+            response.status = 200
+            response.__enter__ = Mock(return_value=response)
+            response.__exit__ = Mock(return_value=False)
+            response.read.return_value = b'{"choices":[{"message":{"content":"ok"}}]}'
+            for _ in range(2):
+                self.assertEqual(client.chat([])["content"], "ok")
+            self.assertEqual(conn.call_count, 1)
+            channel.getresponse.side_effect = ConnectionResetError()
+            with self.assertRaises(LLMError):
+                client.chat([])
+            self.assertEqual(channel.request.call_count, 3)
+            self.assertIsNone(client.session.conn)
+
+    def test_metrics_redaction_and_no_stale_usage(self):
+        import json
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from agent.llm import Provider, LLMError
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "test.jsonl"
+            model = Provider("vision", "https://example.invalid", "secret_key", "mock")
+            from unittest.mock import MagicMock
+            model.session = MagicMock()
+            data = {"choices":[{"message":{"content":"secret_reply"}}],
+                    "usage":{"prompt_tokens":920, "completion_tokens":20, "total_tokens":940,
+                             "extra":"secret_value"}}
+            model.session.open.return_value.__enter__.return_value.read.return_value = json.dumps(data).encode()
+            v = Vision(model, path)
+            v.answer("secret_question")
+            v.frames.append((time.monotonic(), b"secret_image"))
+            self.assertIn("secret_reply", v.answer("secret_question"))
+            model.session.open.side_effect = LLMError("http", "vision HTTP 429 secret_detail")
+            v.answer("secret_question")
+            raw = path.read_text()
+            self.assertNotIn("secret", raw)
+            self.assertNotIn("c2VjcmV0", raw)
+            rows = [json.loads(line) for line in raw.splitlines()]
+            self.assertEqual([r["status"] for r in rows], ["no_frame","ok","http_429"])
+            self.assertEqual([r["total_tokens"] for r in rows], [None,940,None])
+            self.assertEqual(rows[1]["frames"], 1)
+            self.assertGreaterEqual(rows[1]["elapsed_ms"], 0)
+
+    def test_frames(self):
+        frames = [(i/2, b"jpeg") for i in range(20)]
+        self.assertEqual(choose(frames, "前面是什么", 10), frames[-1:])
+        selected = choose(frames, "刚才发生了什么", 10)
+        self.assertEqual(len(selected), 4)
+        self.assertEqual(selected[0][0], 4)
+        self.assertEqual(selected[-1], frames[-1])
+        self.assertFalse(choose(frames, "刚才", 12))
+
+    def test_disabled(self):
+        with patch("builtins.input", return_value=""), patch("agent.vision.Provider") as p:
+            self.assertIsNone(start())
+            p.assert_not_called()
+
+    def test_routes(self):
+        for phrase in ["去机场", "左边停车", "停下", "好", "去刚才的加油站"]:
+            self.assertFalse(visual_question(phrase))
+        for phrase in ["画面里有什么", "刚才发生了什么", "看图：读路牌", "那辆车是什么颜色"]:
+            self.assertTrue(visual_question(phrase))
+
+    @patch("agent.vision.compact", return_value=b"small")
+    def test_images_only_on_request(self, compact):
+        model = Mock()
+        v = Vision(model)
+        v.answer("看图")
+        model.chat.assert_not_called()
+        model.chat.return_value = {"content": "车在转弯"}
+        now = time.monotonic()
+        v.frames.extend((now-i/2, b"jpeg") for i in reversed(range(10)))
+        self.assertIn("转弯", v.answer("刚刚发生了什么"))
+        self.assertEqual(compact.call_count, 3)
+        parts = model.chat.call_args.args[0][-1]["content"]
+        self.assertEqual(sum(p["type"]=="image_url" for p in parts), 4)
+
+    def test_separate_from_navigation(self):
+        seen = threading.Event()
+        model, vision = Mock(), Mock()
+        vision.answer.return_value = "去机场"
+        a = Agent(Gazetteer(), model, lambda s: seen.set(), vision=vision)
+        try:
+            a.submit("前面有什么？")
+            self.assertTrue(seen.wait(2))
+            model.chat.assert_not_called()
+            self.assertNotIn(("assistant", "去机场"), a._history)
+            self.assertIsNone(a._pending)
+        finally:
+            a.close()

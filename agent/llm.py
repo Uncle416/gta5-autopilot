@@ -15,9 +15,13 @@ Configuration comes from environment variables (never put keys in code or in git
 Model names and endpoints change; the defaults were checked against the vendors'
 docs on 2026-11-17. If a call fails with 400/404, check the model name first.
 """
+import http.client
+import ssl
+import time
 import json
 import os
 import socket
+import urllib.parse
 import urllib.error
 import urllib.request
 
@@ -29,12 +33,80 @@ class LLMError(Exception):
         self.detail = detail
 
 
+class VisionConnection(http.client.HTTPSConnection):
+    """Only reconnect before HTTP request bytes are sent. Never replay a paid POST."""
+    def connect(self):
+        start = time.monotonic()
+        for attempt in range(5):
+            try:
+                return super().connect()
+            except ssl.SSLCertVerificationError:
+                raise
+            except (ssl.SSLEOFError, ConnectionError, socket.gaierror, TimeoutError):
+                if self.sock is not None:
+                    self.sock.close()
+                    self.sock = None
+                if attempt == 4 or time.monotonic() - start > 6:
+                    raise
+                time.sleep(.45 * (attempt + 1))
+
+
+class VisionSession:
+    """One persistent HTTPS channel per vision provider. Calls are serialized by Vision."""
+    def __init__(self):
+        self.conn = None
+
+    def open(self, req, timeout):
+        import select
+        target = urllib.parse.urlsplit(req.full_url)
+        if target.scheme != "https":
+            raise ValueError("Vision requires HTTPS")
+        if self.conn:
+            sock = self.conn.sock
+            if (not sock or self.host != target.netloc or
+                    time.monotonic() - self.last > 40 or select.select([sock], [], [], 0)[0]):
+                self.close()
+        if not self.conn:
+            self.host = target.netloc
+            proxy = urllib.request.getproxies().get("https")
+            if proxy and not urllib.request.proxy_bypass(target.hostname):
+                endpoint = urllib.parse.urlsplit(proxy if "://" in proxy else "http://" + proxy)
+                if endpoint.scheme != "http" or endpoint.username:
+                    self.host = None
+                    return urllib.request.urlopen(req, timeout=timeout)
+                self.conn = VisionConnection(endpoint.hostname, endpoint.port or 80, timeout=timeout)
+                self.conn.set_tunnel(target.hostname, target.port or 443)
+            else:
+                self.conn = VisionConnection(target.netloc, timeout=timeout)
+        try:
+            self.conn.request(req.get_method(), req.selector, req.data, dict(req.header_items()))
+            response = self.conn.getresponse()
+            self.last = time.monotonic()
+            if response.status >= 300:
+                raise urllib.error.HTTPError(req.full_url, response.status, response.reason,
+                                             response.headers, response)
+            return response
+        except urllib.error.HTTPError:
+            raise
+        except Exception:
+            self.close()
+            raise
+
+    def close(self):
+        if self.conn:
+            self.conn.close()
+            self.conn = None
+
+
 class Provider:
     def __init__(self, name, base_url, api_key, model, timeout=12.0):
+        self.last_usage = {}
+        self.session = VisionSession() if name == "vision" else None
         self.name, self.base_url, self.api_key, self.model, self.timeout = name, base_url.rstrip("/"), api_key, model, timeout
 
     def chat(self, messages, tools=None):
         """Returns the assistant message dict: {'content': str|None, 'tool_calls': [...]|None}."""
+        self.last_usage = {}
         body = {"model": self.model, "messages": messages, "temperature": 0.1, "max_tokens": 600, "stream": False}
         if tools:
             body["tools"] = tools
@@ -45,7 +117,10 @@ class Provider:
             headers={"Content-Type": "application/json", "Authorization": "Bearer " + self.api_key},
             method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            send = urllib.request.urlopen
+            if self.name == "vision":
+                send = self.session.open
+            with send(req, timeout=self.timeout) as resp:
                 raw = resp.read().decode("utf-8", errors="replace")
         except urllib.error.HTTPError as e:
             detail = ""
@@ -60,10 +135,17 @@ class Provider:
             if isinstance(e.reason, (socket.timeout, TimeoutError)):
                 raise LLMError("timeout", f"{self.name} no answer within {self.timeout}s") from None
             raise LLMError("network", f"{self.name} {e.reason}") from None
-        except OSError as e:
+        except (OSError, http.client.HTTPException) as e:
+            if self.session:
+                self.session.close()
             raise LLMError("network", f"{self.name} {e}") from None
         try:
-            message = json.loads(raw)["choices"][0]["message"]
+            data = json.loads(raw)
+            usage = data.get("usage") if isinstance(data, dict) else None
+            if isinstance(usage, dict):
+                self.last_usage = {k: usage[k] for k in ("prompt_tokens", "completion_tokens", "total_tokens")
+                                   if type(usage.get(k)) is int and usage[k] >= 0}
+            message = data["choices"][0]["message"]
             if not isinstance(message, dict):
                 raise TypeError("message is not an object")
             return message

@@ -1,11 +1,11 @@
 {
   "_note": "单一地名库。approximate=true 为 Windows 可确认试导航的参考位置，其余 verified=false 的坐标是未实测的占位值，真游戏里默认不允许导航；用 `python -m agent.capture <id>` 在游戏里采点后变为 true。",
   "places": [
-    {"id": "lsia", "name": "洛圣都国际机场", "category": "交通", "aliases": ["国际机场", "LSIA", "Los Santos International Airport", "大机场"], "x": -1037, "y": -2737, "z": 20, "verified": false},
+    {"id": "lsia", "name": "洛圣都国际机场", "category": "交通", "aliases": ["国际机场", "LSIA", "Los Santos International Airport", "大机场"], "x": -1037.8, "y": -2728.4, "z": 19.6, "verified": true},
     {"id": "sandy_airfield", "name": "桑迪海岸机场", "category": "交通", "aliases": ["沙漠机场", "小机场", "Sandy Shores Airfield"], "x": 1740, "y": 3270, "z": 41, "verified": false},
     {"id": "port", "name": "洛圣都港", "category": "交通", "aliases": ["港口", "货运码头", "Port of Los Santos"], "x": 1200, "y": -3000, "z": 6, "verified": false},
     {"id": "vespucci_beach", "name": "威斯普奇海滩", "category": "景点", "aliases": ["威尼斯海滩", "Vespucci Beach"], "x": -1300, "y": -1500, "z": 4, "verified": false},
-    {"id": "del_perro_pier", "name": "德尔佩罗码头", "category": "景点", "aliases": ["游乐园", "摩天轮", "码头游乐场", "Del Perro Pier"], "x": -1650, "y": -1050, "z": 13, "verified": false},
+    {"id": "del_perro_pier", "name": "德尔佩罗码头", "category": "景点", "aliases": ["游乐园", "摩天轮", "码头游乐场", "Del Perro Pier"], "x": -1633.4, "y": -994.1, "z": 12.5, "verified": true},
     {"id": "chumash", "name": "丘马什海滩", "category": "景点", "aliases": ["丘马什", "Chumash"], "x": -3170, "y": 1090, "z": 20, "verified": false},
     {"id": "legion_square", "name": "军团广场", "category": "市区", "aliases": ["市中心", "洛圣都市中心", "downtown", "Legion Square"], "x": 195, "y": -930, "z": 30, "verified": false},
     {"id": "vinewood_blvd", "name": "好麦坞大道", "category": "市区", "aliases": ["好麦坞", "Vinewood", "Vinewood Boulevard"], "x": 300, "y": 180, "z": 104, "verified": false},

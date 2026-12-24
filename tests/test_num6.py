@@ -55,6 +55,27 @@ class KeyboardTests(unittest.TestCase):
         self.assertEqual(reply['phase'], 'confirm')
         self.assertEqual(self.model.chat.call_count, 1)
 
+    def test_vision_and_reference_preserve_trip(self):
+        self.send(type='ack', id='num6', ok=True)
+        self.agent.vision = Mock()
+        self.agent.vision.answer.side_effect = ["画面答复：两辆车。", "画面答复：右边有加油站。"]
+        # Deliberately adversarial model reply: it must never become a control.
+        self.model.chat.return_value['tool_calls'][0]['function'] = {
+            'name':'control', 'arguments':'{"action":"stop"}'}
+        for text, phase, fragment in [("前面停了几辆车？","done","两辆车"),
+                                      ("在前面这个加油站这边停一下","clarify","原行程保留")]:
+            self.keyboard(text)
+            while True:
+                msg = self.read()
+                if msg["type"] != "get_state":
+                    break
+                self.send(type="ack", id=msg["id"], ok=True,
+                          state={"nav":"driving","queue":[{"id":"lsia","name":"机场"}]})
+            self.assertEqual(msg["type"],"agent_reply")
+            self.assertEqual(msg["phase"],phase)
+            self.assertIn(fragment,msg["text"])
+        self.assertEqual(self.agent.vision.answer.call_count,2)
+
     def test_confirm(self):
         self.propose()
         self.keyboard('确认')
@@ -86,6 +107,20 @@ class KeyboardTests(unittest.TestCase):
         self.assertEqual(self.next_action()['phase'], 'clarify')
         self.send(type='event', event='paused')
         self.assertEqual(self.read()['phase'], 'notice')
+
+    def test_busy_registers_after_release(self):
+        import time
+        self.send(type='ack', id='num6', ok=False, error='agent_busy')
+        deadline = time.monotonic() + 2
+        while self.agent._num6_retry_at is None and time.monotonic() < deadline:
+            time.sleep(.02)
+        self.assertIsNotNone(self.agent._num6_retry_at)
+        self.agent._num6_retry_at = 0
+        self.assertEqual(self.read(), {'id':'num6','type':'register_agent'})
+        self.send(type='ack', id='num6', ok=True)
+        self.keyboard("状态")
+        self.assertEqual(self.next_action()['type'], 'agent_reply')
+        self.assertIsNone(self.agent._num6_retry_at)
 
     def test_busy_ignores_input(self):
         self.send(type='ack', id='num6', ok=False, error='agent_busy')

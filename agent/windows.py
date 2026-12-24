@@ -141,10 +141,18 @@ def main():
         with report.open('a', encoding='utf-8') as f:
             print(time.strftime('%H:%M:%S'), provider.name, provider.model, status, file=f)
 
+    vision = None
+    if os.getenv("GTA_VISION_START") == "1":
+        from .vision import start
+        qwen = next((p for p in chain.providers if p.name == "qwen"), None)
+        metrics = folder / ('vision-' + stamp + '.jsonl')
+        vision = start(qwen, metrics)
+        if vision:
+            print("视觉统计日志", metrics)
     chain.on_attempt = attempt
     agent = Agent(gaz, chain if chain.providers else None, lambda s: print('\n导航> ' + s, flush=True),
                   log_path=str(folder / ('agent-' + stamp + '.jsonl')),
-                  confirm=True, reconnect=True, dwell_s=4, game_input=True, preview_places=True)
+                  confirm=True, reconnect=True, dwell_s=4, game_input=True, preview_places=True, vision=vision)
     try:
         if agent.connect():
             record('TCP connected')
@@ -166,6 +174,9 @@ def main():
             if line:
                 agent.submit(line)
     finally:
+        if vision:
+            vision.stop.set()
+            vision.model.session.close()
         agent.close()
         print('退出助手不会自动停止车辆。')
     return 0
