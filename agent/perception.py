@@ -7,7 +7,7 @@ import json
 import re
 import time
 
-from .nlu import Decision, STYLES, STYLE_ARG, TOOLS, parse_tool_call, _validate
+from .nlu import Decision, STYLES, WILD_HINT, STYLE_ARG, TOOLS, parse_tool_call, _validate
 from .vision import visual_question
 
 
@@ -165,7 +165,7 @@ class SceneTurn:
                 decision.source, decision.notes = "vision", [reason]
                 return decision
             if args.get("drive_style") == "wild":
-                reason += "\n狂野模式不等红灯，需要你明确说“狂野模式”才能切换。"
+                reason += "\n" + WILD_HINT
         return Decision("say", text=reason + UNCHANGED, source="vision")
 
     def summary_messages(self, answer, focus, wants_style):

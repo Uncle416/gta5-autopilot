@@ -258,11 +258,29 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(a._history[-1][0], "assistant")
         self.assertNotIn("红灯", a._history[-1][1])
 
-    def test_loose_wild_wording_asks_for_the_explicit_name(self):
-        # 2026-12-24 20:29: the reply claimed the profile can only be changed in the car's menu.
-        out = self.style_turn(verdict(True, "wild"), "堵车就换成疯狂模式")
-        self.assertEqual(out.kind, "say")
+    def test_wild_needs_its_name_and_a_confirmation(self):
+        for text in ("堵车就换成疯狂模式", "堵车就换成狂野模式"):
+            out = self.style_turn(verdict(True, "wild"), text)
+            self.assertEqual((out.kind, out.drive_style), ("style", "wild"))
+        out = self.style_turn(verdict(True, "wild"), "堵车就换个模式")
         self.assertIn("明确说“狂野模式”", out.text)
         self.assertIn("没有改变", out.text)
-        out = self.style_turn(verdict(True, "wild"), "堵车就换成狂野模式")
-        self.assertEqual((out.kind, out.drive_style), ("style", "wild"))
+
+    def test_crazy_mode_can_be_confirmed(self):
+        # 2026-12-24 20:36: "confirm" ended in "model unavailable" and nothing could be switched.
+        said = []
+        a = Agent(self.gaz, self.nav, said.append, async_llm=False, vision=self.camera)
+        self.addCleanup(a.close)
+        self.nav.chat.return_value = call("set_style", drive_style="wild")
+        a.submit("改成疯狂模式")
+        self.assertIn("不等红灯", said[-1])
+        self.assertEqual(a._pending["plan"], {"mode": "style", "drive_style": "wild"})
+        a._execute = Mock()
+        a.submit("确认")
+        a._execute.assert_called_once_with({"mode": "style", "drive_style": "wild"})
+
+    def test_unnamed_wild_is_corrected_or_explained(self):
+        self.nav.chat.side_effect = [call("set_style", drive_style="wild"), call("set_style", drive_style="sport")]
+        self.assertEqual(self.run_turn("开到最快").drive_style, "sport")
+        self.nav.chat.side_effect = [call("set_style", drive_style="wild")] * 2
+        self.assertIn("明确说“狂野模式”", self.run_turn("开到最快").text)
