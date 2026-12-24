@@ -142,3 +142,28 @@ class PlannerTests(unittest.TestCase):
         self.addCleanup(a.close)
         a.submit("如果前面堵车就开慢点")
         self.assertNotIn("招牌模糊", str(a._history))
+
+    def test_spoken_promise_becomes_a_style_offer(self):
+        # Real reply from 2026-12-24: it promised to slow down and changed nothing.
+        promise = call("say", text="前方确实在缓行。我会放慢车速、拉开车距，保持当前路线不变。")
+        self.nav.chat.side_effect = [call("inspect_scene", focus="车流"), promise,
+                                     call("set_style", drive_style="comfort")]
+        out = self.run_turn("前面堵车就开慢点")
+        self.assertEqual((out.kind, out.drive_style), ("style", "comfort"))
+
+    def test_repeated_promise_is_removed(self):
+        promise = call("say", text="前方确实在缓行。我会放慢车速。")
+        self.nav.chat.side_effect = [call("inspect_scene", focus="车流"), promise, promise]
+        self.assertEqual(self.run_turn("前面堵车就开慢点").text, "前方确实在缓行。\n驾驶档位没有改变。")
+
+    def test_offers_without_an_action_are_removed(self):
+        self.nav.chat.side_effect = [call("inspect_scene", focus="路边"),
+                                     call("say", text="右侧没有路肩。需要的话我可以帮你留意右侧。")]
+        out = self.run_turn("在路边停一下")
+        self.assertIn("右侧没有路肩。", out.question)
+        self.assertNotIn("留意", out.question)
+
+    def test_plain_descriptions_are_not_promises(self):
+        from agent.perception import PROMISE
+        for text in ("前方白车已减速，车流较慢。", "右侧有快餐店，我看不清招牌。", "你会看到前面的车变慢。"):
+            self.assertIsNone(PROMISE.search(text), text)
