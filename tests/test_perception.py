@@ -15,6 +15,10 @@ def call(name, **args):
             "function":{"name":name, "arguments":json.dumps(args)}}]}
 
 
+def verdict(apply, style="comfort", reason="前方在排队。"):
+    return call("decide_style", apply=apply, drive_style=style, reason=reason)
+
+
 class PlannerTests(unittest.TestCase):
     def setUp(self):
         self.gaz = Gazetteer()
@@ -49,14 +53,14 @@ class PlannerTests(unittest.TestCase):
             self.assertFalse(out.stops)
 
     def test_confirm_conditional_style(self):
-        self.nav.chat.return_value = call("set_style",drive_style="comfort")
+        self.nav.chat.side_effect = [call("set_style",drive_style="comfort"), verdict(True)]
         said=[]
         a=Agent(self.gaz,self.nav,said.append,async_llm=False,vision=self.camera)
         self.addCleanup(a.close)
         a.submit("如果前面堵车就开慢点")
         self.assertEqual(a._pending["plan"], {"mode":"style","drive_style":"comfort"})
         self.assertIn("确认",said[-1])
-        self.assertIn("画面答复",said[-1])
+        self.assertIn("前方在排队",said[-1])
 
     def test_no_picture_does_not_guess(self):
         self.camera.answer.return_value = "没有新鲜的游戏画面"
@@ -137,24 +141,51 @@ class PlannerTests(unittest.TestCase):
         self.assertTrue(scene((time.monotonic(), "右侧有加油站")).target)
 
     def test_style_offer_keeps_scene_out_of_history(self):
-        self.nav.chat.return_value = call("set_style", drive_style="comfort")
+        self.nav.chat.side_effect = [call("inspect_scene", focus="车流"), verdict(True)]
         a = Agent(self.gaz, self.nav, lambda s: None, async_llm=False, vision=self.camera)
         self.addCleanup(a.close)
         a.submit("如果前面堵车就开慢点")
-        self.assertNotIn("招牌模糊", str(a._history))
+        self.assertNotIn("排队", str(a._history))
 
-    def test_spoken_promise_becomes_a_style_offer(self):
-        # Real reply from 2026-12-24: it promised to slow down and changed nothing.
-        promise = call("say", text="前方确实在缓行。我会放慢车速、拉开车距，保持当前路线不变。")
-        self.nav.chat.side_effect = [call("inspect_scene", focus="车流"), promise,
-                                     call("set_style", drive_style="comfort")]
-        out = self.run_turn("前面堵车就开慢点")
-        self.assertEqual((out.kind, out.drive_style), ("style", "comfort"))
+    def style_turn(self, reply, text="堵车就开慢点"):
+        self.nav.chat.side_effect = [call("inspect_scene", focus="车流"), reply]
+        return self.run_turn(text)
 
-    def test_repeated_promise_is_removed(self):
-        promise = call("say", text="前方确实在缓行。我会放慢车速。")
-        self.nav.chat.side_effect = [call("inspect_scene", focus="车流"), promise, promise]
-        self.assertEqual(self.run_turn("前面堵车就开慢点").text, "前方确实在缓行。\n驾驶档位没有改变。")
+    def test_condition_met_offers_the_style(self):
+        out = self.style_turn(verdict(True))
+        self.assertEqual((out.kind, out.drive_style, out.notes), ("style", "comfort", ["前方在排队。"]))
+        self.assertEqual([t["function"]["name"] for t in self.nav.chat.call_args.args[1]], ["decide_style"])
+
+    def test_condition_not_met_changes_nothing(self):
+        self.assertEqual(self.style_turn(verdict(False, reason="只是在等红灯。")).text,
+                         "只是在等红灯。\n驾驶档位没有改变。")
+
+    def test_style_answers_never_promise(self):
+        # Real wording from 2026-12-24 that slipped through while nothing changed.
+        for reason in ("我会保持低速跟车，不抢行。", "要不要换成comfort或standard？", "我会放慢车速、拉开车距。"):
+            with self.subTest(reason):
+                self.assertEqual(self.style_turn(verdict(False, reason="前方确实在排队。" + reason)).text,
+                                 "前方确实在排队。\n驾驶档位没有改变。")
+                self.assertIn("没有改变", self.style_turn(call("say", text=reason)).text)
+
+    def test_style_verdict_is_checked(self):
+        self.assertEqual(self.style_turn(verdict(True, "wild")).kind, "say")
+        self.assertEqual(self.style_turn(verdict(True, None)).kind, "say")
+        self.ctx.drive_style = "comfort"
+        self.assertIn("现在已经是舒适", self.style_turn(verdict(True)).text)
+
+    def test_yes_without_a_question_does_not_look(self):
+        self.assertIn("没有等你确认", self.run_turn("好").text)
+        self.nav.chat.assert_not_called()
+
+    def test_past_events_skip_current_measurements(self):
+        sense = Mock(return_value="游戏实测")
+        for text, count in (("刚才发生了什么", 0), ("前面有几辆车", 1)):
+            sense.reset_mock()
+            self.nav.chat.side_effect = [call("inspect_scene", focus=""), call("say", text="有车。")]
+            interpret(text, self.ctx, self.gaz, self.nav, SceneTurn(
+                text, self.ctx, self.gaz, self.nav, self.camera, None, lambda: True, sense))
+            self.assertEqual(sense.call_count, count, text)
 
     def test_offers_without_an_action_are_removed(self):
         self.nav.chat.side_effect = [call("inspect_scene", focus="路边"),

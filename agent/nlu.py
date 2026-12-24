@@ -87,6 +87,8 @@ def local_rule(text, ctx):
             return Decision("confirm_yes")
         if t in NO or t in CANCEL_WORD:
             return Decision("confirm_no")
+    if t in YES and ctx.pending is None:
+        return Decision("say", text="现在没有等你确认的操作，需要什么可以直接说。")
     if t in CANCEL_WORD:
         return Decision("control", action="stop")
     if t in RETRY:

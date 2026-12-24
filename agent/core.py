@@ -266,7 +266,8 @@ class Agent:
         if client is None or not client.connected:
             return None
         try:
-            return describe(snapshot(client, timeout=1.0))
+            text = describe(snapshot(client, timeout=1.0))
+            return text + ("\n本车正停在红灯前。" if (client.last_state or {}).get("at_light") else "")
         except (GameConnectionError, NoAck, ValueError, KeyError, TypeError):
             return None     # older plugin, rate limit, paused game
 
