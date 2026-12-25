@@ -72,7 +72,8 @@ class Agent:
         self.client = None
         self.mission_id = None          # the mission this agent started most recently
         self._mission_counter = 0
-        self._pending = None            # None | {"kind": "confirm", "plan": {...}} | {"kind": "clarify", ...}
+        self._pending = None            # None | {"kind": "confirm", "plan": {...}} |
+                                        # {"kind": "clarify", "question", "option_ids", "drive_style"}
         self._history = []              # [(role, text)]
         self._scope = ""                # user turns of the request that is still being clarified
         self._unconfirmed = None        # mission id sent without receiving an ack
@@ -292,7 +293,8 @@ class Agent:
             queue=list(state.get("queue") or []),
             history=list(self._history),
             pending=pending.get("kind"),
-            pending_option_ids=list(pending.get("option_ids") or []),
+            # Stops of a plan the user is looking at are as settled as an answered question.
+            pending_option_ids=list(pending.get("option_ids") or pending.get("plan", {}).get("new") or []),
             scope_text=self._scope,
             unavailable_ids={pid for pid in self.gaz.places if not self._can_drive_to(pid)},
         )
@@ -328,23 +330,38 @@ class Agent:
             self._say("好，已放弃这次改动，原行程不变。")
             return
 
+        waiting = self._pending or {}
+        if d.kind in ("say", "failed") or d.kind == "control" and d.action == "status":
+            # Small talk or a question in between. What was being arranged stays open, and the user is told so.
+            if d.kind == "control":
+                self._control(d.action)
+            else:
+                self._say(d.text, remember=d.source != "vision")
+            if not waiting:
+                self._scope = ""
+            elif waiting["kind"] == "confirm":
+                self._say("刚才的方案还没有执行。回复「好」执行，「不」放弃。")
+            else:
+                self._say("刚才的问题还等你回答：\n" + waiting["question"])
+            return
+        if d.kind == "style" and self._add_style(d, waiting):
+            return
+
         # Anything else replaces a pending confirmation: an unconfirmed plan is never executed later.
-        if self._pending and self._pending["kind"] == "confirm":
+        if waiting.get("kind") == "confirm":
             self._scope = ""
-        options, self._pending = (self._pending or {}).get("option_ids") or [], None
-        if d.kind == "say":
-            self._scope = ""
-            self._say(d.text, remember=d.source != "vision")
-        elif d.kind == "failed":
-            self._say(d.text)
-        elif d.kind == "clarify":
+        self._pending = None
+        style = d.drive_style or (waiting.get("drive_style") if d.kind in ("clarify", "route") else None)
+        if d.kind == "clarify":
             # Another question of the same request. Name what the last answer settled, so it is not asked again.
-            settled = [self.gaz.name(p) for p in d.stops or [] if p in options]
-            self._scope = "" if d.source == "vision" else " ".join([self._scope, text, *settled]).strip()
-            self._pending = {"kind": "clarify", "option_ids": list(d.option_ids or [])}
+            options = waiting.get("option_ids") or []
+            settled = {*(d.stops or []), self.gaz.pick(text, options)} - {None}
+            self._scope = "" if d.source == "vision" else " ".join([self._scope, text, *map(self.gaz.name, settled)]).strip()
             question = d.question
             if d.option_ids:
                 question += "\n" + "\n".join(f"  {i + 1}. {self.gaz.name(pid)}" for i, pid in enumerate(d.option_ids))
+            self._pending = {"kind": "clarify", "question": question, "option_ids": list(d.option_ids or []),
+                             "drive_style": style}
             self._say(question, remember=d.source != "vision")
         elif d.kind == "control":
             self._scope = ""
@@ -352,7 +369,28 @@ class Agent:
         elif d.kind == "style":
             self._offer_style(d.drive_style, d.notes)
         elif d.kind == "route":
+            d.drive_style = style
             self._propose(d)
+
+    def _add_style(self, d, waiting):
+        """"开快点" while a trip is still being arranged belongs to that trip. False if there is none."""
+        notes = "".join(note + "\n" for note in d.notes)
+        if waiting.get("kind") == "clarify":
+            waiting["drive_style"] = d.drive_style
+            self._say(f"{notes}好，路线定下来后一起换成{STYLES[d.drive_style]}。刚才的问题还等你回答：\n{waiting['question']}")
+            return True
+        plan = waiting.get("plan") or {}
+        if "summary" not in plan:
+            return False
+        self._ask(dict(plan, drive_style=d.drive_style), notes)
+        return True
+
+    def _ask(self, plan, notes=""):
+        """Offer a trip. Nothing happens before the user agrees."""
+        self._pending = {"kind": "confirm", "plan": plan}
+        style = plan.get("drive_style")
+        manner = "\n驾驶风格：" + STYLES[style] if style else "\n沿用狂野模式（不等红灯）" if plan["wild_now"] else ""
+        self._say(notes + plan["summary"] + manner + "\n确认吗？（好 / 不）")
 
     def _offer_style(self, style, notes=None):
         self._scope = ""
@@ -425,17 +463,12 @@ class Agent:
         for note in d.notes:
             summary += "\n注：" + note
 
-        plan = {"mode": mode, "new": new, "old": old_tokens, "added": added if mode == "append" else None}
-        if d.drive_style:
-            plan["drive_style"] = d.drive_style
-            summary += "\n驾驶风格：" + STYLES[d.drive_style]
-        elif state.get("drive_style") == "wild":
-            summary += "\n沿用狂野模式（不等红灯）"
         if preview:
             summary += "\n试导航：" + "、".join(label(p) for p in preview) + "。坐标未实测，可能只能到附近。"
+        plan = {"mode": mode, "new": new, "old": old_tokens, "added": added if mode == "append" else None,
+                "drive_style": d.drive_style, "summary": summary, "wild_now": state.get("drive_style") == "wild"}
         if preview or self.confirm or d.source == "fallback" or d.drive_style:
-            self._pending = {"kind": "confirm", "plan": plan}
-            self._say(summary + "\n确认吗？（好 / 不）")
+            self._ask(plan)
         else:
             self._say(summary)
             self._execute(plan)

@@ -55,19 +55,36 @@ class Gazetteer:
 
     def mentioned_literally(self, place_id, text):
         """True if the text contains this place's own name or one of its aliases."""
+        return bool(self._own_names_in(place_id, norm(text)))
+
+    def _own_names_in(self, place_id, normalized_text):
+        """This place's names in the text. '丘马什服装店' does not name the beach called '丘马什'."""
+        return [n for n in map(norm, self.names_of(place_id)) if self._stands_alone(n, normalized_text)]
+
+    def _stands_alone(self, word, normalized_text):
+        """True if the word occurs outside longer place names."""
+        if word not in normalized_text:
+            return False
+        for name in sorted((k for k in self._names if word in k and k != word), key=len, reverse=True):
+            normalized_text = normalized_text.replace(name, "|")
+        return word in normalized_text
+
+    def pick(self, text, options):
+        """The one option singled out by the text ('小首尔那家'), or None."""
         t = norm(text)
-        return any(norm(n) in t for n in self.names_of(place_id))
+        terms = [w for g in self.ambiguous if set(options) & set(g["candidates"]) for w in g["terms"]]
+        group = {"candidates": options, "terms": terms}
+        named = [pid for pid in options if any(self._stands_alone(q, t) for q in self.qualifiers(pid, group))]
+        return named[0] if len(named) == 1 else None
 
     def ambiguity_for(self, place_id, text):
         """If the text only uses a generic word ('医院') that could mean several places
         including this one, return that group; otherwise None."""
         t = norm(text)
-        if self.mentioned_literally(place_id, text):
-            # A specific alias was used ('桑迪海岸医院' contains '医院' but is not ambiguous).
-            specific = [n for n in self.names_of(place_id) if norm(n) in t]
-            generic = {norm(term) for g in self.ambiguous for term in g["terms"]}
-            if any(norm(n) not in generic for n in specific):
-                return None
+        # A specific alias was used ('桑迪海岸医院' contains '医院' but is not ambiguous).
+        generic = {norm(term) for g in self.ambiguous for term in g["terms"]}
+        if any(n not in generic for n in self._own_names_in(place_id, t)):
+            return None
         for group in self.ambiguous:
             if place_id not in group["candidates"]:
                 continue

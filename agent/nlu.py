@@ -37,7 +37,7 @@ def explicit_style(text):
 class Decision:
     kind: str                       # route | clarify | control | say | confirm_yes | confirm_no | confirm_unsure | failed
     stops: list = None              # route: the full remaining itinerary after the change (place ids / "@n");
-                                    # clarify: what the model proposed before the question came up
+                                    # clarify: the stops that this answer settled
     question: str = None            # clarify
     option_ids: list = None         # clarify: candidate place ids, if the question is "which one?"
     action: str = None              # control: stop | continue | skip | retry | status
@@ -53,7 +53,7 @@ class Context:
     queue: list = field(default_factory=list)       # [{"id": str|None, "name": str}] remaining stops, in order
     history: list = field(default_factory=list)     # [(role, text)], oldest first, short
     pending: str = None                             # None | "confirm" | "clarify"
-    pending_option_ids: list = field(default_factory=list)
+    pending_option_ids: list = field(default_factory=list)  # places on offer: answers to a question, or a plan's stops
     drive_style: str = "standard"
     scope_text: str = ""                            # earlier user turns of the same unfinished request
     unavailable_ids: set = field(default_factory=set)   # known places without usable coordinates
@@ -331,8 +331,13 @@ def _validate(name, args, text, ctx, gazetteer):
     # otherwise the user answers all the questions and is refused at the end.
     scope = (ctx.scope_text + " " + text).strip()
     notes, questions, refused = [], [], []
+    # The user may talk about another stop instead of answering. Then the model's pick is only a guess.
+    named = gazetteer.find_in_text(text)[0] if ctx.pending == "clarify" else []
+    picked = gazetteer.pick(text, ctx.pending_option_ids) if named else None
+    answered = [p for p in ctx.pending_option_ids if not named or p in named or p == picked]
+    settled = [p for p in cleaned if p in answered]
     for pid in dict.fromkeys(cleaned):
-        if pid in queue_tokens or pid in ctx.pending_option_ids:
+        if pid in queue_tokens or pid in answered:
             continue
         group = gazetteer.ambiguity_for(pid, scope)
         if group is not None:
@@ -352,18 +357,22 @@ def _validate(name, args, text, ctx, gazetteer):
         elif not gazetteer.mentioned_literally(pid, scope):
             notes.append(f"{gazetteer.name(pid)}是根据你的描述推断的")
     if refused:
-        return Decision("clarify", question=not_measured(dict.fromkeys(refused)), stops=cleaned, source="llm"), None
+        return Decision("clarify", question=not_measured(dict.fromkeys(refused)), stops=settled, drive_style=style,
+                        source="llm"), None
 
     # Unknown places: never drop them silently, never run a partial route.
     if unresolved:
-        option_ids = []
+        option_ids, lines = [], []
         for phrase in unresolved[:3]:
-            near = gazetteer.same_kind(phrase) or gazetteer.search(phrase)
-            option_ids += [p for p in near if p not in option_ids and p not in ctx.unavailable_ids]
-        lines = [f"我的地点库里没有「{phrase}」。" for phrase in unresolved[:3]]
+            near = [p for p in gazetteer.same_kind(phrase) or gazetteer.search(phrase) if p not in ctx.unavailable_ids]
+            if near and option_ids:
+                continue        # one choice at a time, or a single answer seems to settle both
+            option_ids += near
+            lines.append(f"我的地点库里没有「{phrase}」。")
         lines.append(("可以从下面选一个相近的，也可以" if option_ids else "可以")
                      + "换个说法，或在游戏地图上选点。原行程没有改动。")
-        return Decision("clarify", question="\n".join(lines), option_ids=option_ids, stops=cleaned, source="llm"), None
+        return Decision("clarify", question="\n".join(lines), option_ids=option_ids, stops=settled,
+                        drive_style=style, source="llm"), None
 
     if not cleaned:
         if ctx.queue:
@@ -371,7 +380,7 @@ def _validate(name, args, text, ctx, gazetteer):
         return Decision("clarify", question="我没听出要去哪里，可以直接说地点名，比如「先去赌场，再去天文台」。", source="llm"), None
 
     if questions:
-        questions[0].stops = cleaned
+        questions[0].stops, questions[0].drive_style = settled, style
         return questions[0], None
     return Decision("route", stops=cleaned, notes=notes, drive_style=style, source="llm"), None
 
@@ -453,11 +462,23 @@ def fallback_parse(text, ctx, gazetteer, why):
 # Entry point
 # --------------------------------------------------------------------------
 
+NUMBER = re.compile("(?:选|要|就|去)?第?([0-9]+|[一二两三四五六七八九十])(?:个|号|家)?(?:吧)?")
+
+
 def spell_out(text, ctx, gazetteer):
-    """"2" in answer to a numbered question -> that option's name."""
-    t = norm(text)
-    if ctx.pending == "clarify" and t.isdigit() and 1 <= int(t) <= len(ctx.pending_option_ids):
-        return gazetteer.name(ctx.pending_option_ids[int(t) - 1])
+    """"2", "第二个" or "小首尔那家" in answer to a question -> that option's name."""
+    match = NUMBER.fullmatch(norm(text))
+    if ctx.pending == "clarify" and match:
+        digits = match.group(1)
+        number = int(digits) if digits.isdecimal() else " 一二三四五六七八九十".find(digits.replace("两", "二"))
+        if 1 <= number <= len(ctx.pending_option_ids):
+            return gazetteer.name(ctx.pending_option_ids[number - 1])
+    if ctx.pending == "clarify" and ctx.pending_option_ids:
+        # "丘马什那家" about shops is the shop there, not the beach of that name.
+        short = re.sub("(?:的|那家|这家|那个|那边|吧)+$", "", norm(text))
+        picked = gazetteer.pick(short, ctx.pending_option_ids)
+        if picked and norm(gazetteer.name(picked)).startswith(short):
+            return gazetteer.name(picked)
     return text
 
 
