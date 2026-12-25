@@ -16,7 +16,7 @@ from .language import language, speaker
 from .perception import SceneTurn
 from .roam import BATCH, RoadMap, xyz
 from .spatial import describe, snapshot
-from .nlu import Context, Decision, ENDLESS, interpret, local_rule, not_measured, queue_token, ROAM_STOPS, spell_out, STYLES
+from .nlu import Context, Decision, ENDLESS, interpret, local_rule, not_measured, queue_token, spell_out, STYLES
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 from gta_client import GameClient, GameConnectionError, NoAck  # noqa: E402
@@ -35,6 +35,9 @@ BLOCK_TEXT = {
     "vehicle_destroyed": "车辆已损毁，导航已暂停，行程保留。换一辆车上车后会自动继续。",
     "player_dead": "角色死亡，导航已暂停，行程保留。",
 }
+
+MORE_STOPS = 3              # added at a time on a long random drive; few, because the car learns new roads on the way
+SURVEY_S = 1.0              # pause between two questions about the roads around the car
 
 
 class Agent:
@@ -198,21 +201,24 @@ class Agent:
                     candidate.close()
 
     def _survey(self, client):
-        """Ask the game for a road in every part of the map, beside the conversation. Only once: the logs keep the answers."""
+        """Keep asking the game for roads around the car, beside the conversation. The logs keep the answers."""
         while not client.last_state:        # no heartbeat while the game is paused
             if self._stop.wait(.2) or not client.connected:
                 return
-        places = self.roads.unknown(xyz(client.last_state["pos"]))
-        while places:
+        while not self._stop.wait(SURVEY_S) and client.connected:
+            with self._lock:
+                self.roads.learn(client.last_state)
+                places = self.roads.unknown()[:BATCH]
+            if not places:
+                continue
             try:
-                ack = client.request("find_roads", timeout=30, places=[{"x": x, "y": y} for x, y in places[:BATCH]])
+                ack = client.request("find_roads", timeout=30, places=[{"x": x, "y": y} for x, y in places])
             except NoAck:
                 continue                    # paused: ask again
             except GameConnectionError:
                 return
             if not ack.get("ok"):
                 return                      # an older plugin: random drives keep to the roads known from earlier ones
-            places = places[BATCH:]
             with self._lock:
                 self.roads.learn(ack)
 
@@ -492,15 +498,14 @@ class Agent:
             self._roam_until = None
             self._say(self.t("时间到了，这是最后一站。"))
             return
-        stops = self._random_stops([last[k] for k in "xyz"], [last], ROAM_STOPS)
+        stops = self._random_stops([last[k] for k in "xyz"], [last], MORE_STOPS)
         ack, problem = (None, self.t("附近没有我认识的路边点。")) if not stops else self._request(
             "set_route", mode="append", autostart=True, mission_id=self.mission_id,
             stops=[self.gaz.stop(s, self.lang) for s in stops])
         if ack and ack.get("ok"):
             self._optional |= set(stops)
-            share = self.roads.share()
             self._say(self.t("接着随机选了 {count} 站。", count=len(stops))
-                      + ("" if share is None else self.t("全图已经跑过 {share}%。", share=share)))
+                      + self.t("到现在跑过 {count} 格地图，每格 500 米见方。", count=len(self.roads.seen)))
         else:       # tried again at the next event of this last leg, if there is one
             self._say(self.t("没能接上下一批随机站。") + (problem or self._error(ack)))
 

@@ -7,6 +7,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agent.core import NoAck  # noqa: E402
@@ -46,22 +47,25 @@ class Points(unittest.TestCase):
 
     def test_a_road_named_by_the_game_replaces_driven_positions(self):
         roads = RoadMap([(0, 0, 50), (100, 0, 50), (500, 0, 50)])           # perhaps a motorway bridge
+        roads.here = (0, 0, 0)
         roads.learn({"roads": [answer(0, 0), answer(500, 0, road=False)]})
         self.assertEqual(roads.choose((0, 900, 0), [], 9, random), [(40, -30, 20)])
 
-    def test_the_map_is_asked_about_once_from_near_to_far(self):
-        roads, here = RoadMap(), (2000, 4000)
-        places = roads.unknown(here)
-        self.assertEqual(places[0], here)
-        self.assertEqual(places, sorted(places, key=lambda p: math.dist(here, p)))
-        self.assertFalse([p for p in places if closed(p)])
+    def test_the_area_around_the_car_is_asked_about_once(self):
+        roads = RoadMap()
+        roads.here = (2000, 4000, 0)
+        places = roads.unknown()
+        self.assertEqual((places[0], len(places)), ((2000, 4000), 29))
+        self.assertEqual(places, sorted(places, key=lambda p: math.dist((2000, 4000), p)))
         roads.learn({"roads": [answer(*places[0]), answer(*places[1], road=False)]})
-        self.assertEqual(roads.unknown(here), places[2:])
-        self.assertIsNone(roads.share())        # it is too early to tell
-        roads.learn({"roads": [answer(*p, road=False) for p in places[2:]]})
-        self.assertEqual(roads.share(), 0)
-        roads.done_with({"x": 2040, "y": 3970})
-        self.assertEqual(roads.share(), 100)
+        self.assertEqual(roads.unknown(), places[2:])
+
+    def test_no_road_far_away_means_nothing(self):
+        """Seen in the game: roads that are not loaded are reported as missing."""
+        roads = RoadMap()
+        roads.learn({"type": "state", "nav": "idle", "speed_mps": 0, "pos": {"x": 0, "y": 0, "z": 0}})
+        roads.learn({"roads": [answer(1000, 0, road=False), answer(3000, 0, road=False), answer(4000, 0)]})
+        self.assertEqual(set(roads.named), {(2, 0), (8, 0)})
 
     def test_only_positions_the_autopilot_drove_through_are_used(self):
         def state(x, nav="driving", speed=10):
@@ -224,45 +228,54 @@ class LongDrive(OnGrid):
 class WholeMap(AgentTest):
     """The car has never been anywhere, and this island has a lake in the middle."""
     agent_kwargs = {"allow_unverified": False}
+    speedup = 400.0             # slow enough to look around on the way
     game_kwargs = {"roads": lambda x, y: {"x": x + 40, "y": y - 30, "z": 20}
-                   if max(abs(x), abs(y)) == 2000 and x % 1000 == y % 1000 == 0 or (x, y) == (0, 5500) else None}
+                   if max(abs(x), abs(y)) == 2000 and x % 1000 == y % 1000 == 0 or (x, y) == (0, 3000) else None,
+                   "start_pos": (1500.0, 1500.0, 20.0)}
+
+    def setUp(self):
+        super().setUp()
+        looking = patch("agent.core.SURVEY_S", .02)
+        looking.start()
+        self.addCleanup(looking.stop)
 
     def test_every_part_with_a_road_is_visited(self):
         a = self.make()
         a.gaz.places = {}
-        self.wait_until(lambda: not a.roads.unknown((0, 0)))
-        roads = {area for area, road in a.roads.named.items() if road}
-        self.assertEqual((len(roads), a.roads.share()), (17, 0))
+        self.wait_until(lambda: a.roads.named and not a.roads.unknown())
+        self.assertLess(sum(map(bool, a.roads.named.values())), 8)      # the rest is out of sight
         a.submit("跑全图")
         self.assertIn("没去过的地方优先", self.wait_said("确认吗"))
         a.submit("好")
-        self.wait_until(lambda: roads <= a.roads.seen, 15)
-        self.assertRegex(self.wait_said("接着随机选了"), r"全图已经跑过 \d+%")
+        roads = {(x, y) for x in range(-4, 5, 2) for y in range(-4, 5, 2) if 4 in (abs(x), abs(y))} | {(0, 6)}
+        self.wait_until(lambda: roads <= a.roads.seen, 25)
+        self.assertRegex(self.wait_said("接着随机选了"), r"跑过 \d+ 格地图")
 
     def test_an_older_plugin_cannot_tell(self):
         self.game.roads = None
         a = self.make(roads=RoadMap(GRID))
         a.submit("跑全图")
         a.submit("好")
-        self.assertNotIn("%", self.wait_said("接着随机选了"))
+        self.wait_said("接着随机选了")
         self.assertEqual(a.roads.named, {})
 
     def test_a_paused_game_is_asked_again(self):
         a, asked = self.make(), []
-        self.wait_until(lambda: not a.roads.unknown((0, 0)))
+        a.client.close()
         a.roads = RoadMap()
 
         class Paused:
-            connected, last_state = True, {"pos": {"x": 0, "y": 0, "z": 0}}
+            connected, last_state = True, {"type": "state", "nav": "idle", "speed_mps": 0, "pos": {"x": 0, "y": 0, "z": 0}}
 
             def request(self, type_, timeout, places):
                 asked.append(places)
                 if len(asked) == 1:
                     raise NoAck()
+                self.connected = False
                 return {"ok": True, "roads": [answer(p["x"], p["y"], road=False) for p in places]}
         a._survey(Paused())
         self.assertEqual(asked[0], asked[1])
-        self.assertEqual(a.roads.unknown((0, 0)), [])
+        self.assertEqual(len(a.roads.named), 20)
 
 
 class NothingKnown(AgentTest):

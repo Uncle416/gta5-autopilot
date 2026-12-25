@@ -127,7 +127,7 @@ ENGLISH = {
     "时间到了，这是最后一站。": "Time is up. This is the last stop.",
     "附近没有我认识的路边点。": "I know no roadside points near here.",
     "接着随机选了 {count} 站。": "Added {count} more random stop{s}.",
-    "全图已经跑过 {share}%。": " The car has seen {share}% of the map.",
+    "到现在跑过 {count} 格地图，每格 500 米见方。": " The car has seen {count} map square{s} of 500 m so far.",
     "没能接上下一批随机站。": "Could not add the next random stops. ",
     "好，路线定下来后一起换成{style}。": "OK, I will switch to {style} together with the trip.",
     "驾驶风格：": "Driving style: ",

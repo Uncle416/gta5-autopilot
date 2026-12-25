@@ -9,6 +9,7 @@ import math
 CELL = 100                  # metres; one driven position per square of this size is enough
 AREA = 500                  # the map is explored in squares of this size
 NEAR, FAR = 400, 2500       # usual distance from one stop to the next
+SIGHT = 1500                # the game loads the roads about 2 km around the car; further away it wrongly says there are none
 BATCH = 20                  # places per find_roads request; the plugin takes no more
 ISLAND = (-3500, 4000, -3500, 7000)     # x from, x to, y from, y to
 # Driving in there brings the police or the army: the airfield (its terminal loop is outside), Fort Zancudo, the prison.
@@ -33,35 +34,34 @@ class RoadMap:
     def __init__(self, driven=()):
         self.driven = {square(p, CELL): p for p in driven}
         self.seen = {square(p, AREA) for p in driven}
+        self.here = None            # where the car was last
         self.named = {}             # area -> the game's answer: a road there, or None if there is no good one
 
     def learn(self, message):
         """Take in a message of the game: a heartbeat on the way, or the answer to find_roads."""
+        if message.get("type") == "state":
+            self.here = xyz(message["pos"])
         if message.get("type") == "state" and message["nav"] == "driving" and message["speed_mps"] > 3:
             point = xyz(message["pos"])
             if not closed(point):
                 self.driven[square(point, CELL)] = point
                 self.seen.add(square(point, AREA))
         for answer in message.get("roads") or ():
-            place, road = answer["place"], answer["road"] and xyz(answer["road"])
-            self.named[square((place["x"], place["y"]), AREA)] = road if road and not closed(road) else None
+            place, road = (answer["place"]["x"], answer["place"]["y"]), answer["road"] and xyz(answer["road"])
+            if road or self.here and math.dist(self.here[:2], place) <= SIGHT:
+                self.named[square(place, AREA)] = road if road and not closed(road) else None
 
     def done_with(self, place):
         """The car has been to this stop or gave up on it, so there is no need to come back for the area."""
         self.seen.add(square((place["x"], place["y"]), AREA))
 
-    def unknown(self, here):
-        """Centres of the areas the game has not told about, nearest first."""
+    def unknown(self):
+        """Centres of the areas around the car the game has not told about, nearest first."""
         west, east, south, north = (round(edge / AREA) for edge in ISLAND)
         centres = [(x * AREA, y * AREA) for x in range(west, east + 1) for y in range(south, north + 1)
                    if (x, y) not in self.named]
-        return sorted((c for c in centres if not closed(c)), key=lambda c: math.dist(here[:2], c))
-
-    def share(self):
-        """Percentage of the areas with roads that the car has seen. None if the game has said little about the map."""
-        if len(self.named) < len(self.unknown((0, 0))):
-            return None
-        return 100 * len(self.seen) // len(self.seen | {area for area, road in self.named.items() if road})
+        near = {c: math.dist(self.here[:2], c) for c in centres if not closed(c)}
+        return sorted((c for c in near if near[c] <= SIGHT), key=near.get)
 
     def choose(self, here, places, count, rng):
         """Up to `count` roads or given places, each a short drive from the one before. None is used twice.

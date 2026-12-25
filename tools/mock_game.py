@@ -211,7 +211,10 @@ class MockGame:
             places = obj.get("places")
             if not isinstance(places, list) or not 0 < len(places) <= MAX_PLACES:
                 return self._nack(cid, rid, "invalid_places", f"places must contain 1..{MAX_PLACES} items with x and y")
-            return self._ack(cid, rid, roads=[{"place": p, "road": self.roads(p["x"], p["y"])} for p in places])
+            # Like the game: further away it answers as if there were no roads.
+            return self._ack(cid, rid, roads=[
+                {"place": p, "road": self.roads(p["x"], p["y"]) if math.dist(self.pos[:2], (p["x"], p["y"])) < 2000 else None}
+                for p in places])
         if type_ == "set_route":
             return self._set_route(cid, rid, obj, legacy=False)
         if type_ == "set_waypoints":
