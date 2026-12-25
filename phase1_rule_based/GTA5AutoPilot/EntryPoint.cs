@@ -77,8 +77,9 @@ namespace GTA5AutoPilot
 
         public EntryPoint()
         {
-            // Not relative: the working folder depends on how the game was launched.
-            _logPath = Path.Combine(BaseDirectory, "GTA5AutoPilot.log");
+            // Not in the game folder: the running game keeps the files there locked against writing.
+            _logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                                    "GTA5AutoPilot", "GTA5AutoPilot.log");
             Tick += OnTick;
             KeyDown += OnKeyDown;
             KeyUp += OnKeyUp;
@@ -1040,6 +1041,7 @@ namespace GTA5AutoPilot
             _tcpServer.Broadcast(line);
             try
             {
+                Directory.CreateDirectory(Path.GetDirectoryName(_logPath));
                 File.AppendAllText(_logPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + line + "\n");
             }
             catch (Exception ex) { _logError = _logError ?? ex.GetType().Name + ": " + ex.Message; }   // never stop driving for a log

@@ -17,10 +17,10 @@
 
 行为变化（需要留意）：
 
-- 卡住不再被当作到达并移出队列。离目标 40 米内停住 18 秒算"就近到达"（事件里 `near: true`）；其他位置连续 90 秒没有位移进入 `stuck`，等 Num1 重试或 Num2 停止。
+- 卡住不再被当作到达并移出队列。离目标 40 米内停住 18 秒算"就近到达"（事件里 `near: true`）；其他位置连续 90 秒没有位移（排在有司机的停驶车辆后面时是 180 秒）进入 `stuck`，等 Num1 重试或 Num2 停止。
 - 任务被 Num0 暂停后，Num2 现在可以停止并清空它（以前无效）。
 - TCP 的 `set_waypoints` 在行驶中到达时，会先停掉旧的驾驶任务再换队列（以前旧任务会继续跑）。
-- 事件会追加写入 `scripts/GTA5AutoPilot.log`。
+- 事件会追加写入 `%LOCALAPPDATA%\GTA5AutoPilot\GTA5AutoPilot.log`。
 
 用到的、原代码里没出现过的 SHVDN 成员只有一个：`Script.Aborted` 事件（脚本重载时释放端口）。如果它在你的 SHVDN 版本里不存在，删掉构造函数里的 `Aborted += OnAborted;` 一行即可。
 

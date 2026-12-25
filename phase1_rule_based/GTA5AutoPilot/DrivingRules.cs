@@ -36,7 +36,7 @@ namespace GTA5AutoPilot
         internal void Reset() { since = -1; StationaryMs = 0; stage = 0; Queuing = false; }
 
         // The game reports "stopped at lights" unreliably for cars further back in a queue, so a
-        // stopped driver right ahead also holds back recovery. The stuck timeout is not extended.
+        // stopped driver right ahead also holds back recovery and allows more time before "stuck".
         internal RecoveryStep Update(long now, float x, float y, float speed, float distance, bool light,
                                      bool queued = false)
         {
@@ -48,7 +48,7 @@ namespace GTA5AutoPilot
             Queuing = queued && StationaryMs < Configuration.QueuePatienceMs;
             if (Queuing) { idleSince = now; stage = 0; }
             if (speed >= 0.5f) return RecoveryStep.None;
-            if (StationaryMs >= Configuration.StuckStationaryMs) return RecoveryStep.Stuck;
+            if (StationaryMs >= (queued ? Configuration.QueueStuckMs : Configuration.StuckStationaryMs)) return RecoveryStep.Stuck;
             if (distance <= Configuration.NearDestinationRadius) return RecoveryStep.None;
             if (stage == 0 && now - idleSince >= 12000) { stage = 1; return RecoveryStep.Replan; }
             if (stage == 1 && now - idleSince >= 24000) { stage = 2; return RecoveryStep.CheckReverse; }

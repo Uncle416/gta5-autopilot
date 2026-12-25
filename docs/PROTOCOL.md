@@ -4,7 +4,7 @@ Windows 扩展更新于 2026-12-24。
 
 - register_agent 注册唯一 Num6 客户端，接收 user_input 和 chat_closed。agent_reply 的 phase 可为 confirm、clarify、done 或 notice。
 - set_style 或 set_route 的 drive_style 可选 comfort、standard、sport、wild。单独切换风格不替换队列。非法值返回 invalid_style。
-- 状态新增 drive_style、target_kmh、drive_flags、at_light 和 near_parked_ms，保留旧 style 数值。queuing 为 true 表示正排在停驶车辆后面，暂缓脱困步骤（最多 60 秒，90 秒卡住判定不变）。40 米内连续停稳 18 秒才触发就近到达，等红灯、起步或离开范围会重置计时。
+- 状态新增 drive_style、target_kmh、drive_flags、at_light 和 near_parked_ms，保留旧 style 数值。queuing 为 true 表示正排在停驶车辆后面，暂缓脱困步骤（最多 120 秒；排队时 180 秒没有位移才算卡住，其他情况仍是 90 秒）。40 米内连续停稳 18 秒才触发就近到达，等红灯、起步或离开范围会重置计时。
 
 ## 传输
 
