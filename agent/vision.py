@@ -212,7 +212,8 @@ class Vision:
 
 
 def vision_model(base_url, key, model=None):
-    model = model or os.getenv("QWEN_VISION_MODEL", "qwen3-vl-plus")
+    # 2026-12-26, 120 pictures: far better than qwen3-vl-plus at the car ahead, half a second slower (docs/VISION.md).
+    model = model or os.getenv("QWEN_VISION_MODEL") or "qwen4-max"
     # From qwen3.5 on thinking is the default: seconds slower, and it can use up the 600 tokens before the answer.
     extra = {} if model.startswith(("qwen3-vl", "qwen-vl")) else {"enable_thinking": False}
     return Provider("vision", base_url, key, model, 16, extra)
@@ -250,5 +251,5 @@ def launch(model, metrics=None):
         return None
     vision = Vision(model, metrics)
     threading.Thread(target=vision.capture, daemon=True, name="gta-window").start()
-    print(t("视觉已开启。按 Num6 问「前面有什么？」或「看图：刚才发生了什么？」"))
+    print(t("视觉已开启（{model}）。按 Num6 问「前面有什么？」或「看图：刚才发生了什么？」", model=model.model))
     return vision

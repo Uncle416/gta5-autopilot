@@ -56,6 +56,7 @@ CLEAR = {
 # "clear" judged cars too close: 18 of 38 at 13 to 30 m were called "near", and a car in our lane 40 to 76 m away was
 # called "far" 8 times out of 8. "ruler" has an answer for such a car, and a scale: the camera follows our car at a fixed
 # distance (6.3 to 6.7 m), so a car as wide as ours looks 1/3.4 as wide 10 m ahead, 1/4.1 at 13 m and 1/8.3 at 30 m.
+# qwen4-max can use that scale, qwen3-vl-plus cannot: it called even more cars "near".
 WORDINGS = {"short": {}, "clear": CLEAR, "ruler": {
     "red": CLEAR["red"],
     "lead": "本车所在车道的正前方有没有车（摩托车也算），离本车多远？先看车道线，确认本车在哪条车道。"
@@ -534,7 +535,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--live", action="store_true", help="ask the vision model (needs a key, may cost money)")
     parser.add_argument("--replies", type=Path, help="grade the replies.jsonl of an earlier run, no calls")
-    parser.add_argument("--wording", default="clear", help=f"how to ask, several with commas: {', '.join(WORDINGS)}")
+    parser.add_argument("--wording", default="ruler", help=f"how to ask, several with commas: {', '.join(WORDINGS)}")
     parser.add_argument("--model", default="", help="vision models, several with commas (default: QWEN_VISION_MODEL)")
     parser.add_argument("--limit", type=int, help="use only this many pictures")
     parser.add_argument("--mix", type=int, help="choose this many new pictures, city and country, light and dark")

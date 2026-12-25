@@ -1,3 +1,4 @@
+import os
 import threading
 import time
 import unittest
@@ -117,6 +118,15 @@ class VisionTest(unittest.TestCase):
         with patch("builtins.input", return_value=""), patch("agent.vision.Provider") as p:
             self.assertIsNone(start())
             p.assert_not_called()
+
+    def test_the_model_can_be_changed_from_outside(self):
+        from agent.vision import vision_model
+        for value, expected in ((None, "qwen4-max"), ("", "qwen4-max"), ("qwen3-vl-plus", "qwen3-vl-plus")):
+            with patch.dict("os.environ"):
+                os.environ.pop("QWEN_VISION_MODEL", None)
+                if value is not None:
+                    os.environ["QWEN_VISION_MODEL"] = value
+                self.assertEqual(vision_model("https://a.invalid", "k").model, expected)
 
     def test_newer_models_must_not_think_first(self):
         from agent.vision import vision_model

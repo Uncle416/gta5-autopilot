@@ -240,7 +240,7 @@ class Runs(unittest.TestCase):
         _, report = self.run_sight(far_off, "--live", "--wording", "ruler")
         self.assertEqual(self.rows(report)["前方有车"][:4], ["2/2", "1/1", "100%", "0"])
         self.assertIn("beyond = 有，但超过 30 米", self.calls[0][1]["content"][1]["text"])
-        _, report = self.run_sight(far_off, "--live")           # the other wordings do not offer that answer
+        _, report = self.run_sight(far_off, "--live", "--wording", "clear")     # does not offer that answer
         self.assertEqual(self.rows(report)["前方有车"][4], "1")
         self.assertNotIn("beyond", self.calls[-1][1]["content"][1]["text"])
         _, report = self.run_sight(lambda answers: json.dumps(dict(answers, lead="beyond")), "--live", "--wording", "ruler")
@@ -267,7 +267,7 @@ class Runs(unittest.TestCase):
             return json.dumps(answers)
         code, report = self.run_sight(one_only, "--live", "--model", "closed,open")
         self.assertEqual((code, len(self.calls)), (0, 4))
-        self.assertIn("**新问法，open**", report)
+        self.assertIn("**标尺问法，open**", report)
 
     def test_unknown_wording_is_refused(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):

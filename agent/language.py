@@ -262,8 +262,8 @@ ENGLISH = {
     "回车沿用刚才的百炼密钥和区域，输入 N 单独配置 > ": "Press Enter to use the same Qwen key and region, or type N to enter others > ",
     "百炼视觉 API Key（回车关闭）> ": "Qwen vision API key (Enter to turn vision off) > ",
     "未能加载窗口采集依赖，本次仅提供导航。": "The window capture packages could not be loaded, so there is only navigation this time.",
-    "视觉已开启。按 Num6 问「前面有什么？」或「看图：刚才发生了什么？」":
-        'Vision is on. Press Num6 and ask "What is ahead?" or "Look: what just happened?"',
+    "视觉已开启（{model}）。按 Num6 问「前面有什么？」或「看图：刚才发生了什么？」":
+        'Vision is on ({model}). Press Num6 and ask "What is ahead?" or "Look: what just happened?"',
     # windows.py, cli.py, collect.py and llm.py
     "请在本机交互式终端运行。": "Please run this in an interactive terminal on this PC.",
     "密钥输入时不显示，仅用于本次会话。直接回车跳过该服务。两项都留空可离线测试 Num6。":
