@@ -130,6 +130,16 @@ class Vision:
                     self.frames.clear()
             self.stop.wait(2)
 
+    def nearest(self, moment, wait=.7, tolerance=.6):
+        """(seconds after the moment, jpg) of the closest frame, or None. Waits briefly for a later one."""
+        while True:
+            with self.lock:
+                frames = list(self.frames)
+            if (frames and frames[-1][0] >= moment) or time.monotonic() - moment > wait or self.stop.wait(.05):
+                break
+        taken, jpg = min(frames, key=lambda f: abs(f[0] - moment), default=(None, None))
+        return (taken - moment, jpg) if jpg and abs(taken - moment) <= tolerance else None
+
     def _record(self, started, count, status, usage):
         if self.metrics is None:
             return

@@ -149,18 +149,23 @@ def main():
         with report.open('a', encoding='utf-8') as f:
             print(time.strftime('%H:%M:%S'), provider.name, provider.model, status, file=f)
 
-    vision = None
+    vision, save_scenes, collector = None, False, None
     if os.getenv("GTA_VISION_START") == "1":
+        from .collect import FOLDER, SceneCollector, wanted
         from .vision import start
         qwen = next((p for p in chain.providers if p.name == "qwen"), None)
         metrics = folder / ('vision-' + stamp + '.jsonl')
         vision = start(qwen, metrics)
         if vision:
             print("视觉统计日志", metrics)
+            save_scenes = wanted()
     chain.on_attempt = attempt
     agent = Agent(gaz, chain if chain.providers else None, lambda s: print('\n导航> ' + s, flush=True),
                   log_path=str(folder / ('agent-' + stamp + '.jsonl')),
                   confirm=True, reconnect=True, dwell_s=4, game_input=True, preview_places=True, vision=vision)
+    if save_scenes:
+        collector = SceneCollector(vision, lambda: agent.client, FOLDER / stamp).start()
+        print("行驶时会自动存图，位置", collector.folder)
     try:
         if agent.connect():
             record('TCP connected')
@@ -182,6 +187,9 @@ def main():
             if line:
                 agent.submit(line)
     finally:
+        if collector:
+            collector.stop()
+            print(f"本次存了 {collector.saved} 张画面。")
         if vision:
             vision.stop.set()
             vision.model.session.close()

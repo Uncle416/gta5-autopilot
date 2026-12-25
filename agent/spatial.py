@@ -2,6 +2,7 @@
 import argparse
 import json
 import math
+import time
 
 
 def compare(snapshot, places, radius=300):
@@ -67,6 +68,9 @@ def describe(data):
 
 def snapshot(client, timeout=4):
     ack = client.request("get_spatial", timeout=timeout)
+    if ack.get("error") == "rate_limit":        # someone else just asked; the plugin allows one per 500 ms
+        time.sleep(.55)
+        ack = client.request("get_spatial", timeout=timeout)
     if not ack.get("ok") or not isinstance(ack.get("spatial"), dict):
         raise ValueError("空间接口未就绪：" + str(ack.get("error", "missing snapshot")))
     return ack["spatial"]
