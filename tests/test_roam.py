@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agent.core import NoAck  # noqa: E402
 from agent.gazetteer import Gazetteer  # noqa: E402
 from agent.nlu import Context, ENDLESS, local_rule  # noqa: E402
-from agent.roam import AREA, CELL, FAR, NEAR, RoadMap, closed, from_logs, square  # noqa: E402
+from agent.roam import AREA, CELL, FAR, NEAR, Laps, RoadMap, closed, from_logs, square  # noqa: E402
 from tests.test_agent import AgentTest, tool  # noqa: E402
 
 GRID = [(x * 300.0, y * 300.0, 30.0) for x in range(-5, 6) for y in range(-5, 6)]
@@ -302,6 +302,41 @@ class StuckOnTheWay(OnGrid):
         self.assertIn(square((first["x"], first["y"]), AREA), a.roads.seen)      # not tried again
         self.assertIn("1 站是跳过的", self.wait_said("全部行程结束"))
         self.assertNeverSaid("你来决定")
+
+
+def lap(second, stop, mission="m"):
+    """One state of a car going up and down 400 m of road at 20 m/s, a round in 40 s."""
+    along = second * 20 % 800
+    return {"type": "state", "nav": "driving", "mission_id": mission, "clock_ms": second * 1000, "speed_mps": 20,
+            "current": {"id": stop, "name": stop, "dist_m": 1500},
+            "pos": {"x": 0 if along < 400 else 15, "y": min(along, 800 - along), "z": 20}}
+
+
+class Circles(OnGrid):
+    def test_only_the_fourth_round_counts(self):
+        laps = Laps()
+        told = [s for s in range(0, 200) if laps.again(lap(s, "roam1"))]
+        self.assertEqual(len(told), 1)
+        self.assertTrue(120 <= told[0] <= 135, told)
+        self.assertFalse(any(laps.again(lap(s, "roam2")) for s in range(200, 315)))     # a new leg starts afresh
+        away = [dict(lap(s, "roam3"), pos={"x": s * 20, "y": 0, "z": 0}) for s in range(500, 1500)]
+        self.assertFalse(any(map(laps.again, away)))
+
+    def circling(self, optional):
+        a, sent = self.make(), []
+        a.mission_id, a._optional = "m", {"roam1"} if optional else set()
+        a._request = lambda *args, **kw: (sent.append((args, kw)) or {"ok": True}, "")
+        for s in range(0, 150):
+            a._leave_circle(lap(s, "roam1"))
+        return sent
+
+    def test_a_random_stop_is_skipped(self):
+        self.assertEqual(self.circling(True), [(("skip",), {"mission_id": "m"})])
+        self.wait_said("我跳过它")
+
+    def test_a_stop_named_by_the_user_is_left_to_them(self):
+        self.assertEqual(self.circling(False), [])
+        self.wait_said("你可以说「跳过」")
 
 
 if __name__ == "__main__":

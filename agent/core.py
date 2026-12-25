@@ -14,7 +14,7 @@ import time
 
 from .language import language, speaker
 from .perception import SceneTurn
-from .roam import BATCH, RoadMap, xyz
+from .roam import BATCH, Laps, RoadMap, xyz
 from .spatial import describe, snapshot
 from .nlu import Context, Decision, ENDLESS, interpret, local_rule, not_measured, queue_token, spell_out, STYLES
 
@@ -69,6 +69,7 @@ class Agent:
         self.auto_continue = auto_continue
         self.dwell_s = dwell_s
         self.max_auto_retry = max_auto_retry
+        self._laps = Laps()
         self.async_llm = async_llm
         self.reconnect = reconnect
         self.ack_timeout = ack_timeout
@@ -767,6 +768,7 @@ class Agent:
                             state = client.last_state or {}
                             self.roads.learn(state)
                             self._keep_roaming(state)
+                            self._leave_circle(state)
                             continue
                         ev = {"type": "event", "event": "disconnected"}
                     self._on_event(ev, client)
@@ -786,6 +788,19 @@ class Agent:
             self._halted_at = None
             self._say(self.t("车停了一会儿没有继续，我再发一次指令。"))
             self._request(halted, mission_id=self.mission_id, **({"rescue": True} if halted == "skip" else {}))
+
+    def _leave_circle(self, state):
+        """The plugin only notices a car that stands still, not one that drives round and round."""
+        if state.get("mission_id") != self.mission_id or not self._laps.again(state):
+            return
+        stop, t = state["current"], self.t
+        if stop["id"] not in self._optional:
+            self._say(t("车在去{stop}的路上一直兜圈，可能开不到。你可以说「跳过」或「停下」。", stop=self._name(stop)))
+            return
+        self._say(t("车在去{stop}的路上一直兜圈，开不到。这是随机选的站，我跳过它。", stop=self._name(stop)))
+        ack, problem = self._request("skip", mission_id=self.mission_id)
+        if ack is None or not ack.get("ok"):
+            self._say(t("没能跳过。") + (problem or self._error(ack)) + t(" 可以说「重试」「跳过」或「停下」。"))
 
     def _check_heartbeat(self, client):
         """Heartbeat silence with the socket still up means the script thread is not ticking."""

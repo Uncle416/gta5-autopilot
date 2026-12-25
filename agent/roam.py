@@ -84,6 +84,36 @@ class RoadMap:
         return chosen
 
 
+class Laps:
+    """Notices that the car drives in circles: the game's driver can pass a turning it never takes, for as long as we let it."""
+    PASSES = 4
+
+    def __init__(self):
+        self.leg = self.last = None
+        self.passed = {}
+
+    def again(self, state):
+        """True when the car passes the same spot in the same direction for the fourth time on one leg."""
+        if state.get("nav") != "driving" or not state.get("current"):
+            return False
+        here, now = xyz(state["pos"])[:2], state["clock_ms"] / 1000
+        leg = state["mission_id"], state["current"]["id"]
+        if leg != self.leg:
+            self.leg, self.last, self.passed = leg, here, {}
+        if math.dist(self.last, here) < 30:
+            return False
+        way = round(math.atan2(here[1] - self.last[1], here[0] - self.last[0]) / (math.pi / 2)) % 4
+        self.last = here
+        times = self.passed.setdefault((square(here, 60), way), [])
+        if times and now - times[-1] <= 30:
+            return False
+        times.append(now)
+        if len(times) < self.PASSES:
+            return False
+        self.passed = {spot: [] for spot in self.passed}      # say it again only after four more rounds
+        return True
+
+
 def from_logs(folder):
     """What earlier sessions have learned."""
     roads = RoadMap()
