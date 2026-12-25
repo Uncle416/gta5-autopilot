@@ -5,6 +5,29 @@ import math
 import time
 
 
+def _model(name):
+    """The game's number for a model name (Jenkins hash, signed as the plugin sends it)."""
+    h = 0
+    for byte in name.encode():
+        h = (h + byte) * 1025 & 0xffffffff
+        h ^= h >> 6
+    h = h * 9 & 0xffffffff
+    h = (h ^ h >> 11) * 32769 & 0xffffffff
+    return h - (1 << 32) if h >> 31 else h
+
+
+ANIMALS = {_model("a_c_" + name) for name in (
+    "boar boar_02 cat_01 chickenhawk chimp chimp_02 chop chop_02 cormorant cow coyote coyote_02 crow deer deer_02 "
+    "dolphin fish hen humpback husky killerwhale mtlion mtlion_02 panther pig pigeon poodle pug pug_02 rabbit_01 "
+    "rabbit_02 rat retriever rhesus rottweiler seagull sharkhammer sharktiger shepherd stingray westy").split()}
+
+
+def people(data):
+    """Pedestrians only. The game also lists animals; older plugins list drivers, at their vehicle's position."""
+    return [p for p in data["peds"] if p.get("model") not in ANIMALS
+            and all(p["pos"] != v["pos"] for v in data["vehicles"])]
+
+
 def compare(snapshot, places, radius=300):
     ego = snapshot["ego"]
     result = []
@@ -53,8 +76,7 @@ def describe(data):
     """Chinese summary of nearby traffic, relative to our own car. Occlusion is unknown."""
     ego = data["ego"]
     vehicles = [v for v in data["vehicles"] if _same_level(ego, v)]
-    # Older plugins also list drivers as pedestrians, at their vehicle's position.
-    walkers = [p for p in data["peds"] if _same_level(ego, p) and all(p["pos"] != v["pos"] for v in data["vehicles"])]
+    walkers = [p for p in people(data) if _same_level(ego, p)]
     def in_front(items):
         return sum(bool(i["screen"]) and _relative(ego, i)[0] >= 4 for i in items)
 

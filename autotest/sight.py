@@ -4,6 +4,8 @@
     python -m autotest.sight --live --limit 10     # ask Qwen about ten pictures (needs a key, may cost money)
     python -m autotest.sight --live                # all pictures
     python -m autotest.sight --live --wording both # two wordings of the questions on the same pictures
+    python -m autotest.sight --mix 120             # offline: choose city/country, light/dark, not asked about before
+    python -m autotest.sight --live --chosen       # ask about exactly those
     python -m autotest.sight --replies FILE        # grade saved replies again, no calls
 
 Only questions that the measurement settles are asked; see docs/VISION.md for what the pictures cannot tell.
@@ -24,11 +26,14 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from agent.llm import LLMError, Provider, QWEN_BEIJING, QWEN_SINGAPORE
-from agent.spatial import _relative, _same_level
+from agent.spatial import _relative, _same_level, people
 from agent.vision import OWN_CAR, separate_model
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENES = ROOT / "tools" / "scenes"
+LOGS = ROOT / "tools" / "logs"
+CHOSEN = "chosen.json"       # in SCENES: {picture name: ["城里" or "城外", "亮" or "暗"]}
+DARK = 60                   # mean brightness, 0 to 255; dusk and night lie below
 COVERED = .07               # lowest part of the picture: subtitles with our speed and destination
 WORKERS = 4
 
@@ -58,6 +63,8 @@ class Picture:
     path: Path
     aspect: float           # of the game picture, without the title bar
     answers: dict           # question -> measured answer
+    scene: tuple = ()       # (城里 or 城外, 亮 or 暗), filled in for a chosen set
+    place: str = None       # 城里, 城外 or None for the outskirts
 
 
 # --------------------------------------------------------------------------
@@ -125,7 +132,7 @@ def _lead(sample, data):
 
 def _walker(sample, data):
     ego = data["ego"]
-    seen = [p for p in data["peds"] if p["screen"] and all(p["pos"] != v["pos"] for v in data["vehicles"])]
+    seen = [p for p in people(data) if p["screen"]]
     for p in seen:
         ahead, _, distance = _relative(ego, p)
         if (distance <= 20 and ahead > 0 and _same_level(ego, p)
@@ -144,6 +151,12 @@ def truth(sample):
         return {}
     answers = {"red": _red(sample, data), "lead": _lead(sample, data), "walker": _walker(sample, data)}
     return {key: answer for key, answer in answers.items() if answer}
+
+
+def _place(pos):
+    if pos["y"] < 400 and -2100 < pos["x"] < 1500:
+        return "城里"
+    return "城外" if pos["y"] > 1000 else None
 
 
 def load(folder):
@@ -167,7 +180,8 @@ def load(folder):
             answers = {key: answer for key, answer in answers.items() if key not in skip.get(path.name, ())}
             if answers:
                 pictures.append(Picture(f"{listing.parent.name}/{path.name}", path,
-                                        sample["spatial"]["camera"]["aspect"], answers))
+                                        sample["spatial"]["camera"]["aspect"], answers,
+                                        place=_place(sample["spatial"]["ego"]["pos"])))
     return pictures, saved
 
 
@@ -187,6 +201,27 @@ def pick(pictures, limit):
         chosen.append(best)
         have.update(kinds[best])
     return [pictures[i] for i in sorted(chosen)]
+
+
+def _brightness(picture):
+    cv2 = image_library()
+    import numpy as np
+    img = cv2.imdecode(np.frombuffer(picture.path.read_bytes(), np.uint8), cv2.IMREAD_REDUCED_GRAYSCALE_8)
+    return float(img[:int(len(img) * (1 - COVERED))].mean())
+
+
+def asked_before(logs):
+    return {name for file in logs.glob("sight-*/replies.jsonl") for by_name in read_replies(file).values() for name in by_name}
+
+
+def mix(pictures, limit):
+    """`limit` pictures, as many from the city as from the country and as many light as dark ones."""
+    groups = {(place, light): [] for place in ("城里", "城外") for light in ("亮", "暗")}
+    for p in pictures:
+        if p.place:
+            p.scene = p.place, "暗" if _brightness(p) < DARK else "亮"
+            groups[p.scene].append(p)
+    return [p for group in groups.values() for p in pick(group, limit // len(groups))]
 
 
 # --------------------------------------------------------------------------
@@ -388,6 +423,21 @@ def _comparison(pictures, old, new):
     return lines + ["", "概率低于 5% 才算有把握。没改问法的题也会有少量变化，那是模型本身的波动。", ""]
 
 
+def _by_scene(pictures, records):
+    """The same answers, split by where and in what light the picture was taken."""
+    lines = ["| 问题 | 场景 | 实测“是”，答对 | 实测“否”，答对 |", "|---|---|---|---|"]
+    for key, (title, *_) in QUESTIONS.items():
+        for scene in dict.fromkeys(s for kind in zip(*(p.scene for p in pictures if p.scene)) for s in sorted(set(kind))):
+            marks = {True: [], False: []}
+            for p in pictures:
+                if scene in p.scene and key in p.answers and key in records.get(p.name, {"asked": ()})["asked"]:
+                    right = _correct(p.answers[key], given_answers(records[p.name])[key])
+                    if right is not None:
+                        marks[positive(p.answers[key])].append(right)
+            lines.append(f"| {title} | {scene} | {_rate(marks[True])} | {_rate(marks[False])} |")
+    return lines
+
+
 def report(pictures, records):
     names = {p.name for p in pictures}
     used = [r for by_name in records.values() for name, r in by_name.items() if name in names]
@@ -402,6 +452,8 @@ def report(pictures, records):
         table, wrong = _section(pictures, records[wording])
         name = WORDING_NAMES[wording]
         lines += [f"**{name}**", "", *table, ""]
+        if any(p.scene for p in pictures):
+            lines += [f"**{name}，按场景**", "", *_by_scene(pictures, records[wording]), ""]
         mistakes += [line.replace("## 答错的", f"## {name}答错的") for line in wrong]
     lines += ["平衡准确率是前两列的平均，永远答同一个答案只有 50%。区间为 95% 置信区间。看不清、读不出和接口故障不算答错。", ""]
     if len(records) == len(WORDINGS):
@@ -432,11 +484,26 @@ def main(argv=None):
     parser.add_argument("--replies", type=Path, help="grade the replies.jsonl of an earlier run, no calls")
     parser.add_argument("--wording", choices=[*WORDINGS, "both"], default="clear", help="how to ask; both: compare")
     parser.add_argument("--limit", type=int, help="use only this many pictures")
+    parser.add_argument("--mix", type=int, help="choose this many new pictures, city and country, light and dark")
+    parser.add_argument("--chosen", action="store_true", help="use the pictures chosen by --mix")
     parser.add_argument("--out", type=Path, help="report folder (default: tools/logs/sight-<time>)")
     args = parser.parse_args(argv)
     if args.live and args.replies:
         parser.error("--live and --replies exclude each other")
     pictures, saved = load(SCENES)
+    if args.mix and (args.live or args.replies or args.chosen):
+        parser.error("--mix only chooses; look at the result, then use --chosen")
+    if args.mix:
+        done = asked_before(LOGS)
+        pictures = mix([p for p in pictures if p.name not in done], args.mix)
+        (SCENES / CHOSEN).write_text(json.dumps({p.name: p.scene for p in pictures}, ensure_ascii=False, indent=0),
+                                     encoding="utf-8")
+        print("、".join(f"{''.join(scene)} {n} 张" for scene, n in Counter(p.scene for p in pictures).items()))
+    elif args.chosen:
+        scenes = json.loads((SCENES / CHOSEN).read_text(encoding="utf-8"))
+        pictures = [p for p in pictures if p.name in scenes]
+        for p in pictures:
+            p.scene = tuple(scenes[p.name])
     if args.limit is not None:
         pictures = pick(pictures, args.limit)
     print(overview(pictures, saved))

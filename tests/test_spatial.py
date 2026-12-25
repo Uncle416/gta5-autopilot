@@ -56,6 +56,8 @@ class SpatialTest(unittest.TestCase):
     def test_describe_marks_capped_lists(self):
         data = self.scene()
         data["vehicles"] *= 4
+        data["peds"].append(dict(data["peds"][1], model=-541762431))        # a rabbit
+        self.assertIn("车外行人 1 名", describe(data))
         data["peds"] = [data["peds"][1]] * 10
         text = describe(data)
         self.assertIn("可能还有更多", text)

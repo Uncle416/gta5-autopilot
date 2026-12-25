@@ -13,6 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agent.llm import LLMError  # noqa: E402
 from autotest import sight  # noqa: E402
+from agent.spatial import _model  # noqa: E402
 
 
 def thing(right, ahead, z=0, screen=(.5, .5)):
@@ -74,6 +75,12 @@ class Truth(unittest.TestCase):
         self.assertEqual(answer("walker", peds=[thing(5, 15, screen=None)]), "no")
         self.assertIsNone(answer("walker", peds=[thing(5, -y, screen=None) for y in range(10, 20)]))
         self.assertEqual(answer("walker", cars=[thing(5, 15)], peds=[thing(5, 15)]), "no")     # sits in the car
+
+    def test_an_animal_is_no_pedestrian(self):
+        self.assertEqual(_model("a_c_rabbit_01"), -541762431)      # as recorded by the plugin
+        rabbit = dict(thing(5, 15), model=_model("a_c_rabbit_01"))
+        self.assertEqual(answer("walker", peds=[rabbit]), "no")
+        self.assertEqual(answer("walker", peds=[rabbit, dict(thing(3, 12), model=1)]), "yes")
 
     def test_pictures_that_do_not_show_the_road_ahead_are_left_out(self):
         self.assertTrue(sight.truth(sample(speed=6)))
@@ -218,6 +225,61 @@ class Runs(unittest.TestCase):
         self.run_sight(json.dumps, "--live")
         texts = {json.dumps([m[0]["content"], m[1]["content"][1]["text"]]) for m in self.calls}
         self.assertEqual(len(texts), 1)                 # three pictures with different answers, one text
+
+
+class Mix(unittest.TestCase):
+    """Choosing by place and light, then asking about exactly that choice."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder, self.calls = Path(folder.name), []
+        session = self.folder / "scenes" / "drive1"
+        session.mkdir(parents=True)
+        lines = []
+        for name, y in ((n, y) for y in (0, 700, 2000) for n in "abcd"):
+            scene = json.loads(json.dumps(sample(speed=10)))
+            data = scene["spatial"]
+            for pos in (data["ego"]["pos"], data["camera"]["pos"], data["roads"][1]["node"]["pos"]):
+                pos["y"] += y
+            image = f"{name}{y}.jpg"
+            lines.append(json.dumps({"image": image, **scene}))
+            (session / image).write_bytes(image.encode())
+        (session / "samples.jsonl").write_text("\n".join(lines), encoding="utf-8")
+
+    def choose(self, *args):
+        with patch.object(sight, "SCENES", self.folder / "scenes"), patch.object(sight, "LOGS", self.folder / "logs"), \
+                patch.object(sight, "_brightness", lambda p: 20 if p.path.name[0] in "ab" else 120), \
+                contextlib.redirect_stdout(io.StringIO()):
+            code = sight.main(list(args))
+        return code, json.loads((self.folder / "scenes" / sight.CHOSEN).read_text(encoding="utf-8"))
+
+    def test_places_and_light_are_balanced(self):
+        code, chosen = self.choose("--mix", "4")
+        self.assertEqual(code, 0)
+        self.assertEqual(sorted(chosen.values()), sorted([["城里", "亮"], ["城里", "暗"], ["城外", "亮"], ["城外", "暗"]]))
+
+    def test_pictures_asked_about_before_are_left_out(self):
+        old = self.folder / "logs" / "sight-1"
+        old.mkdir(parents=True)
+        (old / "replies.jsonl").write_text(json.dumps({"image": "drive1/a0.jpg"}), encoding="utf-8")
+        _, chosen = self.choose("--mix", "8")
+        self.assertNotIn("drive1/a0.jpg", chosen)
+        self.assertEqual(len(chosen), 7)
+
+    def test_only_the_chosen_ones_are_asked_and_reported_by_scene(self):
+        self.choose("--mix", "4")
+        truths = {f"{n}{y}.jpg": sight.truth(sample(speed=10)) for n in "abcd" for y in (0, 700, 2000)}
+        out = self.folder / "out"
+        with patch.object(sight, "SCENES", self.folder / "scenes"), patch.object(sight, "image_library"), \
+                patch.object(sight, "prepare", lambda jpg, aspect: jpg), patch.object(sight, "WORKERS", 1), \
+                patch.object(sight, "connect", lambda: lambda: FakeModel(truths, json.dumps, self.calls)), \
+                patch("builtins.input", lambda prompt: "YES"), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(sight.main(["--live", "--chosen", "--out", str(out)]), 0)
+        self.assertEqual(len(self.calls), 4)
+        report = (out / "report.md").read_text(encoding="utf-8")
+        for scene in ("城里", "城外", "亮", "暗"):
+            self.assertIn(f"| 等红灯 | {scene} | — | 2/2", report)
 
 
 class Choice(unittest.TestCase):
