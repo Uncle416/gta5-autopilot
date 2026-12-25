@@ -25,6 +25,11 @@ def _relative(ego, item):
             dx * ego["right"]["x"] + dy * ego["right"]["y"], math.hypot(dx, dy))
 
 
+def _same_level(ego, item):
+    """False on a bridge above or in a garage below. Allows for a road that climbs."""
+    return abs(item["pos"]["z"] - ego["pos"]["z"]) <= 3 + .05 * _relative(ego, item)[2]
+
+
 def _place(ahead, right):
     side = "" if abs(right) < 2 else "右" if right > 0 else "左"
     if abs(ahead) < 4:
@@ -46,9 +51,10 @@ def _motion(ego, item):
 
 def describe(data):
     """Chinese summary of nearby traffic, relative to our own car. Occlusion is unknown."""
-    ego, vehicles = data["ego"], data["vehicles"]
+    ego = data["ego"]
+    vehicles = [v for v in data["vehicles"] if _same_level(ego, v)]
     # Older plugins also list drivers as pedestrians, at their vehicle's position.
-    walkers = [p for p in data["peds"] if all(p["pos"] != v["pos"] for v in vehicles)]
+    walkers = [p for p in data["peds"] if _same_level(ego, p) and all(p["pos"] != v["pos"] for v in data["vehicles"])]
     def in_front(items):
         return sum(bool(i["screen"]) and _relative(ego, i)[0] >= 4 for i in items)
 
@@ -61,7 +67,9 @@ def describe(data):
              f"镜头范围外 {len(unseen)} 辆车" + ("：" + "；".join(unseen) if unseen else "") + "。",
              f"50 米内车外行人{'至少' if len(data['peds']) >= 10 else ''} {len(walkers)} 名，其中镜头范围内 {sum(bool(p['screen']) for p in walkers)} 名。"]
     lines.append(f"“前面”：{in_front(vehicles)} 辆车，{in_front(walkers)} 名行人。")
-    if len(vehicles) >= 10:
+    if len(vehicles) < len(data["vehicles"]):
+        lines.append(f"另有 {len(data['vehicles']) - len(vehicles)} 辆在桥上或地下，没有计入。")
+    if len(data["vehicles"]) >= 10:
         lines.append("只列出 100 米内最近的 10 辆，可能还有更多。")
     return "\n".join(lines)
 
