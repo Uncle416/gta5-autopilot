@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agent.nlu import Context, ENDLESS, local_rule  # noqa: E402
-from agent.roam import CELL, FAR, NEAR, choose, road_points  # noqa: E402
+from agent.roam import CELL, FAR, NEAR, choose, closed, road_points  # noqa: E402
 from tests.test_agent import AgentTest, tool  # noqa: E402
 
 GRID = [(x * 300.0, y * 300.0, 30.0) for x in range(-5, 6) for y in range(-5, 6)]
@@ -38,6 +38,18 @@ class Points(unittest.TestCase):
                 "\n".join(json.dumps({"t": 1, "line": line}) for line in lines) + '\n{"t": 2, "line": "speed_mps',
                 encoding="utf-8")
             self.assertEqual(sorted(p[0] for p in road_points(Path(folder))), [CELL * 0.2, CELL * 3])
+
+    def test_the_airfield_is_left_out_but_not_the_terminal_road(self):
+        for x, y in ((-1164, -2607), (-1033, -2413), (-1063, -2457), (-1259, -2639), (-1334, -2761)):
+            self.assertTrue(closed((x, y, 14)), (x, y))
+        for x, y in ((-983, -2453), (-1016, -2510), (-1080, -2636), (-1056, -2692), (-1037.8, -2728.4), (-1150, -2005)):
+            self.assertFalse(closed((x, y, 14)), (x, y))
+        with tempfile.TemporaryDirectory() as folder:
+            states = [{"type": "state", "nav": "driving", "speed_mps": 9, "pos": {"x": x, "y": y, "z": 14}}
+                      for x, y in ((-1164, -2607), (-1056, -2692))]
+            Path(folder, "agent-1.jsonl").write_text(
+                "\n".join(json.dumps({"line": json.dumps(s)}) for s in states), encoding="utf-8")
+            self.assertEqual(road_points(Path(folder)), [(-1056.0, -2692.0, 14.0)])
 
 
 class Phrases(unittest.TestCase):

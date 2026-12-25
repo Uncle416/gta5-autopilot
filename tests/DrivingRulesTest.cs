@@ -11,6 +11,11 @@ class DrivingRulesTest
             Require(r.Update(t,0,0,0,100,true)==RecoveryStep.None,"no intervention at lights");
         Require(r.StationaryMs==0,"red timer");
         Require(r.Update(100100,0,0,0,100,false)==RecoveryStep.None,"green reset");
+        Require(r.Update(120099,0,0,0,100,false)==RecoveryStep.None,"light flag may drop out for a while");
+        Require(r.Update(120100,0,0,0,100,false)==RecoveryStep.Replan,"replan if the car still stands");
+        Require(r.Update(132100,0,0,0,100,false)==RecoveryStep.CheckReverse,"second step after a light");
+        r.Reset();
+        Require(r.Update(100100,0,0,0,100,false)==RecoveryStep.None,"stands without a light");
         Require(r.Update(112099,0,0,0,100,false)==RecoveryStep.None,"not early");
         Require(r.Update(112100,0,0,0,100,false)==RecoveryStep.Replan,"replan");
         Require(r.Update(118100,0,0,1.2f,100,false)==RecoveryStep.None,"wheel spin");
@@ -42,6 +47,19 @@ class DrivingRulesTest
         for (int t=0;t<=30000;t+=500) r.Update(t,0,0,0,100,false,true);
         Require(r.Update(41999,0,0,0,100,false,false)==RecoveryStep.None,"grace after queue moves");
         Require(r.Update(42000,0,0,0,100,false,false)==RecoveryStep.Replan,"replan if still not moving");
+        Require(r.Update(119500,0,0,0,100,false,false)==RecoveryStep.CheckReverse,"second step");
+        Require(r.Update(119999,0,0,0,100,false,false)==RecoveryStep.None,"90 s start when the queue ends");
+        Require(r.Update(120000,0,0,0,100,false,false)==RecoveryStep.Stuck,"stuck after the queue has gone");
+        // Seen in the game: 149 s in a line, then the car in front sets off. That is not "stuck".
+        r.Reset();
+        for (int t=0;t<=149000;t+=500)
+            Require(r.Update(t,0,0,0,100,false,true)!=RecoveryStep.Stuck,"long line");
+        Require(r.Update(149200,0,0,0,100,false,false)==RecoveryStep.None,"the line begins to move");
+        Require(r.Update(152000,2.5f,0,3,100,false,false)==RecoveryStep.None && r.StationaryMs==0,"and so do we");
+        r.Reset();
+        for (int t=0;t<180000;t+=500)
+            Require(r.Update(t,0,0,0,100,false,t%2000<1000)!=RecoveryStep.Stuck,"flickering queue");
+        Require(r.Update(180000,0,0,0,100,false,true)==RecoveryStep.Stuck,"does not hide stuck either");
         var w = new ArrivalWatch();
         for (int t=0;t<=100000;t+=100)
             Require(!w.Update(t, 34, 0, 0, 0, true), "red light");

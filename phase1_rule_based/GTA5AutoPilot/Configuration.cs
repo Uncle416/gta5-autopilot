@@ -16,9 +16,12 @@ namespace GTA5AutoPilot
         public const int ProgressCheckMs = 6000;          // progress check window
         public const int TaskSafetyReissueMs = 30000;     // re-issue the drive task at least this often when not progressing
         public const int NearStationaryArriveMs = 18000;  // stationary this long inside the near ring = "arrived (near)"
-        public const int StuckStationaryMs = 90000;       // stationary this long elsewhere = stuck (must exceed red lights / jams)
+        public const int StuckStationaryMs = 90000;       // stationary this long elsewhere = stuck; starts anew when a queue ends
+        public const int ReplanMs = 12000;                // stationary this long = plan again, twice this = also try to back up
+        public const int LightGapMs = 20000;              // the same right after a red light: the game's flag drops out for up to 15 s
         public const int QueuePatienceMs = 120000;        // wait this long behind a stopped driver before recovery steps
-        public const int QueueStuckMs = 180000;           // stuck limit behind a stopped driver: long lines took 106 s
+        public const int QueueStuckMs = 180000;           // stuck limit behind a stopped driver: long lines took 149 s
+        public const float QueueSideM = 3f;               // that driver may stand this far to the side: 2.6 m was seen
         public const int ArrivalBrakeTimeoutMs = 8000;    // give up braking politely after this and zero the speed
         public const int StateHeartbeatMs = 1000;         // TCP state heartbeat interval
         public const int MaxRouteStops = 20;

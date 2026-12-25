@@ -135,6 +135,7 @@ class VisionTest(unittest.TestCase):
         v.frames.extend((now-i/2, b"jpeg") for i in reversed(range(10)))
         self.assertIn("转弯", v.answer("刚刚发生了什么"))
         self.assertEqual(compact.call_count, 3)
+        self.assertIn("只有本车同一条车道", model.chat.call_args.args[0][0]["content"])
         parts = model.chat.call_args.args[0][-1]["content"]
         self.assertEqual(sum(p["type"]=="image_url" for p in parts), 4)
 

@@ -7,10 +7,16 @@ import math
 
 CELL = 100                  # metres; one point per square is enough
 NEAR, FAR = 400, 2500       # distance from one stop to the next
+# Behind the airport barriers: driving in there brings the police. (x from, x to, y from, y to); the terminal loop is outside.
+CLOSED = ((-2100, -1105, -3600, -2390), (-1105, -1025, -2475, -2390))
+
+
+def closed(point):
+    return any(west < point[0] < east and south < point[1] < north for west, east, south, north in CLOSED)
 
 
 def road_points(folder):
-    """[(x, y, z)] from past drives."""
+    """[(x, y, z)] from past drives, without closed areas."""
     cells = {}
     for path in sorted(folder.glob("agent-*.jsonl")):
         with path.open(encoding="utf-8", errors="replace") as log:
@@ -21,7 +27,8 @@ def road_points(folder):
                     state = json.loads(json.loads(line)["line"])
                     if state["type"] == "state" and state["nav"] == "driving" and state["speed_mps"] > 3:
                         point = tuple(float(state["pos"][k]) for k in "xyz")
-                        cells[round(point[0] / CELL), round(point[1] / CELL)] = point
+                        if not closed(point):
+                            cells[round(point[0] / CELL), round(point[1] / CELL)] = point
                 except (ValueError, KeyError, TypeError):
                     continue
     return list(cells.values())

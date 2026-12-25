@@ -388,7 +388,7 @@ namespace GTA5AutoPilot
                 float ahead = Vector3.Dot(offset, vehicle.ForwardVector);
                 float gap = ahead - front + other.Model.Dimensions.Item1.Y;     // rear extent is negative
                 if (ahead <= 0 || gap > 8f || System.Math.Abs(offset.Z) > 3f ||
-                    System.Math.Abs(Vector3.Dot(offset, vehicle.RightVector)) > 2f ||
+                    System.Math.Abs(Vector3.Dot(offset, vehicle.RightVector)) > Configuration.QueueSideM ||
                     Vector3.Dot(other.ForwardVector, vehicle.ForwardVector) < 0.7f) continue;
                 Ped driver = other.Driver;
                 if ((driver != null && driver.Exists() && driver.IsAlive) ||

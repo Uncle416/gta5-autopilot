@@ -27,13 +27,14 @@ namespace GTA5AutoPilot
     internal sealed class RecoveryWatch
     {
         internal const int ReverseMs = 600;
-        private long since = -1, idleSince;
+        private long since = -1, idleSince, queuedAt;   // standing, no longer patient, last seen behind a stopped driver
         private float ax, ay;
         private int stage;
+        private bool afterLight;
         internal long StationaryMs { get; private set; }
         internal bool Queuing { get; private set; }
 
-        internal void Reset() { since = -1; StationaryMs = 0; stage = 0; Queuing = false; }
+        internal void Reset() { since = -1; StationaryMs = 0; stage = 0; Queuing = afterLight = false; }
 
         // The game reports "stopped at lights" unreliably for cars further back in a queue, so a
         // stopped driver right ahead also holds back recovery and allows more time before "stuck".
@@ -42,16 +43,21 @@ namespace GTA5AutoPilot
         {
             float dx = x - ax, dy = y - ay;
             if (light || dx * dx + dy * dy >= 4f) Reset();
-            if (light) return RecoveryStep.None;
-            if (since < 0) { since = idleSince = now; ax = x; ay = y; }
+            if (light) { afterLight = true; ax = x; ay = y; return RecoveryStep.None; }
+            if (since < 0) { since = idleSince = queuedAt = now; ax = x; ay = y; }
             StationaryMs = now - since;
+            if (queued) queuedAt = now;
             Queuing = queued && StationaryMs < Configuration.QueuePatienceMs;
             if (Queuing) { idleSince = now; stage = 0; }
             if (speed >= 0.5f) return RecoveryStep.None;
-            if (StationaryMs >= (queued ? Configuration.QueueStuckMs : Configuration.StuckStationaryMs)) return RecoveryStep.Stuck;
+            // Counted from the end of the queue: when the line starts to move, we have already stood for long.
+            if (queued ? StationaryMs >= Configuration.QueueStuckMs
+                       : now - queuedAt >= Configuration.StuckStationaryMs) return RecoveryStep.Stuck;
             if (distance <= Configuration.NearDestinationRadius) return RecoveryStep.None;
-            if (stage == 0 && now - idleSince >= 12000) { stage = 1; return RecoveryStep.Replan; }
-            if (stage == 1 && now - idleSince >= 24000) { stage = 2; return RecoveryStep.CheckReverse; }
+            long idle = now - idleSince;
+            int first = afterLight ? Configuration.LightGapMs : Configuration.ReplanMs;
+            if (stage == 0 && idle >= first) { stage = 1; return RecoveryStep.Replan; }
+            if (stage == 1 && idle >= first + Configuration.ReplanMs) { stage = 2; return RecoveryStep.CheckReverse; }
             return RecoveryStep.None;
         }
     }
