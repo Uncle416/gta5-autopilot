@@ -60,6 +60,24 @@ class DrivingRulesTest
         for (int t=0;t<180000;t+=500)
             Require(r.Update(t,0,0,0,100,false,t%2000<1000)!=RecoveryStep.Stuck,"flickering queue");
         Require(r.Update(180000,0,0,0,100,false,true)==RecoveryStep.Stuck,"does not hide stuck either");
+        // Seen in the game: after a crash the driver rocked 2-3 m to and fro, and each move restarted the timers.
+        r.Reset();
+        var steps = new System.Collections.Generic.List<string>();
+        for (int t=0;t<=91000;t+=100)
+        {
+            var step = r.Update(t, t/5000%2*2.5f, 0, t%5000<1000 ? 1 : 0, 800, false);
+            if (step != RecoveryStep.None) steps.Add(t + step.ToString());
+        }
+        Require(steps.Count==6 && steps[0]=="16000CheckReverse" && steps[5]=="91000Stuck", "rocking: " + string.Join(" ", steps));
+        Require(r.Update(91100,6,0,0,800,false)==RecoveryStep.None && !r.Rocking && r.HeldMs==0,"got away");
+        r.Reset();
+        for (int t=0;t<=170000;t+=100)
+            Require(r.Update(t,t/5000%2*2.5f,0,0,800,false,true)==RecoveryStep.None,"shuffling in a queue is not rocking");
+        for (int t=170100;t<=300000;t+=100)
+            Require(r.Update(t,t/5000%2*2.5f,0,0,800,true)==RecoveryStep.None,"nor is it at a red light");
+        r.Reset();
+        for (int t=0;t<80000;t+=100)
+            Require(r.Update(t,t/5000%2*2.5f,0,0,30,false)==RecoveryStep.None,"arrival has priority while rocking");
         var w = new ArrivalWatch();
         for (int t=0;t<=100000;t+=100)
             Require(!w.Update(t, 34, 0, 0, 0, true), "red light");

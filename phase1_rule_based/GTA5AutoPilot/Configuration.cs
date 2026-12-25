@@ -19,6 +19,8 @@ namespace GTA5AutoPilot
         public const int NearParkedArriveMs = 1000;       // the same once the game's driver has ended the trip by itself
         public const int StuckStationaryMs = 90000;       // stationary this long elsewhere = stuck; starts anew when a queue ends
         public const int ReplanMs = 12000;                // stationary this long = plan again, twice this = also try to back up
+        public const int CagedMs = 15000;                 // rocking to and fro this long = try to back up, and again each time this passes
+        public const float CagedRadius = 5f;              // ... without getting further away than this
         public const int LightGapMs = 20000;              // the same right after a red light: the game's flag drops out for up to 15 s
         public const int QueuePatienceMs = 120000;        // wait this long behind a stopped driver before recovery steps
         public const int QueueStuckMs = 180000;           // stuck limit behind a stopped driver: long lines took 149 s

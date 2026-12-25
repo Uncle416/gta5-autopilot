@@ -27,14 +27,22 @@ namespace GTA5AutoPilot
     internal sealed class RecoveryWatch
     {
         internal const int ReverseMs = 600;
+        internal const int LongReverseMs = 1400;
         private long since = -1, idleSince, queuedAt;   // standing, no longer patient, last seen behind a stopped driver
         private float ax, ay;
+        private long cagedSince = -1, triedAt;          // the driver rocks to and fro against an obstacle
+        private float cx, cy;
         private int stage;
         private bool afterLight;
         internal long StationaryMs { get; private set; }
         internal bool Queuing { get; private set; }
+        internal bool Rocking { get; private set; }
+        /// <summary>How long the car has not got away, including small moves to and fro.</summary>
+        internal long HeldMs { get; private set; }
 
-        internal void Reset() { since = -1; StationaryMs = 0; stage = 0; Queuing = afterLight = false; }
+        internal void Reset() { Restart(); cagedSince = -1; HeldMs = 0; Rocking = false; }
+
+        private void Restart() { since = -1; StationaryMs = 0; stage = 0; Queuing = afterLight = false; }
 
         // The game reports "stopped at lights" unreliably for cars further back in a queue, so a
         // stopped driver right ahead also holds back recovery and allows more time before "stuck".
@@ -42,10 +50,19 @@ namespace GTA5AutoPilot
                                      bool queued = false)
         {
             float dx = x - ax, dy = y - ay;
-            if (light || dx * dx + dy * dy >= 4f) Reset();
+            bool moved = since >= 0 && dx * dx + dy * dy >= 4f;
+            if (light) Reset();
+            else if (moved) Restart();
+            dx = x - cx; dy = y - cy;
+            if (cagedSince < 0 || queued || dx * dx + dy * dy >= Configuration.CagedRadius * Configuration.CagedRadius)
+            {
+                cagedSince = triedAt = now; cx = x; cy = y; Rocking = false;
+            }
+            else if (moved) Rocking = true;
             if (light) { afterLight = true; ax = x; ay = y; return RecoveryStep.None; }
             if (since < 0) { since = idleSince = queuedAt = now; ax = x; ay = y; }
             StationaryMs = now - since;
+            HeldMs = Rocking ? now - cagedSince : StationaryMs;
             if (queued) queuedAt = now;
             Queuing = queued && StationaryMs < Configuration.QueuePatienceMs;
             if (Queuing) { idleSince = now; stage = 0; }
@@ -53,7 +70,14 @@ namespace GTA5AutoPilot
             // Counted from the end of the queue: when the line starts to move, we have already stood for long.
             if (queued ? StationaryMs >= Configuration.QueueStuckMs
                        : now - queuedAt >= Configuration.StuckStationaryMs) return RecoveryStep.Stuck;
+            if (Rocking && HeldMs >= Configuration.StuckStationaryMs) return RecoveryStep.Stuck;
             if (distance <= Configuration.NearDestinationRadius) return RecoveryStep.None;
+            if (Rocking)
+            {
+                if (now - triedAt < Configuration.CagedMs) return RecoveryStep.None;
+                triedAt = now;
+                return RecoveryStep.CheckReverse;
+            }
             long idle = now - idleSince;
             int first = afterLight ? Configuration.LightGapMs : Configuration.ReplanMs;
             if (stage == 0 && idle >= first) { stage = 1; return RecoveryStep.Replan; }

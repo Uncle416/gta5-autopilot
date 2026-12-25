@@ -109,7 +109,7 @@ API keys are read from environment variables only. Never commit them.
 1. Re-run `agent.eval` to confirm the new-13 fix; tune the prompt for Qwen's failure modes (unstable tool-call format, picking a place instead of asking, dropping existing stops when editing).
 2. Finish the 12-step Windows acceptance test; capture coordinates for common places.
 3. Replace the mock game with replayed real logs so tests reflect real game behaviour.
-4. Verify reverse clearance in obstructed scenarios. Outside the 40 m arrival zone, reissue after 12 s without movement. At 24 s check for a wall, nearby traffic and rear clearance before a brief reverse (up to 600 ms). Otherwise reissue only. Red lights reset the timer, and a queue behind a stopped driver delays these steps for up to 60 s. The 90 s stuck fallback remains.
+4. Verify reverse clearance in obstructed scenarios. Outside the 40 m arrival zone, reissue after 12 s without movement. At 24 s check for a wall, nearby traffic and rear clearance before a brief reverse (up to 600 ms). Otherwise reissue only. Red lights reset the timer, and a queue behind a stopped driver delays these steps for up to 60 s. The 90 s stuck fallback remains. If the game driver rocks to and fro within 5 m for 15 s, the same check runs every 15 s and the reverse lasts up to 1.4 s; after 90 s the car counts as stuck.
 5. **Perception:** on-demand scene questions and conditional profile changes work in a first in-game run. See the [handoff](docs/HANDOFF.md) for the traffic evaluation and remaining gaps.
 
 ## Known issues

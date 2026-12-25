@@ -281,16 +281,17 @@ namespace GTA5AutoPilot
 
                     if (step == RecoveryStep.CheckReverse && CanBackUp(driver, vehicle))
                     {
-                        Function.Call(Hash.TASK_VEHICLE_TEMP_ACTION, driver, vehicle, 22, RecoveryWatch.ReverseMs);
-                        _reverseUntil = _clockMs + RecoveryWatch.ReverseMs;
-                        Emit("recovery", new JObject { ["action"] = "reverse" });
+                        int reverseMs = _recovery.Rocking ? RecoveryWatch.LongReverseMs : RecoveryWatch.ReverseMs;
+                        Function.Call(Hash.TASK_VEHICLE_TEMP_ACTION, driver, vehicle, 22, reverseMs);
+                        _reverseUntil = _clockMs + reverseMs;
+                        Emit("recovery", new JObject { ["action"] = "reverse", ["stationary_ms"] = _recovery.HeldMs });
                         return;
                     }
                     if (step == RecoveryStep.Replan || step == RecoveryStep.CheckReverse)
                     {
                         shouldIssue = true;
                         Emit("recovery", new JObject { ["action"] = "replan",
-                            ["stationary_ms"] = _recovery.StationaryMs });
+                            ["stationary_ms"] = _recovery.HeldMs });
                     }
                     if (shouldIssue) IssueDriveTask(driver, vehicle, dest);
 
@@ -505,7 +506,7 @@ namespace GTA5AutoPilot
             {
                 ["stop"] = StopJson(target),
                 ["dist_m"] = Round1(distToDest),
-                ["stationary_ms"] = _recovery.StationaryMs,
+                ["stationary_ms"] = _recovery.HeldMs,
                 ["retries"] = _legRetries,
             });
             ResetRecovery();
