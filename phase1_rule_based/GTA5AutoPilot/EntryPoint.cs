@@ -227,7 +227,7 @@ namespace GTA5AutoPilot
                     Function.Call(Hash.SET_VEHICLE_FORWARD_SPEED, vehicle, 0f);
                     _arrivalStopping = false;
                     ResetRecovery();
-                    if (vehicle.IsDamaged) Repair(vehicle, "arrived");
+                    if (vehicle.HasDamageDecals) Repair(vehicle, "arrived");
                     FinishArrival();
                 }
                 return; // skip driving logic while braking
