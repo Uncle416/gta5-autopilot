@@ -30,6 +30,11 @@ class StyleTests(unittest.TestCase):
         self.assertEqual(self.client.request.call_args.args[0], 'set_style')
         self.assertIn('已切换', self.said[-1])
 
+    def test_style_event_is_only_logged(self):
+        self.agent._on_event({'type':'event', 'event':'style_changed', 'from':'comfort', 'to':'standard',
+                              'source':'hotkey', 'mission_id':None}, self.client)
+        self.assertEqual(self.said, [])
+
     def test_combined(self):
         self.model_reply('propose_route', stops=['lsia'], drive_style='comfort')
         self.agent.submit('去洛圣都国际机场，慢慢开')

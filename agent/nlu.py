@@ -33,10 +33,9 @@ def explicit_style(text):
     return None
 
 
-
 @dataclass
 class Decision:
-    kind: str                       # route | clarify | control | say | confirm_yes | confirm_no | failed
+    kind: str                       # route | clarify | control | say | confirm_yes | confirm_no | confirm_unsure | failed
     stops: list = None              # route: the full remaining itinerary after the change (place ids / "@n")
     question: str = None            # clarify
     option_ids: list = None         # clarify: candidate place ids, if the question is "which one?"
@@ -75,7 +74,17 @@ RETRY = _set("重试", "再试一次", "再试试", "再试一下", "retry")
 SKIP = _set("跳过", "跳过这站", "跳过这一站", "跳过当前站", "这站不去了", "skip")
 STATUS = _set("状态", "到哪了", "到哪儿了", "到哪里了", "还有多远", "还要多久", "现在去哪", "status", "where are we")
 YES = _set("是", "是的", "好", "好的", "确认", "确定", "可以", "行", "对", "对的", "嗯", "没问题", "ok", "okay", "yes", "y")
+# Too casual to mean anything without a plan on the table. The model has no tool for confirming.
+AGREE = YES | GO | _set("好啊", "好呀", "好嘞", "好吧", "好滴", "好哒", "行啊", "行吧", "行呀", "可以的", "可以啊", "可以呀",
+                        "没问题的", "没问题啊", "确认吧", "确认了", "确定吧", "嗯嗯", "嗯好", "是啊", "来吧", "开始吧", "出发吧",
+                        "去吧", "就这样", "就这样吧", "就这么办", "就这么办吧", "同意", "成", "中")
 NO = _set("不", "不用", "不用了", "不要", "不行", "不对", "否", "算了", "n", "no")
+
+
+def agrees(text):
+    """Every part must agree: "好，走吧" does, "好，不去了" and "好吗" do not."""
+    parts = [norm(p) for p in re.split(r"[\s,，。.!！~～、]+", text) if norm(p)]
+    return bool(parts) and all(p in AGREE for p in parts)
 
 
 def local_rule(text, ctx):
@@ -85,7 +94,7 @@ def local_rule(text, ctx):
     if t in STOP:
         return Decision("control", action="stop")
     if ctx.pending == "confirm":
-        if t in YES or t in GO:
+        if t in YES or agrees(text):
             return Decision("confirm_yes")
         if t in NO or t in CANCEL_WORD:
             return Decision("confirm_no")
@@ -101,11 +110,7 @@ def local_rule(text, ctx):
         return Decision("control", action="status")
     if t in CONTINUE or t in GO:
         return Decision("control", action="retry" if ctx.nav == "stuck" else "continue")
-    if ctx.pending == "clarify" and ctx.pending_option_ids and t.isdigit():
-        n = int(t)
-        if 1 <= n <= len(ctx.pending_option_ids):
-            return None  # handled by interpret(): the number is rewritten to the option's name
-    return None
+    return None     # a bare number answering a question is handled by interpret()
 
 
 # --------------------------------------------------------------------------
@@ -143,6 +148,19 @@ TOOLS = [
         "parameters": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}},
 ]
 
+# Offered only while a plan waits for the user. Agreement is the one reply that executes something,
+# so the program has the last word: any hint of doubt or of a new request means asking again.
+ANSWER_PLAN = {"type": "function", "function": {
+    "name": "answer_plan",
+    "description": "用户在答复助手刚提出、正等待确认的方案：同意执行，或放弃。",
+    "parameters": {"type": "object", "properties": {
+        "agree": {"type": "boolean", "description": "明确同意为 true，拒绝为 false"}}, "required": ["agree"]}}}
+PLAN_GUIDE = """
+助手刚提出的方案正在等用户答复。用户只是同意或拒绝时，调用 answer_plan，不要重新提出同一方案。
+用户提出别的要求、修改方案或提问时，照常使用其他工具。"""
+DOUBT = re.compile(r"[不别没未勿?？吗呢嘛]|什么|怎|要么|先|但|如果|要是|等|换|改|再|取消|算了|停|慢|快|模式|档|万一")
+
+
 SYSTEM_TEMPLATE = """你是 GTA5 车载导航助手的"指令理解"模块。你不开车，也不知道坐标；你只负责把用户的话变成一次工具调用。
 
 【地点表】每行：id | 名称 | 别名 | 类别
@@ -150,10 +168,6 @@ SYSTEM_TEMPLATE = """你是 GTA5 车载导航助手的"指令理解"模块。你
 
 【泛称】
 {ambiguity}
-
-【当前状态】
-导航状态：{nav}，当前驾驶风格：{drive_style}
-剩余行程（按顺序）：{queue}
 
 【规则】
 1. 每次必须调用且只调用一个工具，不要直接输出文字。
@@ -182,15 +196,21 @@ SYSTEM_TEMPLATE = """你是 GTA5 车载导航助手的"指令理解"模块。你
 （剩余行程 lsia → casino）用户：再加一站天文台 → propose_route(stops=["lsia","casino","observatory"])
 （剩余行程 lsia → casino）用户：不去机场了，改去高尔夫 → propose_route(stops=["golf","casino"])
 用户：先去机场，算了别去机场 → ask_user(question="你前后说的不一致：要去机场还是不去？")"""
+# Goes last: providers cache the unchanged start of a prompt.
+STATE_TEMPLATE = """
+
+【当前状态】
+导航状态：{nav}，当前驾驶风格：{drive_style}
+剩余行程（按顺序）：{queue}"""
 
 
-def build_messages(text, ctx, gazetteer):
+def build_messages(text, ctx, gazetteer, guide=""):
     if ctx.queue:
-        queue = " → ".join(f"{_queue_token(i, s)}({s.get('name', '')})" for i, s in enumerate(ctx.queue))
+        queue = " → ".join(f"{queue_token(i, s)}({s.get('name', '')})" for i, s in enumerate(ctx.queue))
     else:
         queue = "（空）"
-    system = SYSTEM_TEMPLATE.format(places=gazetteer.prompt_table(), ambiguity=gazetteer.ambiguity_table(),
-                                    nav=ctx.nav, queue=queue, drive_style=ctx.drive_style)
+    system = SYSTEM_TEMPLATE.format(places=gazetteer.prompt_table(), ambiguity=gazetteer.ambiguity_table())
+    system += guide + STATE_TEMPLATE.format(nav=ctx.nav, queue=queue, drive_style=ctx.drive_style)
     messages = [{"role": "system", "content": system}]
     for role, content in ctx.history[-8:]:
         messages.append({"role": role, "content": content})
@@ -198,7 +218,7 @@ def build_messages(text, ctx, gazetteer):
     return messages
 
 
-def _queue_token(index, stop):
+def queue_token(index, stop):
     """Stops without a gazetteer id (picked on the in-game map) are referred to as @1, @2, ..."""
     return stop.get("id") or f"@{index + 1}"
 
@@ -241,6 +261,13 @@ def _validate(name, args, text, ctx, gazetteer):
         if args.get("stops"):
             return None, "包含目的地时请使用 propose_route。"
         return Decision("style", drive_style=style, source="llm"), None
+    if name == "answer_plan":
+        if ctx.pending != "confirm" or not isinstance(args.get("agree"), bool):
+            return None, "现在没有等待答复的方案。"
+        if not args["agree"]:
+            return Decision("confirm_no", source="llm"), None
+        clear = len(text) <= 20 and not DOUBT.search(text.replace("没问题", "").replace("没事", ""))
+        return Decision("confirm_yes" if clear and not any(gazetteer.find_in_text(text)) else "confirm_unsure", source="llm"), None
     if name == "say":
         reply = args.get("text")
         if not isinstance(reply, str) or not reply.strip():
@@ -271,7 +298,7 @@ def _validate(name, args, text, ctx, gazetteer):
         unresolved = []
     unresolved = [str(u).strip() for u in unresolved if str(u).strip()]
 
-    queue_tokens = {_queue_token(i, s) for i, s in enumerate(ctx.queue)}
+    queue_tokens = {queue_token(i, s) for i, s in enumerate(ctx.queue)}
     bad = [s for s in stops if not gazetteer.get(s) and s not in queue_tokens]
     if bad:
         return None, ("这些 id 不存在：" + "、".join(bad) + "。只能用地点表里的 id；"
@@ -322,12 +349,16 @@ def _validate(name, args, text, ctx, gazetteer):
 
 def ask_llm(text, ctx, gazetteer, llm, scene=None):
     """One model call, plus at most one corrective retry. Raises LLMError if unusable."""
-    messages = build_messages(text, ctx, gazetteer)
+    guide = ""
     tools = TOOLS
     if scene:
         from .perception import INSPECT
         tools = TOOLS + [INSPECT]
-        messages[0]["content"] += scene.guide()
+        guide += scene.guide()
+    if ctx.pending == "confirm":
+        tools = tools + [ANSWER_PLAN]
+        guide += PLAN_GUIDE
+    messages = build_messages(text, ctx, gazetteer, guide)
     feedback = None
     for attempt in range(2):
         if feedback:

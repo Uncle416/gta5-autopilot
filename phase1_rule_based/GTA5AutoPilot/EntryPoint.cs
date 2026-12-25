@@ -5,7 +5,6 @@ using System.Windows.Forms;
 using GTA;
 using GTA.Math;
 using GTA.Native;
-using GTA5AutoPilot.Modules;
 using GTA5AutoPilot.Networking;
 using Newtonsoft.Json.Linq;
 
@@ -13,16 +12,6 @@ namespace GTA5AutoPilot
 {
     public class EntryPoint : Script
     {
-        public static EntryPoint Instance { get; private set; }
-        public bool AutoPilotEnabled => _autoPilotEnabled;
-        public CollisionPredictor CollisionPredictor => _collisionPredictor;
-        public WaypointManager WaypointManager => _waypointManager;
-
-        private VehicleController _vehicleCtrl;
-        private PathNavigator _pathNav;
-        private CollisionPredictor _collisionPredictor;
-        private EntityDetector _entityDetector;
-
         private WaypointManager _waypointManager;
         private TcpCommandServer _tcpServer;
 
@@ -83,21 +72,18 @@ namespace GTA5AutoPilot
         private long _queueCheckMs;
         private int _suppressStatusTicks;
 
-        private const string LogPath = "scripts/GTA5AutoPilot.log";
+        private readonly string _logPath;
+        private string _logError;          // first failed write, reported in the state
 
         public EntryPoint()
         {
-            Instance = this;
+            // Not relative: the working folder depends on how the game was launched.
+            _logPath = Path.Combine(BaseDirectory, "GTA5AutoPilot.log");
             Tick += OnTick;
             KeyDown += OnKeyDown;
             KeyUp += OnKeyUp;
             Aborted += OnAborted;
             Interval = 0;
-
-            _vehicleCtrl = new VehicleController();
-            _pathNav = new PathNavigator();
-            _collisionPredictor = new CollisionPredictor();
-            _entityDetector = new EntityDetector();
 
             _waypointManager = new WaypointManager();
 
@@ -122,6 +108,7 @@ namespace GTA5AutoPilot
         private void OnTick(object sender, EventArgs e)
         {
             AdvanceClock();
+            if (_chat.Active) _chat.Trip = TripLine();
 
             // ---- TCP: execute queued requests on the script thread ----
             DrainTcpRequests();
@@ -229,7 +216,6 @@ namespace GTA5AutoPilot
                     // Stopped (or gave up waiting) — process arrival
                     Function.Call(Hash.SET_VEHICLE_FORWARD_SPEED, vehicle, 0f);
                     _arrivalStopping = false;
-                    _vehicleCtrl.Release();
                     ResetRecovery();
                     FinishArrival();
                 }
@@ -503,7 +489,6 @@ namespace GTA5AutoPilot
         {
             if (!_waypointManager.MarkStuck()) return;
             Function.Call(Hash.CLEAR_PED_TASKS, driver);
-            _vehicleCtrl.Release();
             Emit("stuck", new JObject
             {
                 ["stop"] = StopJson(target),
@@ -562,7 +547,6 @@ namespace GTA5AutoPilot
             bool owning = _autoPilotEnabled &&
                           (_waypointManager.State == NavigateState.Driving || _arrivalStopping);
             _arrivalStopping = false;
-            _vehicleCtrl.Release();
             if (!owning) return;
             var ped = Game.Player.Character;
             if (ped != null && ped.Exists())
@@ -578,8 +562,6 @@ namespace GTA5AutoPilot
             if (error != null) return false;
 
             if (_missionId == null) _missionId = NewLocalMissionId();
-            var v = Game.Player.Character.CurrentVehicle;
-            if (v != null && v.Exists()) _pathNav.Reset(v);
             _autoPilotEnabled = true;
             _blockedReason = null;
             _waypointManager.StartNavigation();
@@ -608,8 +590,6 @@ namespace GTA5AutoPilot
                     if (state == NavigateState.Driving)
                     {
                         // Resume a paused leg.
-                        var v = Game.Player.Character.CurrentVehicle;
-                        if (v != null && v.Exists()) _pathNav.Reset(v);
                         _needsIssue = true;
                         ResetRecovery();
                         _arrivalStopping = false;
@@ -805,7 +785,7 @@ namespace GTA5AutoPilot
                 {
                     int index = DriveProfile.Find(Str(obj["drive_style"]));
                     if (index < 0) { Reply(clientId, id, "invalid_style", "unknown drive_style"); return; }
-                    SelectProfile(index);
+                    SelectProfile(index, "agent");
                     ReplyOk(clientId, id, new JObject { ["drive_style"] = Profile.Id });
                     return;
                 }
@@ -949,7 +929,7 @@ namespace GTA5AutoPilot
                 }
 
                 if (_missionId == null) _missionId = reqMission ?? NewLocalMissionId();
-                if (style >= 0) SelectProfile(style);
+                if (style >= 0) SelectProfile(style, "agent");
                 _waypointManager.AppendWaypoints(stops);
                 Emit("route_loaded", new JObject { ["mode"] = "append", ["queue"] = QueueJson() });
                 if (willStart) StartMission(out _);
@@ -973,7 +953,7 @@ namespace GTA5AutoPilot
             _blockedReason = null;
             _missionId = reqMission ?? NewLocalMissionId();
             _skippedCount = 0;
-            if (style >= 0) SelectProfile(style);
+            if (style >= 0) SelectProfile(style, "agent");
             _waypointManager.LoadWaypoints(stops);
             Emit("route_loaded", new JObject { ["mode"] = "replace", ["queue"] = QueueJson() });
             if (!_chat.Active) GTA.UI.Screen.ShowSubtitle($"Loaded {stops.Count} waypoints via TCP", 4000);
@@ -1060,9 +1040,9 @@ namespace GTA5AutoPilot
             _tcpServer.Broadcast(line);
             try
             {
-                File.AppendAllText(LogPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + line + "\n");
+                File.AppendAllText(_logPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + line + "\n");
             }
-            catch { /* logging is best-effort */ }
+            catch (Exception ex) { _logError = _logError ?? ex.GetType().Name + ": " + ex.Message; }   // never stop driving for a log
         }
 
         private long _lastSpatialMs = -500;
@@ -1091,6 +1071,7 @@ namespace GTA5AutoPilot
                 ["at_light"] = _atLight,
                 ["queuing"] = _recovery.Queuing,
                 ["near_parked_ms"] = _near.ParkedMs,
+                ["log_error"] = _logError,
             };
 
             try
@@ -1163,8 +1144,8 @@ namespace GTA5AutoPilot
             else if (e.KeyCode == Keys.NumPad1) ContinueNavigation();
             else if (e.KeyCode == Keys.NumPad2) StopAutopilot();
             else if (e.KeyCode == Keys.NumPad3) _showQueue = true;
-            else if (e.KeyCode == Keys.NumPad4) SelectProfile(System.Math.Max(0, _profileIndex - 1));
-            else if (e.KeyCode == Keys.NumPad5) SelectProfile(System.Math.Min(DriveProfile.All.Length - 1, _profileIndex + 1));
+            else if (e.KeyCode == Keys.NumPad4) SelectProfile(System.Math.Max(0, _profileIndex - 1), "hotkey");
+            else if (e.KeyCode == Keys.NumPad5) SelectProfile(System.Math.Min(DriveProfile.All.Length - 1, _profileIndex + 1), "hotkey");
             else if (e.KeyCode == Keys.NumPad6) OpenChat();
             else if (e.KeyCode == Keys.Decimal && _autoPilotEnabled) StopAutopilot();
             e.Handled = true;
@@ -1175,8 +1156,13 @@ namespace GTA5AutoPilot
             if (e.KeyCode == Keys.NumPad3) _showQueue = false;
         }
 
-        private void SelectProfile(int index)
+        private void SelectProfile(int index, string source)
         {
+            if (_profileIndex != index)
+                Emit("style_changed", new JObject
+                {
+                    ["from"] = Profile.Id, ["to"] = DriveProfile.All[index].Id, ["source"] = source
+                });
             if (_profileIndex != index && _autoPilotEnabled && !_arrivalStopping &&
                 _waypointManager.State == NavigateState.Driving) _needsIssue = true;
             _profileIndex = index;
@@ -1194,6 +1180,19 @@ namespace GTA5AutoPilot
             GTA.UI.Screen.ShowSubtitle(text, 7500);
         }
 
+        private string TripLine()
+        {
+            string profile = Profile.Label + "档";
+            var target = _waypointManager.Current;
+            if (target == null || _waypointManager.State == NavigateState.Idle) return "未在导航 · " + profile;
+            var player = Game.Player.Character;
+            if (player == null || !player.Exists()) return target.Name + " · " + profile;
+            float metres = WaypointManager.Distance2D(player.Position, target.Position);
+            string distance = metres >= 1000 ? (metres / 1000).ToString("F1") + " km" : metres.ToString("F0") + " m";
+            string prefix = _blockedReason != null || _waypointManager.State != NavigateState.Driving ? "已暂停 · " : "";
+            return prefix + target.Name + " · " + distance + " · " + profile;
+        }
+
         private void OpenChat()
         {
             if (_chat.Active) return;
@@ -1207,6 +1206,7 @@ namespace GTA5AutoPilot
                 AgentSubtitle("Chat unavailable. Use the navigation terminal.");
                 return;
             }
+            _chat.Trip = TripLine();
             _chat.Open(_agentId);
         }
 

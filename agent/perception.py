@@ -27,7 +27,8 @@ DECIDE = {"type": "function", "function": {
         "drive_style": STYLE_ARG,
         "reason": {"type": "string", "description": "一两句现状依据，不谈你会做什么"}},
         "required": ["apply", "drive_style", "reason"]}}}
-WANTS_STYLE = re.compile("开慢|慢点|慢一点|开快|快点|快一点|舒适|标准|运动|狂野|疯狂|模式|换档|档位|减速|提速|降速")
+WANTS_STYLE = re.compile("开慢|慢点|慢一点|开快|快点|快一点|舒适|标准|运动|狂野|疯狂|模式|换档|档位|减速|提速|降速|慢慢|悠着|稳[一当]?点|稳着|别.{0,4}快"
+                         "|放慢|降下来|(?:速度|车速).{0,3}[降减放提]")
 UNCHANGED = "\n驾驶档位没有改变。"
 
 GUIDE = """
@@ -71,7 +72,9 @@ class SceneTurn:
         self.trigger = None     # why this turn looked: shortcut | planner | guard | fallback
         self.explicit = text.startswith(("看图", "看画面"))
         dialogue = not self.explicit and DIALOGUE.search(text)
-        self.follow_up = bool(self.previous and (FOLLOW.search(text) or THERE.search(text)))
+        # "Not there, just the airport" names its goal, so "there" is the old one and not something in view.
+        renamed = (TARGET.search(text) or TRIP_EDIT.search(text)) and self.previous and gaz.find_in_text(text)[0]
+        self.follow_up = bool(self.previous and not renamed and (FOLLOW.search(text) or THERE.search(text)))
         self.target = bool(not self.explicit and not dialogue and TARGET.search(text)
                            and (REFERENCE.search(text) or self.follow_up))
         self.likely = bool(not dialogue and (self.target or visual_question(text)
@@ -133,10 +136,14 @@ class SceneTurn:
         # Restrict the second call to speech, clarification or a style verdict.
         # Measured surroundings are read-only context. No route controls, arbitrary coordinates or recursive calls.
         wants_style = not self.target and bool(WANTS_STYLE.search(self.text))
-        tools = [DECIDE] if wants_style else [t for t in TOOLS if t["function"]["name"] in ("say", "ask_user")]
+        tools = [t for t in TOOLS if t["function"]["name"] in ("say", "ask_user")]
+        if wants_style:
+            tools = [DECIDE]
+        elif not self.target and CONDITIONAL.search(self.text):
+            tools = tools + [DECIDE]    # "if it is jammed, ..." in words we do not know: let the model tell
         try:
-            name, args = parse_tool_call(self.llm.chat(self.summary_messages(answer, focus, wants_style), tools))
-            if wants_style:
+            name, args = parse_tool_call(self.llm.chat(self.summary_messages(answer, focus, wants_style, DECIDE in tools), tools))
+            if wants_style or (name == "decide_style" and DECIDE in tools):
                 return self.style_verdict(name, args, answer)
             if name in ("say", "ask_user"):
                 decision, _ = _validate(name, args, self.text, self.ctx, self.gaz)
@@ -168,7 +175,7 @@ class SceneTurn:
                 reason += "\n" + WILD_HINT
         return Decision("say", text=reason + UNCHANGED, source="vision")
 
-    def summary_messages(self, answer, focus, wants_style):
+    def summary_messages(self, answer, focus, wants_style, may_decide=False):
         queue = [s.get("name") for s in self.ctx.queue]
         system = (
             "你是车载助手。用一次工具调用回应原问题。根据最新画面简短回答，证据不足就说明。"
@@ -177,7 +184,9 @@ class SceneTurn:
             "问前面有几辆车或多少人时，直接用实测里“前面”的数量，不要把后方、侧面或镜头外的算进来，也不要再加上画面里数到的，不用解释哪些没算。实测里没有对应、却紧贴镜头正前方的车就是本车。"
             "镜头范围内的车也可能被遮挡。"
             "你说的话不会改变车辆。你只在本轮回应，不能持续观察或事后提醒，不要承诺或提议这些。")
-        if wants_style:
+        if may_decide and not wants_style:
+            system += "用户若是想按路况改变开车快慢，必须用 decide_style，本车已经慢下来也一样；其他情况用 say。"
+        if may_decide:
             system += ("用 decide_style 判断换档条件是否成立。堵车指前方同向车辆在排队，或普遍慢于约 25 km/h；"
                        "本车已经慢下来或停在车流里，条件仍然成立。只是等红灯、路边停着车、前车与本车同速正常行驶，都不算堵车。"
                        "开慢点对应 comfort，开快点对应 sport。")

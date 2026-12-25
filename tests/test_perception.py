@@ -6,7 +6,7 @@ from unittest.mock import Mock
 from agent.core import Agent
 from agent.gazetteer import Gazetteer
 from agent.llm import LLMError
-from agent.nlu import Context, interpret
+from agent.nlu import Decision, local_rule, Context, interpret
 from agent.perception import SceneTurn
 
 
@@ -245,6 +245,15 @@ class PlannerTests(unittest.TestCase):
                 self.assertNotIn("inspect_scene", str(self.nav.chat.call_args.args[1]))
         self.camera.answer.assert_not_called()
 
+    def test_there_beside_a_named_goal_is_not_in_view(self):
+        def turn(text):
+            return SceneTurn(text, self.ctx, self.gaz, self.nav, self.camera, (time.monotonic(), "红灯前有车"), lambda: True)
+        route = Decision("route", stops=["lsia"])
+        for text in ("不去原来那儿了，就机场一个地儿", "那儿不去了，去机场", "别去那里，改去机场"):
+            self.assertFalse(turn(text).blind_action(route), text)
+        for text in ("去那儿", "带我去那里", "去那儿的加油站", "在那儿停一下", "去前面那栋楼"):
+            self.assertTrue(turn(text).blind_action(route), text)
+
     def test_insisting_on_looking_still_offers_the_route(self):
         self.nav.chat.return_value = call("inspect_scene", focus="路况")
         self.assertEqual(self.run_turn("去游乐园").stops, ["del_perro_pier"])
@@ -284,3 +293,41 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(self.run_turn("开到最快").drive_style, "sport")
         self.nav.chat.side_effect = [call("set_style", drive_style="wild")] * 2
         self.assertIn("明确说“狂野模式”", self.run_turn("开到最快").text)
+
+    def test_casual_agreement_needs_a_plan_and_no_doubt(self):
+        plan = Context(nav="driving", pending="confirm")
+        for text in ("好啊", "行吧！", "好，走吧", "嗯 可以的"):
+            self.assertEqual(local_rule(text, plan).kind, "confirm_yes", text)
+        for text in ("好吗", "可以吗", "不好", "好，不去了", "行不行", "好，先去机场", "，"):
+            decision = local_rule(text, plan)
+            self.assertTrue(decision is None or decision.kind != "confirm_yes", text)
+        self.assertIsNone(local_rule("来吧", Context()))
+
+    def test_unknown_conditional_wording_may_still_change_profile(self):
+        out = self.style_turn(verdict(True, "comfort"), "如果前面堵了就佛系一点")
+        self.assertEqual((out.kind, out.drive_style), ("style", "comfort"))
+        offered = {t["function"]["name"] for t in self.nav.chat.call_args.args[1]}
+        self.assertEqual(offered, {"say", "ask_user", "decide_style"})
+
+    def plan_reply(self, text, agree=True):
+        """What happens to a waiting plan when the model reads text as an answer to it."""
+        a = Agent(self.gaz, self.nav, lambda s: None, async_llm=False, vision=self.camera)
+        self.addCleanup(a.close)
+        a._execute = Mock()
+        a._pending = {"kind": "confirm", "plan": {"mode": "style", "drive_style": "wild"}}
+        self.nav.chat.return_value = call("answer_plan", agree=agree)
+        a.submit(text)
+        return a._execute.called, a._pending is not None
+
+    def test_model_can_pass_on_an_answer_but_doubt_never_executes(self):
+        # 2026-12-24 21:44: "ok, as you say" made the planner offer another profile instead.
+        for text in ("可以，按你说的来", "没问题，执行吧", "听你的", "同意，就这么定了"):
+            self.assertTrue(self.plan_reply(text)[0], text)
+        for text in ("这样真的可以吗", "行是行，但是先等等", "听你的，不过慢一点", "去游乐园也行", "不太想", "怎么回事", "这是什么"):
+            self.assertEqual(self.plan_reply(text), (False, True), text)
+        self.assertEqual(self.plan_reply("还是免了", agree=False), (False, False))
+
+    def test_answer_tool_exists_only_while_a_plan_waits(self):
+        self.nav.chat.return_value = call("answer_plan", agree=True)
+        self.assertEqual(self.run_turn("听你的").kind, "failed")
+        self.assertNotIn("answer_plan", [t["function"]["name"] for t in self.nav.chat.call_args.args[1]])

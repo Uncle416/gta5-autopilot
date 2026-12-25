@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .core import Agent
 from .gazetteer import Gazetteer, norm
-from .llm import chain_from_env, LLMError
+from .llm import ask_qwen_url, chain_from_env, LLMError
 from .nlu import ask_llm, Context
 
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
@@ -48,11 +48,7 @@ def credentials():
         if value:
             env[key] = value
     if env.get('DASHSCOPE_API_KEY'):
-        region = input('百炼地域 [回车 北京 / 2 新加坡] > ').strip()
-        if region == '2':
-            env['QWEN_BASE_URL'] = 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1'
-        elif region not in ('', '1'):
-            raise SystemExit('地域无效，请重新启动。')
+        env['QWEN_BASE_URL'] = ask_qwen_url()
     return chain_from_env(env)
 
 

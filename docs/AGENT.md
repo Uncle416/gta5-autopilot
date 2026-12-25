@@ -9,7 +9,7 @@ Windows 实测进度见 [中文说明](../README.zh-CN.md)。Num6 使用 python 
 ```bash
 # 1. 配 key（至少一个；两个都配则互为备用）。不要写进代码或提交进仓库。
 export DEEPSEEK_API_KEY=...
-export DASHSCOPE_API_KEY=...          # 通义千问（阿里云百炼）。key 分地域，见 agent/llm.py 里的 QWEN_BASE_URL
+export DASHSCOPE_API_KEY=...          # 通义千问（阿里云百炼）。key 分地域，默认新加坡；北京的 key 需另设 QWEN_BASE_URL，见 agent/llm.py
 
 # 2. 先量一下模型理解得怎么样（不需要游戏）
 python -m agent.eval --provider deepseek

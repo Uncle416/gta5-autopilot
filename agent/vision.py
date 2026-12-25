@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 
-from .llm import Provider, LLMError
+from .llm import ask_qwen_url, Provider, LLMError
 
 
 def visual_question(text):
@@ -206,10 +206,7 @@ def separate_model():
     key = (os.getenv("DASHSCOPE_API_KEY") or getpass.getpass("百炼视觉 API Key（回车关闭）> ")).strip()
     if not key:
         return None
-    intl = input("百炼区域：回车北京，I 新加坡 > ").strip().lower() == "i"
-    host = "dashscope-intl" if intl else "dashscope"
-    return Provider("vision", f"https://{host}.aliyuncs.com/compatible-mode/v1",
-                    key, os.getenv("QWEN_VISION_MODEL", "qwen3-vl-plus"), 16)
+    return Provider("vision", ask_qwen_url(), key, os.getenv("QWEN_VISION_MODEL", "qwen3-vl-plus"), 16)
 
 
 def launch(model, metrics=None):
