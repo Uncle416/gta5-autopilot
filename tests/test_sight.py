@@ -200,6 +200,20 @@ class Runs(unittest.TestCase):
         self.assertEqual(self.run_sight(None, "--replies", str(self.folder / "out" / "replies.jsonl")), live)
         self.assertEqual(len(self.calls), 3)
 
+    def test_two_wordings_are_compared_on_the_same_pictures(self):
+        def learns(answers):                    # wrong about cars ahead until the lanes are explained
+            clear = "车道线" in self.calls[-1][1]["content"][1]["text"]
+            return json.dumps(dict(answers, lead=answers["lead"] if clear else "far"))
+        code, report = self.run_sight(learns, "--live", "--wording", "both")
+        self.assertEqual((code, len(self.calls)), (0, 6))
+        self.assertIn("3 张图", report)
+        self.assertIn("| 前方有车 | 3 | 1 | 0 | 100% |", report)
+        self.assertIn("| 等红灯 | 3 | 0 | 0 | — |", report)
+        self.assertIn("## 旧问法答错的 2 处", report)       # one wrong, one right with the wrong distance
+        self.assertIn("## 新问法答错的 0 处", report)
+        again = self.run_sight(None, "--replies", str(self.folder / "out" / "replies.jsonl"))
+        self.assertEqual(again, (code, report))
+
     def test_the_question_does_not_give_the_answer_away(self):
         self.run_sight(json.dumps, "--live")
         texts = {json.dumps([m[0]["content"], m[1]["content"][1]["text"]]) for m in self.calls}
@@ -222,6 +236,11 @@ class Choice(unittest.TestCase):
         self.assertAlmostEqual(low, .453, places=2)
         self.assertAlmostEqual(high, .937, places=2)
         self.assertLessEqual(sight.wilson(3, 3)[1], 1)
+
+    def test_a_small_difference_may_be_chance(self):
+        self.assertEqual(sight.chance(1, 1), 1)
+        self.assertAlmostEqual(sight.chance(0, 5), .0625)
+        self.assertAlmostEqual(sight.chance(8, 1), .039, places=3)
 
 
 if __name__ == "__main__":
