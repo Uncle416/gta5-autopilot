@@ -106,6 +106,7 @@ Windows 扩展更新于 2026-12-24。
 | `skipped` | `stop`, `remaining` | 某一站被跳过 |
 | `blocked` | `reason`（`no_vehicle` / `vehicle_destroyed` / `player_dead`） | 行驶中前置条件丢失，任务保留并暂停 |
 | `unblocked` | 无 | 前置条件恢复，mod 会重新下发驾驶任务 |
+| `style_changed` | `from`, `to`, `source`（`agent` / `hotkey`） | 档位确实改变时；`hotkey` 指小键盘 4 / 5 |
 | `paused` / `resumed` | 无 | 玩家用热键关闭 / 重新打开自动驾驶，队列保留 |
 | `mission_completed` | `skipped`（被跳过的站数） | 最后一站到达或被跳过 |
 | `cancelled` | `reason`（`stop` / `replaced` / `hotkey`） | 任务被取消 |

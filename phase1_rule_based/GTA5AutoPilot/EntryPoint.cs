@@ -782,7 +782,7 @@ namespace GTA5AutoPilot
                 {
                     int index = DriveProfile.Find(Str(obj["drive_style"]));
                     if (index < 0) { Reply(clientId, id, "invalid_style", "unknown drive_style"); return; }
-                    SelectProfile(index);
+                    SelectProfile(index, "agent");
                     ReplyOk(clientId, id, new JObject { ["drive_style"] = Profile.Id });
                     return;
                 }
@@ -926,7 +926,7 @@ namespace GTA5AutoPilot
                 }
 
                 if (_missionId == null) _missionId = reqMission ?? NewLocalMissionId();
-                if (style >= 0) SelectProfile(style);
+                if (style >= 0) SelectProfile(style, "agent");
                 _waypointManager.AppendWaypoints(stops);
                 Emit("route_loaded", new JObject { ["mode"] = "append", ["queue"] = QueueJson() });
                 if (willStart) StartMission(out _);
@@ -950,7 +950,7 @@ namespace GTA5AutoPilot
             _blockedReason = null;
             _missionId = reqMission ?? NewLocalMissionId();
             _skippedCount = 0;
-            if (style >= 0) SelectProfile(style);
+            if (style >= 0) SelectProfile(style, "agent");
             _waypointManager.LoadWaypoints(stops);
             Emit("route_loaded", new JObject { ["mode"] = "replace", ["queue"] = QueueJson() });
             if (!_chat.Active) GTA.UI.Screen.ShowSubtitle($"Loaded {stops.Count} waypoints via TCP", 4000);
@@ -1140,8 +1140,8 @@ namespace GTA5AutoPilot
             else if (e.KeyCode == Keys.NumPad1) ContinueNavigation();
             else if (e.KeyCode == Keys.NumPad2) StopAutopilot();
             else if (e.KeyCode == Keys.NumPad3) _showQueue = true;
-            else if (e.KeyCode == Keys.NumPad4) SelectProfile(System.Math.Max(0, _profileIndex - 1));
-            else if (e.KeyCode == Keys.NumPad5) SelectProfile(System.Math.Min(DriveProfile.All.Length - 1, _profileIndex + 1));
+            else if (e.KeyCode == Keys.NumPad4) SelectProfile(System.Math.Max(0, _profileIndex - 1), "hotkey");
+            else if (e.KeyCode == Keys.NumPad5) SelectProfile(System.Math.Min(DriveProfile.All.Length - 1, _profileIndex + 1), "hotkey");
             else if (e.KeyCode == Keys.NumPad6) OpenChat();
             else if (e.KeyCode == Keys.Decimal && _autoPilotEnabled) StopAutopilot();
             e.Handled = true;
@@ -1152,8 +1152,13 @@ namespace GTA5AutoPilot
             if (e.KeyCode == Keys.NumPad3) _showQueue = false;
         }
 
-        private void SelectProfile(int index)
+        private void SelectProfile(int index, string source)
         {
+            if (_profileIndex != index)
+                Emit("style_changed", new JObject
+                {
+                    ["from"] = Profile.Id, ["to"] = DriveProfile.All[index].Id, ["source"] = source
+                });
             if (_profileIndex != index && _autoPilotEnabled && !_arrivalStopping &&
                 _waypointManager.State == NavigateState.Driving) _needsIssue = true;
             _profileIndex = index;
