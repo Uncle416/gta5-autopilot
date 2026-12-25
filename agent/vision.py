@@ -211,14 +211,20 @@ class Vision:
                 self.busy.release()
 
 
+def vision_model(base_url, key, model=None):
+    model = model or os.getenv("QWEN_VISION_MODEL", "qwen3-vl-plus")
+    # From qwen3.5 on thinking is the default: seconds slower, and it can use up the 600 tokens before the answer.
+    extra = {} if model.startswith(("qwen3-vl", "qwen-vl")) else {"enable_thinking": False}
+    return Provider("vision", base_url, key, model, 16, extra)
+
+
 def start(qwen=None, metrics=None):
     t = speaker(preferred())
     print(t("视觉功能仅缓存 GTA 增强版窗口最近 6 秒。需要观察时助手会自动将问题及 1–4 张截图发给百炼，文字摘要可交给当前导航模型（含 DeepSeek），可能计费。"))
     if input(t("输入 YES 开启本次会话，回车跳过 > ")).strip() != "YES":
         return None
     if qwen and input(t("回车沿用刚才的百炼密钥和区域，输入 N 单独配置 > ")).strip() == "":
-        model = Provider("vision", qwen.base_url, qwen.api_key,
-                         os.getenv("QWEN_VISION_MODEL", "qwen3-vl-plus"), 16)
+        model = vision_model(qwen.base_url, qwen.api_key)
     else:
         model = separate_model()
         if model is None:
@@ -231,7 +237,7 @@ def separate_model():
     key = (os.getenv("DASHSCOPE_API_KEY") or getpass.getpass(prompt)).strip()
     if not key:
         return None
-    return Provider("vision", ask_qwen_url(), key, os.getenv("QWEN_VISION_MODEL", "qwen3-vl-plus"), 16)
+    return vision_model(ask_qwen_url(), key)
 
 
 def launch(model, metrics=None):

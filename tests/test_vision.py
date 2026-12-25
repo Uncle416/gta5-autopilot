@@ -118,6 +118,11 @@ class VisionTest(unittest.TestCase):
             self.assertIsNone(start())
             p.assert_not_called()
 
+    def test_newer_models_must_not_think_first(self):
+        from agent.vision import vision_model
+        self.assertEqual(vision_model("https://a.invalid", "k", "qwen3-vl-plus").extra_body, {})
+        self.assertEqual(vision_model("https://a.invalid", "k", "qwen3.7-plus").extra_body, {"enable_thinking": False})
+
     def test_routes(self):
         for phrase in ["去机场", "左边停车", "停下", "好", "去刚才的加油站"]:
             self.assertFalse(visual_question(phrase))

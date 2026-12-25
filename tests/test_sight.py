@@ -50,6 +50,15 @@ class Truth(unittest.TestCase):
             self.assertEqual(answer("lead", cars=[thing(0, ahead)]), expected, ahead)
         self.assertEqual(answer("lead", cars=[thing(.5, 20), thing(-1, 7), thing(4, 5)]), "near")
 
+    def test_a_crossing_car_is_no_car_in_front(self):
+        def moving(x, y):
+            return dict(thing(0, 20), velocity={"x": x, "y": y, "z": 0})
+        self.assertEqual(answer("lead", cars=[moving(1, 8)]), "far")
+        self.assertEqual(answer("lead", cars=[moving(.5, -.5)]), "far")                # standing, more or less
+        for crossing in (moving(20, 0), moving(-6, 4), moving(0, -11)):
+            self.assertIsNone(answer("lead", cars=[crossing]))
+        self.assertIsNone(answer("lead", cars=[thing(2, 9), thing(0, 24)]))            # is the nearer one in our lane?
+
     def test_no_car_in_front_must_be_certain(self):
         self.assertEqual(answer("lead"), "none")
         self.assertEqual(answer("lead", cars=[thing(5, 15), thing(0, -8)]), "none")
@@ -106,10 +115,11 @@ class PreparedPicture(unittest.TestCase):
 
 
 class FakeModel:
-    """Finds the picture by its bytes and answers with `reply(answers)`."""
-    model, base_url = "fake-vl", "https://example.invalid/v1"
+    """Finds the picture by its bytes and answers with `reply(answers)`, or `reply(answers, model)`."""
+    base_url = "https://example.invalid/v1"
 
-    def __init__(self, truths, reply, calls):
+    def __init__(self, truths, reply, calls, model="fake-vl"):
+        self.model = model
         self.truths, self.reply, self.calls, self.last_usage = truths, reply, calls, {}
 
     def chat(self, messages):
@@ -118,7 +128,9 @@ class FakeModel:
         name = base64.b64decode(image["image_url"]["url"].split(",")[1]).decode()
         self.last_usage = {"total_tokens": 100}
         asked = re.findall(r"^(\w+)：", text["text"], re.M)
-        return {"content": self.reply({key: self.truths[name][key] for key in asked})}
+        answers = {key: self.truths[name][key] for key in asked}
+        several = self.reply is not json.dumps and self.reply.__code__.co_argcount == 2
+        return {"content": self.reply(answers, self.model) if several else self.reply(answers)}
 
 
 SCENES = {"0001.jpg": sample(light=True, cars=[thing(0, 8)]),
@@ -146,7 +158,7 @@ class Runs(unittest.TestCase):
         out = self.folder / "out"
         with patch.object(sight, "SCENES", self.folder / "scenes"), patch.object(sight, "image_library"), \
                 patch.object(sight, "prepare", lambda jpg, aspect: jpg), patch.object(sight, "WORKERS", 1), \
-                patch.object(sight, "connect", lambda: lambda: FakeModel(truths, reply, self.calls)), \
+                patch.object(sight, "connect", lambda: lambda name="fake-vl": FakeModel(truths, reply, self.calls, name)), \
                 patch("builtins.input", lambda prompt: typed), contextlib.redirect_stdout(io.StringIO()):
             code = sight.main([*args, "--out", str(out)])
         report = out / "report.md"
@@ -211,15 +223,56 @@ class Runs(unittest.TestCase):
         def learns(answers):                    # wrong about cars ahead until the lanes are explained
             clear = "车道线" in self.calls[-1][1]["content"][1]["text"]
             return json.dumps(dict(answers, lead=answers["lead"] if clear else "far"))
-        code, report = self.run_sight(learns, "--live", "--wording", "both")
+        code, report = self.run_sight(learns, "--live", "--wording", "short,clear")
         self.assertEqual((code, len(self.calls)), (0, 6))
         self.assertIn("3 张图", report)
         self.assertIn("| 前方有车 | 3 | 1 | 0 | 100% |", report)
         self.assertIn("| 等红灯 | 3 | 0 | 0 | — |", report)
-        self.assertIn("## 旧问法答错的 2 处", report)       # one wrong, one right with the wrong distance
-        self.assertIn("## 新问法答错的 0 处", report)
+        self.assertIn("| 前车远近 | 2 | 1 | 0 | 100% |", report)
+        self.assertIn("## 旧问法，fake-vl：答错的 2 处", report)  # one wrong, one right with the wrong distance
+        self.assertIn("## 新问法，fake-vl：答错的 0 处", report)
         again = self.run_sight(None, "--replies", str(self.folder / "out" / "replies.jsonl"))
         self.assertEqual(again, (code, report))
+
+    def test_a_car_further_away_than_asked_is_no_mistake(self):
+        def far_off(answers):
+            return json.dumps(dict(answers, lead="beyond" if answers["lead"] == "none" else answers["lead"]))
+        _, report = self.run_sight(far_off, "--live", "--wording", "ruler")
+        self.assertEqual(self.rows(report)["前方有车"][:4], ["2/2", "1/1", "100%", "0"])
+        self.assertIn("beyond = 有，但超过 30 米", self.calls[0][1]["content"][1]["text"])
+        _, report = self.run_sight(far_off, "--live")           # the other wordings do not offer that answer
+        self.assertEqual(self.rows(report)["前方有车"][4], "1")
+        self.assertNotIn("beyond", self.calls[-1][1]["content"][1]["text"])
+        _, report = self.run_sight(lambda answers: json.dumps(dict(answers, lead="beyond")), "--live", "--wording", "ruler")
+        self.assertEqual(self.rows(report)["前方有车"][:2], ["0/2", "1/1"])
+
+    def test_models_are_compared_with_the_same_wording(self):
+        def small_is_blind(answers, model):
+            return json.dumps(dict(answers, lead=answers["lead"] if model == "big" else "none"))
+        code, report = self.run_sight(small_is_blind, "--live", "--wording", "clear,ruler", "--model", "small,big")
+        self.assertEqual((code, len(self.calls)), (0, 9))       # two wordings on the first model, one on the second
+        self.assertIn("## 对比：新问法，small → 标尺问法，small", report)
+        part = report.split("## 对比：标尺问法，small → 标尺问法，big")[1]
+        self.assertIn("| 前方有车 | 3 | 2 | 0 | 50% |", part)
+        self.assertIn("| 标尺问法，big | 0.0 秒 | 0.0 秒 | 100 |", report)
+        file = self.folder / "out" / "replies.jsonl"
+        shuffled = file.read_text(encoding="utf-8").splitlines()[::-1]      # workers finish in any order
+        file.write_text("\n".join(shuffled), encoding="utf-8")
+        self.assertEqual(self.run_sight(None, "--replies", str(file)), (code, report))
+
+    def test_a_model_that_is_not_to_be_had_does_not_stop_the_other(self):
+        def one_only(answers, model):
+            if model == "closed":
+                raise LLMError("http", "vision HTTP 403 no access")
+            return json.dumps(answers)
+        code, report = self.run_sight(one_only, "--live", "--model", "closed,open")
+        self.assertEqual((code, len(self.calls)), (0, 4))
+        self.assertIn("**新问法，open**", report)
+
+    def test_unknown_wording_is_refused(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.run_sight(json.dumps, "--live", "--wording", "both")
+        self.assertEqual(self.calls, [])
 
     def test_the_question_does_not_give_the_answer_away(self):
         self.run_sight(json.dumps, "--live")
@@ -273,7 +326,7 @@ class Mix(unittest.TestCase):
         out = self.folder / "out"
         with patch.object(sight, "SCENES", self.folder / "scenes"), patch.object(sight, "image_library"), \
                 patch.object(sight, "prepare", lambda jpg, aspect: jpg), patch.object(sight, "WORKERS", 1), \
-                patch.object(sight, "connect", lambda: lambda: FakeModel(truths, json.dumps, self.calls)), \
+                patch.object(sight, "connect", lambda: lambda name="fake-vl": FakeModel(truths, json.dumps, self.calls, name)), \
                 patch("builtins.input", lambda prompt: "YES"), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(sight.main(["--live", "--chosen", "--out", str(out)]), 0)
         self.assertEqual(len(self.calls), 4)
