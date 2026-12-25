@@ -1,5 +1,9 @@
 # GTA5 AutoPilot
 
+**[Developer handoff · 2026-12-25](docs/HANDOFF.md)** · [Automated testing and roaming](docs/AUTOTEST.md) · [Vision evaluation](docs/VISION.md) (Chinese)
+
+This branch includes unattended driving, local scene collection and paired vision evaluations. Next, compare image-only and telemetry-assisted decisions on new traffic sequences.
+
 English | [简体中文](README.zh-CN.md)
 
 A natural-language navigation agent for **GTA V (Enhanced)**. You tell it where to go and how to change the trip, in plain language ("go to the airport, then the casino" / "skip the next stop"). An external Python agent turns that into a validated sequence of places, sends it to a C# mod over TCP, and the game's native NPC driving AI drives there stop by stop. The agent reports every failure back to the user explicitly instead of guessing.
@@ -17,7 +21,7 @@ Press **Num6** to open the conversation. Confirm a proposed route or style befor
 | TCP v2, Windows chat and multi-stop navigation | C# and Python | Tested in Enhanced Story Mode with two captured stops, confirmation, four-second dwell, automatic continuation and final stop. |
 | DeepSeek and Qwen | Python | Both passed startup checks. DeepSeek handled appending a stop, replacing the destination and changing speed through Num6 in Enhanced Story Mode. |
 | Driving profiles and near-arrival timer | C# and Python | Observed comfort and sport changes, including a style-only request that kept the route. The car resumed after a red light. Num4/5 select comfort, standard, sport or wild (50/80/120/180 km/h targets). Only wild omits the traffic light flag. |
-| Recovery and reference destinations | C# and Python | Initial player smoke test reported no major issues. Reverse clearance and all 30 new locations still need individual verification. All 79 Python tests and the standalone C# rules test passed. |
+| Recovery and reference destinations | C# and Python | Initial player smoke test reported no major issues. Reverse clearance and all 30 new locations still need individual verification. The 2026-12-25 Python test run passed all 218 tests. |
 | Natural-language understanding accuracy | 60-case evaluation set | Measured 2026-12-01: DeepSeek (`deepseek-flash`) 59/60, median latency 0.96 s; Qwen (`qwen-plus`) 54/60, median 0.56 s, with 8 fallbacks after no valid tool call; keyword fallback (no model) 22/60. Raw results in `eval_results/`. The one case both models failed (new-13) was caused by an over-strict ambiguity check in the program; fixed, re-run pending |
 | Place database `agent/places.json` (81 places) | Yes | The Windows launcher offers [30 approximate destinations](docs/PLACES.md) after confirmation. Other unverified placeholders still require capture. |
 
@@ -87,13 +91,13 @@ API keys are read from environment variables only. Never commit them.
 | `docs/` | Protocol spec, agent behaviour, Windows acceptance checklist (in Chinese) |
 | `nlu_sidecar/` | Legacy external NLU, to be removed once `agent/` is verified |
 
-## Roadmap
+## Additional work
 
 1. Re-run `agent.eval` to confirm the new-13 fix; tune the prompt for Qwen's failure modes (unstable tool-call format, picking a place instead of asking, dropping existing stops when editing).
 2. Finish the 12-step Windows acceptance test; capture coordinates for common places.
 3. Replace the mock game with replayed real logs so tests reflect real game behaviour.
 4. Verify reverse clearance in obstructed scenarios. Outside the 40 m arrival zone, reissue after 12 s without movement. At 24 s check for a wall, nearby traffic and rear clearance before a brief reverse (up to 600 ms). Otherwise reissue only. Red lights reset the timer, and a queue behind a stopped driver delays these steps for up to 60 s. The 90 s stuck fallback remains.
-5. **Perception:** on-demand scene questions and conditional profile changes work in a first in-game run. Next, test follow-ups, multi-frame questions and `get_spatial` in game, then evaluate task success rate, latency and decision consistency.
+5. **Perception:** on-demand scene questions and conditional profile changes work in a first in-game run. See the [handoff](docs/HANDOFF.md) for the traffic evaluation and remaining gaps.
 
 ## Known issues
 

@@ -1,5 +1,9 @@
 # GTA5 AutoPilot
 
+**[AI 开发交接 · 2026-12-25](docs/HANDOFF.md)** · [自动测试与长跑](docs/AUTOTEST.md) · [视觉采集与评测](docs/VISION.md)
+
+当前分支支持随机长跑、路况采集、自动对话探索与视觉评测。218 项 Python 测试通过。下一步优先对照纯视觉与实测辅助模式，验证交通场景多帧判断。
+
 [English](README.md) | 简体中文
 
 GTA V Enhanced 多途经点导航原型，正在向「LLM 导航 Agent」推进：用户用自然语言说要去哪、怎么改行程，外部 Agent 解析成经过校验的地点序列，通过 TCP 交给 mod，由游戏原生 NPC AI 依次开过去，并对各种失败给出明确反馈。
@@ -33,7 +37,7 @@ GTA V Enhanced 多途经点导航原型，正在向「LLM 导航 Agent」推进�
   → agent/  外部 Python 进程，与游戏在同一台 Windows 上
        固定说法（停下 / 取消 / 继续 / 跳过 / 重试 / 到哪了）本地精确匹配，不经过模型
        其余交给云端 LLM（DeepSeek / Qwen，OpenAI 兼容接口，两家顺序回退）
-       模型只能从 5 个工具里选一个，只给地点 id；坐标由程序查 places.json
+       导航模型可按需调用 inspect_scene。路线只给地点 id，坐标由程序查询
        任何路线改动先复述、等用户确认
   → TCP 127.0.0.1:21556（协议 v2，每行一个 JSON）
   → C# mod：只做确定性执行，在游戏脚本线程里改队列、下发驾驶任务、上报事件
@@ -50,7 +54,7 @@ GTA V Enhanced 多途经点导航原型，正在向「LLM 导航 Agent」推进�
 
 ## 快速开始
 
-只需要 Python 3.9+，不用装依赖。
+文字导航可用 Python 3.9+。视觉模式的额外依赖见[视觉说明](docs/VISION.md)。
 
 ```bash
 # 测试（不需要游戏，不需要 key）
@@ -85,15 +89,15 @@ python -m agent.cli
 | `docs/` | `PROTOCOL.md` 协议约定、`AGENT.md` Agent 行为、`WINDOWS_SMOKE_TEST.md` Windows 验收表 |
 | `nlu_sidecar/` | 旧外部 NLU，待 `agent/` 实测后移除 |
 
-## 下一步
+## 其他待办
 
-按顺序，每步都要留下可复现的记录（日期、commit、版本、输入、预期、实际、日志位置、通过 / 失败 / 未测）。
+优先级见[交接文档](docs/HANDOFF.md)。每步留下可复现的记录（日期、commit、版本、输入、预期、实际、日志位置、通过 / 失败 / 未测）。
 
 1. **Mac，无需游戏**：重跑 `agent.eval` 确认 new-13 已修复；针对 Qwen 的失败用例（工具调用格式不稳、该追问时自行选点、改行程时丢站）调提示词。
 2. **驾驶验证**：在相同路线上对比四档速度、变道和等灯行为，复测 40 米范围内的静止计时。
-3. **Windows**：按 [docs/WINDOWS_SMOKE_TEST.md](docs/WINDOWS_SMOKE_TEST.md) 编译并跑 12 项验收，回传 `tools/logs/session-*.jsonl` 和 `%LOCALAPPDATA%\GTA5AutoPilot\GTA5AutoPilot.log`；用 `agent.capture` 采常用地点的坐标。
+3. **Windows**：按 [验收表](docs/WINDOWS_SMOKE_TEST.md) 在本机验证。仅分享脱敏结果，保留原始日志在本机。
 4. 模拟游戏端改为回放真实日志，让开发测试贴近真实行为。
-5. mod 内的阶梯恢复；`nlu_sidecar/` 下线。
+5. 复测排队计时和倒车脱困；`nlu_sidecar/` 下线。
 
 已知未处理：
 
@@ -106,7 +110,7 @@ python -m agent.cli
 本 README 是共享的状态入口，不依赖聊天历史。
 
 - Mac：整理需求、写代码与文档、跑不需要游戏的测试和评测，提交并推送。
-- Windows：先保护本机未提交的工作，再拉取；按验收表实测，把结果、日志和修复提交推送，并更新本页的完成范围与下一步。
+- Windows：先保护本机未提交的工作，再拉取；按验收表实测，把脱敏结果和修复提交推送，并更新本页的完成范围与下一步。
 - 不要提交 API key、Codex / Claude 配置、登录凭据或本地缓存。
 
 ### 2026-12-24 Windows 交接
