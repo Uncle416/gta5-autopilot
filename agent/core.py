@@ -13,7 +13,7 @@ import time
 
 from .perception import SceneTurn
 from .spatial import describe, snapshot
-from .nlu import Context, interpret, local_rule, queue_token, STYLES
+from .nlu import Context, interpret, local_rule, not_measured, queue_token, spell_out, STYLES
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 from gta_client import GameClient, GameConnectionError, NoAck  # noqa: E402
@@ -238,6 +238,7 @@ class Agent:
             ctx = self._context()
             # Rules first, under the lock: "停下" must never wait for a model.
             decision = local_rule(text, ctx)
+            text = spell_out(text, ctx, self.gaz)   # later turns must still know what "2" was
             self._remember("user", text)
             if decision is not None:
                 self._apply(decision, text)
@@ -293,7 +294,13 @@ class Agent:
             pending=pending.get("kind"),
             pending_option_ids=list(pending.get("option_ids") or []),
             scope_text=self._scope,
+            unavailable_ids={pid for pid in self.gaz.places if not self._can_drive_to(pid)},
         )
+
+    def _can_drive_to(self, pid):
+        """Placeholder coordinates are never used; reference ones only if the user allowed trial drives."""
+        place = self.gaz.get(pid) or {}
+        return bool(self.allow_unverified or place.get("verified") or (self.preview_places and place.get("approximate")))
 
     # ------------------------------------------------------------------
     # decisions
@@ -324,14 +331,16 @@ class Agent:
         # Anything else replaces a pending confirmation: an unconfirmed plan is never executed later.
         if self._pending and self._pending["kind"] == "confirm":
             self._scope = ""
-        self._pending = None
+        options, self._pending = (self._pending or {}).get("option_ids") or [], None
         if d.kind == "say":
             self._scope = ""
             self._say(d.text, remember=d.source != "vision")
         elif d.kind == "failed":
             self._say(d.text)
         elif d.kind == "clarify":
-            self._scope = "" if d.source == "vision" else (self._scope + " " + text).strip()
+            # Another question of the same request. Name what the last answer settled, so it is not asked again.
+            settled = [self.gaz.name(p) for p in d.stops or [] if p in options]
+            self._scope = "" if d.source == "vision" else " ".join([self._scope, text, *settled]).strip()
             self._pending = {"kind": "clarify", "option_ids": list(d.option_ids or [])}
             question = d.question
             if d.option_ids:
@@ -362,16 +371,14 @@ class Agent:
         new = list(d.stops)
         active = state.get("nav") != "idle"
 
-        unverified = [p for p in dict.fromkeys(new) if not p.startswith("@") and not self.gaz.get(p).get("verified")]
-        preview = [p for p in unverified if self.preview_places and self.gaz.get(p).get("approximate")]
-        if not self.allow_unverified:
-            unverified = [p for p in unverified if p not in preview]
-            if unverified:
-                names = "、".join(f"{self.gaz.name(p)}({p})" for p in unverified)
-                self._say(f"这些地点的坐标还没有在游戏里实测，我不会拿未经确认的坐标去导航：{names}。\n"
-                          "把车停到该地点路边后运行 `python -m agent.capture <id>` 采点即可。行程没有改动。")
-                self._scope = ""
-                return
+        places = [p for p in dict.fromkeys(new) if not p.startswith("@")]
+        refused = [p for p in places if not self._can_drive_to(p)]
+        if refused:
+            self._say(not_measured(f"{self.gaz.name(p)}({p})" for p in refused))
+            self._scope = ""
+            return
+        preview = [p for p in places if self.preview_places and not self.gaz.get(p).get("verified")
+                   and self.gaz.get(p).get("approximate")]
 
         def label(token):
             if token.startswith("@"):

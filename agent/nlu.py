@@ -36,7 +36,8 @@ def explicit_style(text):
 @dataclass
 class Decision:
     kind: str                       # route | clarify | control | say | confirm_yes | confirm_no | confirm_unsure | failed
-    stops: list = None              # route: the full remaining itinerary after the change (place ids / "@n")
+    stops: list = None              # route: the full remaining itinerary after the change (place ids / "@n");
+                                    # clarify: what the model proposed before the question came up
     question: str = None            # clarify
     option_ids: list = None         # clarify: candidate place ids, if the question is "which one?"
     action: str = None              # control: stop | continue | skip | retry | status
@@ -55,6 +56,7 @@ class Context:
     pending_option_ids: list = field(default_factory=list)
     drive_style: str = "standard"
     scope_text: str = ""                            # earlier user turns of the same unfinished request
+    unavailable_ids: set = field(default_factory=set)   # known places without usable coordinates
 
 
 # --------------------------------------------------------------------------
@@ -249,6 +251,18 @@ def parse_tool_call(message):
     return None, None
 
 
+def not_measured(names):
+    return ("这些地点的坐标还没有在游戏里实测，我不会拿未经确认的坐标去导航：" + "、".join(names) + "。\n"
+            "可以去掉这一站或换个地点。想去的话，先把车停到该地点路边，运行 `python -m agent.capture <id>` 采点。行程没有改动。")
+
+
+def which_one(term, options, left_out):
+    question = f"「{term}」有好几个，你要去哪一个？" if len(options) > 1 else f"「{term}」目前只有一个能去，要去这里吗？"
+    if left_out:
+        question += f"（另有 {left_out} 个没有实测坐标，暂时不能去）"
+    return Decision("clarify", question=question, option_ids=options, source="llm")
+
+
 def _validate(name, args, text, ctx, gazetteer):
     """Returns (Decision, None) or (None, feedback_for_the_model)."""
     style = args.get("drive_style")
@@ -284,7 +298,11 @@ def _validate(name, args, text, ctx, gazetteer):
         question = args.get("question")
         if not isinstance(question, str) or not question.strip():
             return None, "ask_user.question 不能为空"
-        options = [o for o in (args.get("options") or []) if isinstance(o, str) and gazetteer.get(o)]
+        known = [o for o in (args.get("options") or []) if isinstance(o, str) and gazetteer.get(o)]
+        options = [o for o in known if o not in ctx.unavailable_ids]
+        if known and not options:       # no answer to this question could lead anywhere
+            question = not_measured(f"{gazetteer.name(o)}({o})" for o in known)
+            return Decision("clarify", question=question, source="llm"), None
         return Decision("clarify", question=question.strip()[:200], option_ids=options, source="llm"), None
 
     if name != "propose_route":
@@ -309,41 +327,52 @@ def _validate(name, args, text, ctx, gazetteer):
     if len(cleaned) > MAX_STOPS:
         return Decision("clarify", question=f"一次最多 {MAX_STOPS} 站，你说的有 {len(cleaned)} 站，可以分几次说吗？", source="llm"), None
 
+    # Look at every new stop before asking anything. A stop that cannot be driven to comes first:
+    # otherwise the user answers all the questions and is refused at the end.
+    scope = (ctx.scope_text + " " + text).strip()
+    notes, questions, refused = [], [], []
+    for pid in dict.fromkeys(cleaned):
+        if pid in queue_tokens or pid in ctx.pending_option_ids:
+            continue
+        group = gazetteer.ambiguity_for(pid, scope)
+        if group is not None:
+            # Guard against "picked one at random": the user only named this stop by a generic word.
+            term = next((t for t in group["terms"] if norm(t) in norm(scope)), group["terms"][0])
+            usable = [c for c in group["candidates"] if c not in ctx.unavailable_ids]
+            if not usable:
+                refused += [f"{gazetteer.name(c)}({c})" for c in group["candidates"]]
+            elif not group.get("default") or pid in ctx.unavailable_ids:
+                questions.append(which_one(term, usable, len(group["candidates"]) - len(usable)))
+            elif pid == group["default"]:
+                notes.append(f"「{term}」按默认理解为{gazetteer.name(pid)}")
+            else:
+                notes.append(f"「{term}」理解为{gazetteer.name(pid)}（不是默认的{gazetteer.name(group['default'])}）")
+        elif pid in ctx.unavailable_ids:
+            refused.append(f"{gazetteer.name(pid)}({pid})")
+        elif not gazetteer.mentioned_literally(pid, scope):
+            notes.append(f"{gazetteer.name(pid)}是根据你的描述推断的")
+    if refused:
+        return Decision("clarify", question=not_measured(dict.fromkeys(refused)), stops=cleaned, source="llm"), None
+
     # Unknown places: never drop them silently, never run a partial route.
     if unresolved:
-        lines, option_ids = [], []
+        option_ids = []
         for phrase in unresolved[:3]:
-            near = [pid for pid in gazetteer.search(phrase) if pid not in option_ids]
-            option_ids += near
-            hint = "，相近的有：" + "、".join(gazetteer.name(p) for p in near) if near else ""
-            lines.append(f"我的地点库里没有「{phrase}」{hint}。")
-        lines.append("可以换个说法，或在游戏地图上选点。原行程没有改动。")
-        return Decision("clarify", question="\n".join(lines), option_ids=option_ids, source="llm"), None
+            near = gazetteer.same_kind(phrase) or gazetteer.search(phrase)
+            option_ids += [p for p in near if p not in option_ids and p not in ctx.unavailable_ids]
+        lines = [f"我的地点库里没有「{phrase}」。" for phrase in unresolved[:3]]
+        lines.append(("可以从下面选一个相近的，也可以" if option_ids else "可以")
+                     + "换个说法，或在游戏地图上选点。原行程没有改动。")
+        return Decision("clarify", question="\n".join(lines), option_ids=option_ids, stops=cleaned, source="llm"), None
 
     if not cleaned:
         if ctx.queue:
             return Decision("clarify", question="这样行程就空了。你是想取消全部行程吗？说「停下」即可取消。", source="llm"), None
         return Decision("clarify", question="我没听出要去哪里，可以直接说地点名，比如「先去赌场，再去天文台」。", source="llm"), None
 
-    # Guard against "picked one at random": a new stop that the user only named by a generic word.
-    scope = (ctx.scope_text + " " + text).strip()
-    old = queue_tokens
-    notes = []
-    for pid in cleaned:
-        if pid in old or pid.startswith("@") or pid in ctx.pending_option_ids:
-            continue
-        group = gazetteer.ambiguity_for(pid, scope)
-        if group is not None:
-            term = next((t for t in group["terms"] if norm(t) in norm(scope)), group["terms"][0])
-            if not group.get("default"):
-                return Decision("clarify", question=f"「{term}」有好几个，你要去哪一个？",
-                                option_ids=list(group["candidates"]), source="llm"), None
-            if pid == group["default"]:
-                notes.append(f"「{term}」按默认理解为{gazetteer.name(pid)}")
-            else:
-                notes.append(f"「{term}」理解为{gazetteer.name(pid)}（不是默认的{gazetteer.name(group['default'])}）")
-        elif not gazetteer.mentioned_literally(pid, scope):
-            notes.append(f"{gazetteer.name(pid)}是根据你的描述推断的")
+    if questions:
+        questions[0].stops = cleaned
+        return questions[0], None
     return Decision("route", stops=cleaned, notes=notes, drive_style=style, source="llm"), None
 
 
@@ -424,6 +453,14 @@ def fallback_parse(text, ctx, gazetteer, why):
 # Entry point
 # --------------------------------------------------------------------------
 
+def spell_out(text, ctx, gazetteer):
+    """"2" in answer to a numbered question -> that option's name."""
+    t = norm(text)
+    if ctx.pending == "clarify" and t.isdigit() and 1 <= int(t) <= len(ctx.pending_option_ids):
+        return gazetteer.name(ctx.pending_option_ids[int(t) - 1])
+    return text
+
+
 def interpret(text, ctx, gazetteer, llm, scene=None):
     """Never raises. Always returns a Decision."""
     text = (text or "").strip()
@@ -431,11 +468,7 @@ def interpret(text, ctx, gazetteer, llm, scene=None):
     if decision is not None:
         return decision
 
-    # "2" in answer to a numbered question -> the option's name
-    t = norm(text)
-    if ctx.pending == "clarify" and ctx.pending_option_ids and t.isdigit() and 1 <= int(t) <= len(ctx.pending_option_ids):
-        text = gazetteer.name(ctx.pending_option_ids[int(t) - 1])
-
+    text = spell_out(text, ctx, gazetteer)
     if scene and scene.explicit:
         return scene.inspect(trigger="shortcut")
 

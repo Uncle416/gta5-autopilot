@@ -115,6 +115,13 @@ class Gazetteer:
                     return True
         return False
 
+    def same_kind(self, phrase):
+        """'市中心便利店' is not a known place, but it is a convenience store: all of those, or []."""
+        for group in self.ambiguous:
+            if any(norm(phrase).endswith(norm(term)) for term in group["terms"]):
+                return list(group["candidates"])
+        return []
+
     def search(self, query, limit=4):
         """Closest place ids for a free-text name the user used. Never invents a match."""
         q = norm(query)

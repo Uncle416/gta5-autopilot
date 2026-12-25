@@ -454,6 +454,95 @@
      "why": "2026-12-24 21:44：不在词表里的同意，被模型改成了运动模式再问一遍。"
     }
    ]
+  },
+  {
+   "id": "several-open-questions",
+   "title": "一句话里有几处没说清，每处只问一次",
+   "why": "2026-12-25 12:04：便利店和回家来回追问五次，最后才说家的坐标没有实测，去不了。",
+   "start": "del_perro_pier",
+   "steps": [
+    {
+     "say": "去机场，然后去市中心便利店，最后回家",
+     "model": [
+      [
+       "propose_route",
+       {
+        "stops": [
+         "lsia",
+         "shop_seoul",
+         "michael_house"
+        ]
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "clarify",
+      "dest": "del_perro_pier",
+      "reply_has": [
+       "实测"
+      ],
+      "reply_lacks": [
+       "有好几个"
+      ]
+     }
+    },
+    {
+     "say": "那就不回家了，其他照旧",
+     "model": [
+      [
+       "propose_route",
+       {
+        "stops": [
+         "lsia"
+        ],
+        "unresolved": [
+         "市中心便利店"
+        ]
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "clarify",
+      "dest": "del_perro_pier",
+      "reply_has": [
+       "便利店",
+       "2. 小首尔便利店"
+      ],
+      "reply_lacks": [
+       "武器店"
+      ]
+     }
+    },
+    {
+     "say": "2",
+     "model": [
+      [
+       "propose_route",
+       {
+        "stops": [
+         "lsia",
+         "shop_seoul"
+        ]
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "confirm",
+      "dest": "del_perro_pier",
+      "reply_has": [
+       "洛圣都国际机场 → 小首尔便利店"
+      ]
+     }
+    },
+    {
+     "say": "好",
+     "expect": {
+      "phase": "done",
+      "dest": "lsia",
+      "nav": "driving"
+     }
+    }
+   ]
   }
  ]
 }
