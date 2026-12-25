@@ -12,6 +12,7 @@ from .core import Agent
 from .gazetteer import Gazetteer, norm
 from .llm import ask_qwen_url, chain_from_env, LLMError
 from .nlu import ask_llm, Context
+from .roam import road_points
 
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 PROMPT = '先去B点，再回A点'
@@ -162,7 +163,8 @@ def main():
     chain.on_attempt = attempt
     agent = Agent(gaz, chain if chain.providers else None, lambda s: print('\n导航> ' + s, flush=True),
                   log_path=str(folder / ('agent-' + stamp + '.jsonl')),
-                  confirm=True, reconnect=True, dwell_s=4, game_input=True, preview_places=True, vision=vision)
+                  confirm=True, reconnect=True, dwell_s=4, game_input=True, preview_places=True, vision=vision,
+                  road_points=road_points(folder))
     if save_scenes:
         collector = SceneCollector(vision, lambda: agent.client, FOLDER / stamp).start()
         print("行驶时会自动存图，位置", collector.folder)

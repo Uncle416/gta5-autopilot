@@ -22,7 +22,7 @@ GTA V Enhanced 多途经点导航原型，正在向「LLM 导航 Agent」推进�
 | 地点库 `agent/places.json`（81 个地点） | 有 | [30 个新增门店和加油站](docs/PLACES.md) 可在 Windows 确认后试导航，其他未实测占位点仍需采点 |
 | 嵌入式 NLU（LlamaSharp + GGUF） | 无 | 已删除，由 `agent/` 取代 |
 | `nlu_sidecar/`（旧的外部 NLU） | 有 | 将由 `agent/` 取代；已知 `extract_yes_no` 子串误判问题未修 |
-| 卡住后的分阶段脱困 | 初测未见明显问题，倒车空间判定仍需专项验证 | 红灯和终点 40 米内不触发早期脱困。正前方紧跟着有司机的停驶车辆时视为排队，最多多等 60 秒。原地约 12 秒重发驾驶任务，24 秒检查车头固定障碍、周围人车和后方空间，条件允许时短倒最多 0.6 秒，否则只重发任务。90 秒仍卡住则沿用原重试流程。 |
+| 卡住后的分阶段脱困 | 初测未见明显问题，倒车空间判定仍需专项验证 | 红灯和终点 40 米内不触发早期脱困。正前方紧跟着有司机的停驶车辆时视为排队，最多多等 120 秒。原地约 12 秒重发驾驶任务，24 秒检查车头固定障碍、周围人车和后方空间，条件允许时短倒最多 0.6 秒，否则只重发任务。90 秒（排队时 180 秒）仍卡住则沿用原重试流程。 |
 
 旧的 [PLAN.md](PLAN.md) 和 [phase1_status.md](phase1_rule_based/phase1_status.md) 只作历史参考，与本页冲突时以本页和当前源码为准。
 
@@ -91,7 +91,7 @@ python -m agent.cli
 
 1. **Mac，无需游戏**：重跑 `agent.eval` 确认 new-13 已修复；针对 Qwen 的失败用例（工具调用格式不稳、该追问时自行选点、改行程时丢站）调提示词。
 2. **驾驶验证**：在相同路线上对比四档速度、变道和等灯行为，复测 40 米范围内的静止计时。
-3. **Windows**：按 [docs/WINDOWS_SMOKE_TEST.md](docs/WINDOWS_SMOKE_TEST.md) 编译并跑 12 项验收，回传 `tools/logs/session-*.jsonl` 和 `scripts/GTA5AutoPilot.log`；用 `agent.capture` 采常用地点的坐标。
+3. **Windows**：按 [docs/WINDOWS_SMOKE_TEST.md](docs/WINDOWS_SMOKE_TEST.md) 编译并跑 12 项验收，回传 `tools/logs/session-*.jsonl` 和 `%LOCALAPPDATA%\GTA5AutoPilot\GTA5AutoPilot.log`；用 `agent.capture` 采常用地点的坐标。
 4. 模拟游戏端改为回放真实日志，让开发测试贴近真实行为。
 5. mod 内的阶梯恢复；`nlu_sidecar/` 下线。
 
@@ -168,6 +168,10 @@ python -m agent.cli
 1. 上车 → **Num0** 开启自动驾驶
 2. 到达途经点后自动刹停，屏幕提示 **Num1 继续 / Num2 停止**
 3. 到达最终目的地后自动停止
+
+### 随便逛逛
+
+不想选点时，说“随便逛逛”或“随机跑 10 个点”，确认后车会自己一站接一站开，见 [docs/AUTOTEST.md](docs/AUTOTEST.md)。
 
 ### Num6 对话
 

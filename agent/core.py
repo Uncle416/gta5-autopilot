@@ -7,13 +7,15 @@ results are applied only if no newer user input arrived in the meantime (self._e
 """
 import json
 import os
+import random
 import sys
 import threading
 import time
 
 from .perception import SceneTurn
+from .roam import choose
 from .spatial import describe, snapshot
-from .nlu import Context, interpret, local_rule, not_measured, queue_token, spell_out, STYLES
+from .nlu import Context, Decision, interpret, local_rule, not_measured, queue_token, spell_out, STYLES
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 from gta_client import GameClient, GameConnectionError, NoAck  # noqa: E402
@@ -40,8 +42,11 @@ class Agent:
     def __init__(self, gazetteer, llm, say, host="127.0.0.1", port=21556, log_path=None,
                  allow_unverified=False, confirm=True, auto_continue=True, dwell_s=3.0,
                  max_auto_retry=1, async_llm=True, reconnect=True, ack_timeout=3.0, game_input=False,
-                 preview_places=False, vision=None):
+                 preview_places=False, vision=None, road_points=()):
         self.vision = vision
+        self.road_points = list(road_points)    # known good places to stop, for drives without a destination
+        self._roam_number = 0
+        self._optional = set()          # stops the agent chose itself; one that cannot be reached is skipped
         self._scene_memory = None
         self._num6_retry_at = None
         self.game_input = game_input
@@ -371,6 +376,36 @@ class Agent:
         elif d.kind == "route":
             d.drive_style = style
             self._propose(d)
+        elif d.kind == "roam":
+            self._scope = ""
+            self._roam(d)
+
+    def _roam(self, d):
+        """The user has no destination: pick stops at random and offer them like any other trip."""
+        state, problem = self._game_state()
+        if state is None:
+            self._say(problem + " 行程没有改动。")
+            return
+        here, queued = [state["pos"][k] for k in "xyz"], {s.get("id") for s in state.get("queue") or []}
+        shops = {(p["x"], p["y"], p["z"]): pid for pid, p in self.gaz.places.items()
+                 if self._can_drive_to(pid) and pid not in queued and p.get("category") != "随机"}
+        # Forget the points of earlier drives, except those the car is still heading for.
+        places = {pid: p for pid, p in self.gaz.places.items() if p.get("category") != "随机" or pid in queued}
+        stops = []
+        for point in choose(here, [*self.road_points, *shops], d.count, random):
+            pid = shops.get(point)
+            if pid is None:
+                self._roam_number += 1
+                pid = f"roam{self._roam_number}"
+                places[pid] = dict(zip("xyz", point), id=pid, name=f"随机点{self._roam_number}", aliases=[],
+                                   category="随机", verified=True)
+            stops.append(pid)
+        if not stops:
+            self._say("附近没有我认识的路边点，暂时没法随机选站。行程没有改动。")
+            return
+        self.gaz.places = places        # replaced as a whole: a model call may be reading the old table
+        self._propose(Decision("route", stops=stops, drive_style=d.drive_style, source="roam",
+                               notes=[f"我随机选了 {len(stops)} 站，到站后自动继续；开不到的站重试一次后跳过"]))
 
     def _add_style(self, d, waiting):
         """"开快点" while a trip is still being arranged belongs to that trip. False if there is none."""
@@ -466,7 +501,8 @@ class Agent:
         if preview:
             summary += "\n试导航：" + "、".join(label(p) for p in preview) + "。坐标未实测，可能只能到附近。"
         plan = {"mode": mode, "new": new, "old": old_tokens, "added": added if mode == "append" else None,
-                "drive_style": d.drive_style, "summary": summary, "wild_now": state.get("drive_style") == "wild"}
+                "drive_style": d.drive_style, "summary": summary, "wild_now": state.get("drive_style") == "wild",
+                "optional": set(new) if d.source == "roam" else self._optional & set(new)}
         if preview or self.confirm or d.source == "fallback" or d.drive_style:
             self._ask(plan)
         else:
@@ -536,6 +572,8 @@ class Agent:
 
         self._pending = None
         self._scope = ""
+        if plan["mode"] == "replace":
+            self._optional = plan["optional"]
         self._unconfirmed = None
         self.mission_id = ack.get("mission_id") or sent_mission
         self._say("好的，已下发。" if plan["mode"] == "replace" else "好的，已追加。")
@@ -707,6 +745,11 @@ class Agent:
                 if ack is None or not ack.get("ok"):
                     self._say("自动重试没有成功。" + (problem or ERROR_TEXT.get(ack.get("error"), str(ack.get("error"))))
                               + " 可以说「重试」「跳过」或「停下」。")
+            elif mine and (ev.get("stop") or {}).get("id") in self._optional:
+                self._say(f"还是开不到{stop}。这是随机选的站，我跳过它。")
+                ack, problem = self._request("skip", mission_id=ev.get("mission_id"))
+                if ack is None or not ack.get("ok"):
+                    self._say("没能跳过。" + (problem or "") + " 可以说「重试」「跳过」或「停下」。")
             else:
                 tried = f"又卡住了，已重试 {retries} 次，我不再自动重试" if retries else "卡住了（很久没有移动）"
                 self._say(f"去{stop}的路上{tried}。"

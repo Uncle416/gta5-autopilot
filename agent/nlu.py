@@ -35,13 +35,15 @@ def explicit_style(text):
 
 @dataclass
 class Decision:
-    kind: str                       # route | clarify | control | say | confirm_yes | confirm_no | confirm_unsure | failed
+    kind: str                       # route | roam | clarify | control | style | say | failed |
+                                    # confirm_yes | confirm_no | confirm_unsure
     stops: list = None              # route: the full remaining itinerary after the change (place ids / "@n");
                                     # clarify: the stops that this answer settled
     question: str = None            # clarify
     option_ids: list = None         # clarify: candidate place ids, if the question is "which one?"
     action: str = None              # control: stop | continue | skip | retry | status
     text: str = None                # say / failed
+    count: int = None               # roam: how many stops
     notes: list = field(default_factory=list)   # things the user should see next to the plan
     drive_style: str = None
     source: str = "rule"            # rule | llm | fallback
@@ -89,6 +91,15 @@ def agrees(text):
     return bool(parts) and all(p in AGREE for p in parts)
 
 
+COUNT = "[0-9]+|[一二两三四五六七八九十]"
+ROAM = re.compile(f"(?:随机|随便)[逛转跑开走选兜]+[图风点]?(?:({COUNT}|几)个?(?:点|站|地方)?)?吧?")
+ROAM_STOPS = 8
+
+
+def to_number(digits):
+    return int(digits) if digits.isdecimal() else " 一二三四五六七八九十".find(digits.replace("两", "二"))
+
+
 def local_rule(text, ctx):
     t = norm(text)
     if not t:
@@ -104,6 +115,10 @@ def local_rule(text, ctx):
         return Decision("say", text="现在没有等你确认的操作，需要什么可以直接说。")
     if t in CANCEL_WORD:
         return Decision("control", action="stop")
+    roam = ROAM.fullmatch(t)
+    if roam:
+        count = to_number(roam.group(1)) if roam.group(1) not in (None, "几") else ROAM_STOPS
+        return Decision("roam", count=min(max(count, 1), MAX_STOPS))
     if t in RETRY:
         return Decision("control", action="retry")
     if t in SKIP:
@@ -131,6 +146,11 @@ TOOLS = [
             "stops": {"type": "array", "items": {"type": "string"}, "description": "地点 id 列表，只能用地点表或当前队列里的 id"},
             "unresolved": {"type": "array", "items": {"type": "string"}, "description": "用户提到、但地点表里没有的地点原话"},
         }, "required": ["stops"]}}},
+    {"type": "function", "function": {
+        "name": "roam",
+        "description": "用户没有目的地，想随便逛逛、兜风，或让你自己随机选点。由程序挑选路边的点。",
+        "parameters": {"type": "object", "properties": {
+            "count": {"type": "integer", "description": "站数，用户没说就省略"}, "drive_style": STYLE_ARG}}}},
     {"type": "function", "function": {
         "name": "ask_user",
         "description": "指令有歧义、自相矛盾或信息不足时向用户提问，不要猜。",
@@ -267,7 +287,7 @@ def _validate(name, args, text, ctx, gazetteer):
     """Returns (Decision, None) or (None, feedback_for_the_model)."""
     style = args.get("drive_style")
     if name == "set_style" or "drive_style" in args:
-        if not isinstance(style, str) or style not in STYLES or name not in ("set_style", "propose_route"):
+        if not isinstance(style, str) or style not in STYLES or name not in ("set_style", "propose_route", "roam"):
             return None, "只能指定四种预设驾驶风格。"
         if style == "wild" and (not WILD.search(text) or re.search("不|别|取消|禁止|遵守", text)):
             return None, "未明确要求狂野模式，不能开启，也不要询问是否开启。想开快点用 sport。"
@@ -275,6 +295,10 @@ def _validate(name, args, text, ctx, gazetteer):
         if args.get("stops"):
             return None, "包含目的地时请使用 propose_route。"
         return Decision("style", drive_style=style, source="llm"), None
+    if name == "roam":
+        count = args.get("count")
+        count = count if isinstance(count, int) and not isinstance(count, bool) else ROAM_STOPS
+        return Decision("roam", count=min(max(count, 1), MAX_STOPS), drive_style=style, source="llm"), None
     if name == "answer_plan":
         if ctx.pending != "confirm" or not isinstance(args.get("agree"), bool):
             return None, "现在没有等待答复的方案。"
@@ -306,7 +330,7 @@ def _validate(name, args, text, ctx, gazetteer):
         return Decision("clarify", question=question.strip()[:200], option_ids=options, source="llm"), None
 
     if name != "propose_route":
-        return None, "只能调用 propose_route / ask_user / control / say 之一"
+        return None, "只能调用 propose_route / roam / ask_user / control / say 之一"
 
     stops = args.get("stops")
     unresolved = args.get("unresolved") or []
@@ -462,15 +486,14 @@ def fallback_parse(text, ctx, gazetteer, why):
 # Entry point
 # --------------------------------------------------------------------------
 
-NUMBER = re.compile("(?:选|要|就|去)?第?([0-9]+|[一二两三四五六七八九十])(?:个|号|家)?(?:吧)?")
+NUMBER = re.compile(f"(?:选|要|就|去)?第?({COUNT})(?:个|号|家)?(?:吧)?")
 
 
 def spell_out(text, ctx, gazetteer):
     """"2", "第二个" or "小首尔那家" in answer to a question -> that option's name."""
     match = NUMBER.fullmatch(norm(text))
     if ctx.pending == "clarify" and match:
-        digits = match.group(1)
-        number = int(digits) if digits.isdecimal() else " 一二三四五六七八九十".find(digits.replace("两", "二"))
+        number = to_number(match.group(1))
         if 1 <= number <= len(ctx.pending_option_ids):
             return gazetteer.name(ctx.pending_option_ids[number - 1])
     if ctx.pending == "clarify" and ctx.pending_option_ids:
