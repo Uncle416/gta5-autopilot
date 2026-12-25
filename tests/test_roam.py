@@ -163,7 +163,8 @@ class Drive(OnGrid):
         self.wait_said("所有站点都已到达")
         self.assertEqual(len([s for s in self.said if s.startswith("已到达")]), 4)
         a.submit("随便逛逛")                                     # and again from there
-        self.assertEqual(len([p for p in self.gaz.places if p.startswith("roam")]), 8)
+        self.wait_until(lambda: len([s for s in self.said if "确认吗" in s]) == 2)
+        self.assertIn("随机选了 8 站", self.said[-1])           # known places among them do not count as random points
 
     def test_the_model_can_choose_it_too(self):
         a = self.make(tool("roam", count=3, drive_style="comfort"))
