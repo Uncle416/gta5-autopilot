@@ -4,7 +4,7 @@ Windows 扩展更新于 2026-12-24。
 
 - register_agent 注册唯一 Num6 客户端，接收 user_input 和 chat_closed。agent_reply 的 phase 可为 confirm、clarify、done 或 notice。
 - set_style 或 set_route 的 drive_style 可选 comfort、standard、sport、wild。单独切换风格不替换队列。非法值返回 invalid_style。
-- 状态里的 protected 为 true 表示本车和玩家此刻无敌、不会被拉下车。它跟随 autopilot 开关，关闭后恢复游戏默认值，会覆盖其他修改器设的无敌。
+- 状态里的 protected 为 true 表示本车和玩家此刻无敌、不会被拉下车，通缉也会被清掉。它跟随 autopilot 开关，关闭后恢复游戏默认值，会覆盖其他修改器设的无敌。
 - 状态新增 drive_style、target_kmh、drive_flags、at_light 和 near_parked_ms，保留旧 style 数值。queuing 为 true 表示正排在停驶车辆后面，暂缓脱困步骤（最多 120 秒；排队时 180 秒没有位移才算卡住，其他情况仍是 90 秒）。40 米内连续停稳 18 秒才触发就近到达，等红灯、起步或离开范围会重置计时。
 
 ## 传输
@@ -64,7 +64,7 @@ Windows 扩展更新于 2026-12-24。
 | `start` | 队列非空，玩家在车内 | 从第一站出发；若任务被热键暂停（Num0 关闭），则恢复 |
 | `continue` | `waiting` | 中途站停靠后前往下一站 |
 | `retry` | `stuck` | 对当前站重新下发驾驶任务 |
-| `skip` | 队列非空 | 放弃当前目标站，前往下一站；没有下一站则任务结束 |
+| `skip` | 队列非空 | 放弃当前目标站，前往下一站；没有下一站则任务结束。带 `"rescue": true` 且当前是 stuck 时，先把车挪到附近空着的路面并修好，发出 `rescued` |
 | `stop` | 任意 | 停车并清空队列，幂等 |
 
 ### 旧版兼容
@@ -104,6 +104,7 @@ Windows 扩展更新于 2026-12-24。
 | `leg_started` | `stop`, `retry`（第几次重试，0 表示首次）, `remaining` | 开始驶向某一站 |
 | `arrived` | `stop`, `near`, `dist_m`, `final`, `next` | 车已停稳。`near: true` 表示没进入到达半径，但已在目标 40 米内停住无法更近 |
 | `stuck` | `stop`, `dist_m`, `stationary_ms`, `retries` | 远离目标且长时间没有位移，mod 已停止驾驶任务，等待 `retry` / `skip` / `stop` |
+| `rescued` | `ok` | 跳过卡住的一站前挪过车；`ok` 为 false 表示附近没有空路面，车没动 |
 | `skipped` | `stop`, `remaining` | 某一站被跳过 |
 | `blocked` | `reason`（`no_vehicle` / `vehicle_destroyed` / `player_dead`） | 行驶中前置条件丢失，任务保留并暂停 |
 | `unblocked` | 无 | 前置条件恢复，mod 会重新下发驾驶任务 |

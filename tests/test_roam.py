@@ -4,11 +4,12 @@ import math
 import random
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from agent.nlu import Context, local_rule  # noqa: E402
+from agent.nlu import Context, ENDLESS, local_rule  # noqa: E402
 from agent.roam import CELL, FAR, NEAR, choose, road_points  # noqa: E402
 from tests.test_agent import AgentTest, tool  # noqa: E402
 
@@ -48,6 +49,14 @@ class Phrases(unittest.TestCase):
         for text in ("随便", "随便看看", "随便找个加油站", "随机点3", "先去机场再随便逛逛"):
             self.assertIsNone(local_rule(text, Context()), text)
 
+    def test_long_drives(self):
+        for text, minutes in {"一直跑": ENDLESS, "不停地跑": ENDLESS, "随机跑3个小时": 180, "跑一个半小时": 90,
+                              "自动跑半小时": 30, "随机跑30分钟": 30, "随便逛逛": None}.items():
+            decision = local_rule(text, Context())
+            self.assertEqual((decision.kind, decision.minutes), ("roam", minutes), text)
+        for text in ("跑", "自动开", "一直开快点", "跑两个"):
+            self.assertIsNone(local_rule(text, Context()), text)
+
 
 class Drive(AgentTest):
     agent_kwargs = {"road_points": GRID, "allow_unverified": False}
@@ -71,6 +80,80 @@ class Drive(AgentTest):
         self.assertIn("舒适", line)
 
 
+class LongDrive(AgentTest):
+    agent_kwargs = {"road_points": GRID, "allow_unverified": False}
+
+    def start(self, text="一直跑"):
+        a = self.make()
+        a.submit(text)
+        self.wait_said("确认吗")
+        a.submit("好")
+        return a
+
+    def batches(self):
+        return len([s for s in self.said if s.startswith("接着随机选了")])
+
+    def wait_until(self, condition, seconds=6):
+        deadline = time.monotonic() + seconds
+        while not condition() and time.monotonic() < deadline:
+            time.sleep(.02)
+        self.assertTrue(condition(), "\n".join(self.said[-12:]))
+
+    def test_goes_on_until_the_user_stops_it(self):
+        a = self.start()
+        self.wait_until(lambda: self.batches() >= 3)
+        self.assertNeverSaid("全部行程结束")
+        self.assertLess(len(a.gaz.places), 81 + 30)     # points of finished batches are forgotten
+        a.submit("停下")
+        self.wait_said("已停止")
+        time.sleep(.3)
+        done = len(self.said)
+        time.sleep(.3)
+        self.assertEqual((len(self.said), self.game.nav, a._roam_until), (done, "idle", None))
+
+    def test_ends_with_the_last_stop_when_the_time_is_up(self):
+        a = self.start("随机跑2个小时")
+        self.assertIn("共约 2 小时", self.wait_said("确认吗"))
+        self.wait_until(lambda: self.batches() >= 1)
+        a._roam_until = time.monotonic()
+        self.wait_said("时间到了")
+        self.wait_said("全部行程结束")
+
+    def test_another_route_ends_it(self):
+        a = self.start()
+        self.wait_until(lambda: self.batches() >= 1)
+        a.llm.replies.append(tool("propose_route", stops=["lsia"]))
+        a.submit("改去机场")
+        a.submit("好")
+        self.assertIsNone(a._roam_until)
+
+    def test_a_batch_that_got_lost_is_added_after_the_last_stop(self):
+        a = self.start()
+        request, lost = a._request, []
+        def lossy(type_, **fields):
+            if fields.get("mode") == "append" and not lost:
+                lost.append(fields)
+                return None, "没有回执。"
+            return request(type_, **fields)
+        a._request = lossy
+        self.wait_said("没能接上下一批")
+        self.wait_until(lambda: self.batches() >= 2)
+
+    def test_a_car_left_standing_is_sent_on(self):
+        self.agent_kwargs = dict(self.agent_kwargs, auto_continue=False)
+        a = self.start()
+        self.wait_said("说「继续」前往")
+        a._halted_at = time.monotonic() - 60
+        self.wait_said("我再发一次指令")
+        self.wait_until(lambda: len([s for s in self.said if s.startswith("正在前往")]) >= 2)
+
+    def test_the_model_can_set_the_time(self):
+        a = self.make(tool("roam", minutes=100000))
+        a.submit("我去睡觉了，你自己开到天亮")
+        self.assertIn("直到你说「停下」", self.wait_said("确认吗"))
+        self.assertIsNone(a._roam_until)                # nothing starts before the confirmation
+
+
 class FarFromEverything(AgentTest):
     game_kwargs = {"start_pos": (90000.0, 0.0, 30.0)}
     agent_kwargs = {"road_points": GRID}
@@ -90,7 +173,8 @@ class StuckOnTheWay(AgentTest):
         a = self.make()
         a.submit("随机跑3个点")
         a.submit("好")
-        self.wait_said("我跳过它")
+        self.wait_said("跳过它")
+        self.wait_said("车已经挪回路上")
         self.assertIn("1 站是跳过的", self.wait_said("全部行程结束"))
         self.assertNeverSaid("你来决定")
 

@@ -44,6 +44,7 @@ class Decision:
     action: str = None              # control: stop | continue | skip | retry | status
     text: str = None                # say / failed
     count: int = None               # roam: how many stops
+    minutes: int = None             # roam: keep choosing new stops for this long
     notes: list = field(default_factory=list)   # things the user should see next to the plan
     drive_style: str = None
     source: str = "rule"            # rule | llm | fallback
@@ -94,6 +95,8 @@ def agrees(text):
 COUNT = "[0-9]+|[一二两三四五六七八九十]"
 ROAM = re.compile(f"(?:随机|随便)[逛转跑开走选兜]+[图风点]?(?:({COUNT}|几)个?(?:点|站|地方)?)?吧?")
 ROAM_STOPS = 8
+LONG_ROAM = re.compile(f"(?:随机|随便|自动|一直|不停|循环|地)*[逛转跑开走]+图?(?:({COUNT}|半)个?(半小时|小时|钟头|分钟))?吧?")
+ENDLESS = 24 * 60           # minutes; "until I say stop"
 
 
 def to_number(digits):
@@ -119,6 +122,13 @@ def local_rule(text, ctx):
     if roam:
         count = to_number(roam.group(1)) if roam.group(1) not in (None, "几") else ROAM_STOPS
         return Decision("roam", count=min(max(count, 1), MAX_STOPS))
+    long = LONG_ROAM.fullmatch(t)
+    if long and long.group(1):
+        amount = .5 if long.group(1) == "半" else to_number(long.group(1))
+        minutes = amount if long.group(2) == "分钟" else amount * 60 + 30 * (long.group(2) == "半小时")
+        return Decision("roam", count=ROAM_STOPS, minutes=min(max(int(minutes), 1), ENDLESS))
+    if long and re.search("一直|不停|循环", t):
+        return Decision("roam", count=ROAM_STOPS, minutes=ENDLESS)
     if t in RETRY:
         return Decision("control", action="retry")
     if t in SKIP:
@@ -150,7 +160,9 @@ TOOLS = [
         "name": "roam",
         "description": "用户没有目的地，想随便逛逛、兜风，或让你自己随机选点。由程序挑选路边的点。",
         "parameters": {"type": "object", "properties": {
-            "count": {"type": "integer", "description": "站数，用户没说就省略"}, "drive_style": STYLE_ARG}}}},
+            "count": {"type": "integer", "description": "站数，用户没说就省略"},
+            "minutes": {"type": "integer", "description": f"用户要求跑多久，单位分钟；要一直跑就填 {ENDLESS}；没提时间就省略"},
+            "drive_style": STYLE_ARG}}}},
     {"type": "function", "function": {
         "name": "ask_user",
         "description": "指令有歧义、自相矛盾或信息不足时向用户提问，不要猜。",
@@ -298,7 +310,10 @@ def _validate(name, args, text, ctx, gazetteer):
     if name == "roam":
         count = args.get("count")
         count = count if isinstance(count, int) and not isinstance(count, bool) else ROAM_STOPS
-        return Decision("roam", count=min(max(count, 1), MAX_STOPS), drive_style=style, source="llm"), None
+        minutes = args.get("minutes")
+        minutes = min(minutes, ENDLESS) if isinstance(minutes, int) and minutes > 0 and minutes is not True else None
+        return Decision("roam", count=min(max(count, 1), MAX_STOPS), minutes=minutes, drive_style=style,
+                        source="llm"), None
     if name == "answer_plan":
         if ctx.pending != "confirm" or not isinstance(args.get("agree"), bool):
             return None, "现在没有等待答复的方案。"

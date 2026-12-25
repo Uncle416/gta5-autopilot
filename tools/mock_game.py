@@ -247,6 +247,8 @@ class MockGame:
             if not self.queue:
                 return self._nack(cid, rid, "empty_queue", "cannot skip")
             was_active = self.nav != "idle"
+            if obj.get("rescue") is True and self.nav == "stuck":
+                self._emit("rescued", ok=True)
             skipped = self.queue.pop(0)
             self.skipped += 1
             self._emit("skipped", stop=self._stop_json(skipped), remaining=len(self.queue))

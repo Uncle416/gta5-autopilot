@@ -15,7 +15,7 @@ import time
 from .perception import SceneTurn
 from .roam import choose
 from .spatial import describe, snapshot
-from .nlu import Context, Decision, interpret, local_rule, not_measured, queue_token, spell_out, STYLES
+from .nlu import Context, Decision, ENDLESS, interpret, local_rule, not_measured, queue_token, ROAM_STOPS, spell_out, STYLES
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 from gta_client import GameClient, GameConnectionError, NoAck  # noqa: E402
@@ -47,6 +47,8 @@ class Agent:
         self.road_points = list(road_points)    # known good places to stop, for drives without a destination
         self._roam_number = 0
         self._optional = set()          # stops the agent chose itself; one that cannot be reached is skipped
+        self._roam_until = None         # a long random drive: keep adding stops until this time
+        self._halted_at = None          # since when that drive has been standing at a stop or stuck
         self._scene_memory = None
         self._num6_retry_at = None
         self.game_input = game_input
@@ -386,13 +388,29 @@ class Agent:
         if state is None:
             self._say(problem + " 行程没有改动。")
             return
-        here, queued = [state["pos"][k] for k in "xyz"], {s.get("id") for s in state.get("queue") or []}
+        stops = self._random_stops([state["pos"][k] for k in "xyz"], state.get("queue"), d.count)
+        if not stops:
+            self._say("附近没有我认识的路边点，暂时没法随机选站。行程没有改动。")
+            return
+        note = f"我随机选了 {len(stops)} 站，到站后自动继续；开不到的站重试一次后跳过"
+        if d.minutes:
+            hours = f"{d.minutes / 60:.1f}".removesuffix(".0")
+            note = (f"先随机选 {len(stops)} 站，快跑完时自动接着选，"
+                    + ("直到你说「停下」" if d.minutes >= ENDLESS else
+                       f"共约 {hours + ' 小时' if d.minutes >= 60 else str(d.minutes) + ' 分钟'}，说「停下」可以提前结束")
+                    + "；开不到的站重试一次，再不行就把车挪回路上并跳过")
+        self._propose(Decision("route", stops=stops, minutes=d.minutes, drive_style=d.drive_style, source="roam",
+                               notes=[note]))
+
+    def _random_stops(self, here, queue, count):
+        """Ids of up to `count` stops, each a short drive from the one before. New points join the place table."""
+        queued = {s.get("id") for s in queue or []}
         shops = {(p["x"], p["y"], p["z"]): pid for pid, p in self.gaz.places.items()
                  if self._can_drive_to(pid) and pid not in queued and p.get("category") != "随机"}
         # Forget the points of earlier drives, except those the car is still heading for.
         places = {pid: p for pid, p in self.gaz.places.items() if p.get("category") != "随机" or pid in queued}
         stops = []
-        for point in choose(here, [*self.road_points, *shops], d.count, random):
+        for point in choose(here, [*self.road_points, *shops], count, random):
             pid = shops.get(point)
             if pid is None:
                 self._roam_number += 1
@@ -400,12 +418,24 @@ class Agent:
                 places[pid] = dict(zip("xyz", point), id=pid, name=f"随机点{self._roam_number}", aliases=[],
                                    category="随机", verified=True)
             stops.append(pid)
-        if not stops:
-            self._say("附近没有我认识的路边点，暂时没法随机选站。行程没有改动。")
-            return
         self.gaz.places = places        # replaced as a whole: a model call may be reading the old table
-        self._propose(Decision("route", stops=stops, drive_style=d.drive_style, source="roam",
-                               notes=[f"我随机选了 {len(stops)} 站，到站后自动继续；开不到的站重试一次后跳过"]))
+        return stops
+
+    def _roam_on(self, last):
+        """The last stop of a long random drive is coming up: add the next ones now, so the trip never ends."""
+        if time.monotonic() >= self._roam_until:
+            self._roam_until = None
+            self._say("时间到了，这是最后一站。")
+            return
+        stops = self._random_stops([last[k] for k in "xyz"], [last], ROAM_STOPS)
+        ack, problem = (None, "附近没有我认识的路边点。") if not stops else self._request(
+            "set_route", mode="append", autostart=True, mission_id=self.mission_id,
+            stops=[self.gaz.stop(s) for s in stops])
+        if ack and ack.get("ok"):
+            self._optional |= set(stops)
+            self._say(f"接着随机选了 {len(stops)} 站。")
+        else:       # tried again at the next event of this last leg, if there is one
+            self._say("没能接上下一批随机站。" + (problem or str(ack.get("error"))))
 
     def _add_style(self, d, waiting):
         """"开快点" while a trip is still being arranged belongs to that trip. False if there is none."""
@@ -502,7 +532,7 @@ class Agent:
             summary += "\n试导航：" + "、".join(label(p) for p in preview) + "。坐标未实测，可能只能到附近。"
         plan = {"mode": mode, "new": new, "old": old_tokens, "added": added if mode == "append" else None,
                 "drive_style": d.drive_style, "summary": summary, "wild_now": state.get("drive_style") == "wild",
-                "optional": set(new) if d.source == "roam" else self._optional & set(new)}
+                "optional": set(new) if d.source == "roam" else self._optional & set(new), "minutes": d.minutes}
         if preview or self.confirm or d.source == "fallback" or d.drive_style:
             self._ask(plan)
         else:
@@ -574,6 +604,7 @@ class Agent:
         self._scope = ""
         if plan["mode"] == "replace":
             self._optional = plan["optional"]
+            self._roam_until = time.monotonic() + plan["minutes"] * 60 if plan["minutes"] else None
         self._unconfirmed = None
         self.mission_id = ack.get("mission_id") or sent_mission
         self._say("好的，已下发。" if plan["mode"] == "replace" else "好的，已追加。")
@@ -653,6 +684,7 @@ class Agent:
                     if ev is None:
                         if client.connected:
                             self._check_heartbeat(client)
+                            self._keep_roaming(client.last_state or {})
                             continue
                         ev = {"type": "event", "event": "disconnected"}
                     self._on_event(ev, client)
@@ -660,6 +692,18 @@ class Agent:
                 self._say(f"（处理游戏事件时出错：{type(e).__name__}: {e}）", remember=False)
             if ev and ev.get("event") == "disconnected":
                 return
+
+    def _keep_roaming(self, state):
+        """Nobody watches a long drive, so a lost command or event must not end it."""
+        halted = {"waiting": "continue", "stuck": "skip"}.get(state.get("nav"))
+        if not (self._roam_until and halted and state.get("mission_id") == self.mission_id):
+            self._halted_at = None
+            return
+        self._halted_at = self._halted_at or time.monotonic()
+        if time.monotonic() - self._halted_at > self.dwell_s + 30:
+            self._halted_at = None
+            self._say("车停了一会儿没有继续，我再发一次指令。")
+            self._request(halted, mission_id=self.mission_id, **({"rescue": True} if halted == "skip" else {}))
 
     def _check_heartbeat(self, client):
         """Heartbeat silence with the socket still up means the script thread is not ticking."""
@@ -724,6 +768,9 @@ class Agent:
             left = ev.get("remaining")
             self._say(f"{'第 ' + str(retry) + ' 次重试，' if retry else ''}正在前往{stop}"
                       + (f"（包括这站还剩 {left} 站）。" if left else "。"))
+            target = self.gaz.get((ev.get("stop") or {}).get("id"))
+            if mine and self._roam_until and left == 1 and target:
+                self._roam_on(target)
         elif name == "arrived":
             near = f"附近（离目标点约 {ev.get('dist_m', 0):.0f} 米，车开不到更近的位置）" if ev.get("near") else ""
             if ev.get("final"):
@@ -746,8 +793,8 @@ class Agent:
                     self._say("自动重试没有成功。" + (problem or ERROR_TEXT.get(ack.get("error"), str(ack.get("error"))))
                               + " 可以说「重试」「跳过」或「停下」。")
             elif mine and (ev.get("stop") or {}).get("id") in self._optional:
-                self._say(f"还是开不到{stop}。这是随机选的站，我跳过它。")
-                ack, problem = self._request("skip", mission_id=ev.get("mission_id"))
+                self._say(f"还是开不到{stop}。这是随机选的站，我把车挪回路上，跳过它。")
+                ack, problem = self._request("skip", mission_id=ev.get("mission_id"), rescue=True)
                 if ack is None or not ack.get("ok"):
                     self._say("没能跳过。" + (problem or "") + " 可以说「重试」「跳过」或「停下」。")
             else:
@@ -764,11 +811,21 @@ class Agent:
             self._say("自动驾驶被游戏内热键关闭了，行程保留。按小键盘 0 或说「继续」恢复。")
         elif name == "resumed":
             self._say("自动驾驶已恢复。")
+        elif name == "rescued":
+            self._say("车已经挪回路上。" if ev.get("ok") else "附近没找到空的路面，车留在原地。")
         elif name == "mission_completed":
+            last = (client.last_state or {}).get("pos")
+            if mine and last and self._roam_until and time.monotonic() < self._roam_until:
+                self._roam_on(last)     # the next batch did not get through earlier
+                return
+            if mine:
+                self._roam_until = None
             skipped = ev.get("skipped") or 0
             self._say("全部行程结束。" + (f"其中有 {skipped} 站是跳过的，没有到达。" if skipped else "所有站点都已到达。"))
         elif name == "cancelled":
             reason = ev.get("reason")
+            if mine:
+                self._roam_until = None
             if reason == "hotkey":
                 self._say("行程在游戏里被热键取消了。")
             # "replaced" / "stop" follow a request that was already answered in the conversation.

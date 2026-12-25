@@ -13,7 +13,7 @@ from .spatial import snapshot
 
 FOLDER = Path(__file__).resolve().parents[1] / "tools" / "scenes"
 INTERVAL_S = 20
-LIMIT = 300                 # per session, roughly 60 MB
+LIMIT = 1000                # per session, roughly 120 MB; enough for five and a half hours
 STATE_FIELDS = ("nav", "autopilot", "drive_style", "speed_mps", "queuing")
 
 

@@ -38,6 +38,14 @@ def local_places(path=TOOLS / 'captured_places.json'):
     return gaz
 
 
+def keep_awake():
+    """Windows would go to sleep after a while without input, in the middle of a long drive."""
+    if os.name == 'nt':
+        import ctypes
+        continuous, system, display = 0x80000000, 1, 2
+        ctypes.windll.kernel32.SetThreadExecutionState(continuous | system | display)   # until this program ends
+
+
 def credentials():
     if not sys.stdin.isatty():
         raise SystemExit('请在本机交互式终端运行。')
@@ -180,7 +188,8 @@ def main():
             print('输入「先去B点，再回A点」，核对路线后输入「确认」。')
         else:
             print('A、B 点未采集齐全。可在两处停车后分别运行 python tools/smoke_test.py capture A 和 capture B，再重启助手。')
-        print('可输入「状态」「停下」「退出」。')
+        print('可输入「状态」「停下」「退出」。想无人值守长跑，说「一直跑」或「随机跑3个小时」。')
+        keep_awake()
         print('Num6 可说「慢慢开」「开快点」「运动模式」。切换风格需要确认。')
         while True:
             line = input('你> ').strip()

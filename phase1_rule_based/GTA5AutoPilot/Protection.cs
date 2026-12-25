@@ -1,10 +1,11 @@
 using GTA;
+using GTA.Native;
 
 namespace GTA5AutoPilot
 {
     /// <summary>
     /// Keeps the player alive and in the car while the autopilot is on, so an unattended drive is not ended
-    /// by a thief or a crash. Getting out with F still works.
+    /// by a thief, the police or a crash. Getting out with F still works.
     /// </summary>
     internal sealed class Protection
     {
@@ -26,6 +27,7 @@ namespace GTA5AutoPilot
             if (car != _car) Protect(_car, false);
             Protect(_ped = ped, true);
             Protect(_car = car, true);
+            if (Game.Player.Wanted.WantedLevel > 0) Function.Call(Hash.CLEAR_PLAYER_WANTED_LEVEL, Game.Player);
         }
 
         internal void Release()

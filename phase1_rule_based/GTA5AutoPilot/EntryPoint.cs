@@ -661,13 +661,38 @@ namespace GTA5AutoPilot
         }
 
         /// <summary>Give up on the current target and move on. Never reported as an arrival.</summary>
-        private bool SkipCurrentStop(out string error)
+        // For unattended drives: a car wedged in a ditch would be stuck again on every following leg.
+        private static bool MoveToFreeRoad(Vehicle car)
+        {
+            if (car == null || !car.Exists() || car.IsDead) return false;
+            Vector3 from = car.Position;
+            for (int nth = 1; nth <= 60; nth += 2)
+            {
+                OutputArgument place = new OutputArgument(), heading = new OutputArgument(), lanes = new OutputArgument();
+                if (!Function.Call<bool>(Hash.GET_NTH_CLOSEST_VEHICLE_NODE_WITH_HEADING, from.X, from.Y, from.Z, nth,
+                        place, heading, lanes, 0 /* normal roads only */, 3f, 0f)) continue;
+                Vector3 node = place.GetResult<Vector3>();
+                if (WaypointManager.Distance2D(node, from) < 15f) continue;
+                if (System.Array.Exists(World.GetNearbyVehicles(node, 7f), v => v != null && v != car)) continue;
+                car.Position = node;
+                car.Heading = heading.GetResult<float>();
+                car.PlaceOnGround();
+                car.Repair();
+                car.ForwardSpeed = 0f;
+                return true;
+            }
+            return false;
+        }
+
+        private bool SkipCurrentStop(out string error, bool rescue = false)
         {
             error = null;
             if (_waypointManager.TotalCount == 0) { error = "empty_queue"; return false; }
 
             bool wasActive = MissionActive;
             EndDrivingTask();
+            if (rescue && _waypointManager.State == NavigateState.Stuck)
+                Emit("rescued", new JObject { ["ok"] = MoveToFreeRoad(Game.Player.Character?.CurrentVehicle) });
             Waypoint skipped = _waypointManager.SkipCurrent();
             _skippedCount++;
             Emit("skipped", new JObject
@@ -861,7 +886,8 @@ namespace GTA5AutoPilot
                     return;
 
                 case "skip":
-                    if (SkipCurrentStop(out error)) ReplyOk(clientId, id, null);
+                    bool rescue = obj["rescue"]?.Type == JTokenType.Boolean && obj["rescue"].Value<bool>();
+                    if (SkipCurrentStop(out error, rescue)) ReplyOk(clientId, id, null);
                     else Reply(clientId, id, error, "cannot skip");
                     return;
 
