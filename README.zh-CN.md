@@ -2,7 +2,7 @@
 
 **[AI 开发交接 · 2026-12-25](docs/HANDOFF.md)** · [自动测试与长跑](docs/AUTOTEST.md) · [视觉采集与评测](docs/VISION.md)
 
-当前分支支持随机长跑、路况采集、自动对话探索与视觉评测。218 项 Python 测试通过。下一步优先对照纯视觉与实测辅助模式，验证交通场景多帧判断。
+当前分支支持随机长跑、路况采集、自动对话探索、视觉评测和中英文对话。251 项 Python 测试通过。下一步优先对照纯视觉与实测辅助模式，验证交通场景多帧判断。
 
 [English](README.md) | 简体中文
 
@@ -65,6 +65,7 @@ export DEEPSEEK_API_KEY=...
 export DASHSCOPE_API_KEY=...
 python -m agent.eval --provider deepseek --out eval-deepseek.jsonl
 python -m agent.eval --provider qwen --out eval-qwen.jsonl
+python -m agent.eval --cases agent/evalset.en.jsonl              # 同样的 60 句，英文版
 
 # 对模拟游戏端聊天
 python tools/mock_game.py --port 21777 --speedup 20             # 终端 A
@@ -180,6 +181,15 @@ python -m agent.cli
 ### Num6 对话
 
 窗口在游戏画面右下角，顶部显示当前行程。输入「先去A点，再去B点」，核对路线后按 Enter、点击确认或输入「好」。输入框上方有常用快捷按钮，↑ 找回上一条，PageUp / PageDown 或滚轮翻看记录。需要补充时窗口保持打开，答复完成后自动收起。Esc 收起窗口并放弃未确认的改动，正在执行的驾驶继续。要停车请用 Num2 或输入「停下」。
+
+### 中英文
+
+两种语言随时都能听懂，你用哪种说，助手就用哪种答，地名、窗口按钮和字幕也跟着变。
+
+- 默认从中文开始。想一开始就是英文，双击 **Start-Vision-English.cmd**，或设置 `GTA_LANG=en`。
+- 只说地名、数字或 ok 不会切换。说「speak English」或「用中文」后，这次会话固定用这种语言。
+- 窗口和字幕变英文，要安装这个分支编译的插件。旧插件的按钮仍是中文，其他功能不受影响。
+- 真实模型的英文理解准确率还没有测过。测试报告和 `docs/` 里的文档仍是中文。
 
 ## 驾驶风格
 

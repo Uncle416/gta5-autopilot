@@ -9,7 +9,8 @@ import time
 from pathlib import Path
 
 from .core import Agent
-from .gazetteer import Gazetteer, norm
+from .gazetteer import Gazetteer
+from .language import preferred, speaker
 from .llm import ask_qwen_url, chain_from_env, LLMError
 from .nlu import ask_llm, Context
 from .roam import road_points
@@ -27,14 +28,10 @@ def local_places(path=TOOLS / 'captured_places.json'):
         coords = {k: float(data[key][k]) for k in 'xyz'}
         if not all(math.isfinite(x) for x in coords.values()):
             raise ValueError('Invalid capture')
-        name = key + '点'
-        aliases = ['测试点' + key, '地点' + key]
         if key in gaz.places:
             raise ValueError('Duplicate id')
-        gaz.places[key] = dict(coords, id=key, name=name, aliases=aliases,
-                               category='实测', verified=True)
-        for label in [name] + aliases:
-            gaz._names.setdefault(norm(label), set()).add(key)
+        gaz.add(dict(coords, id=key, name=key + '点', en='Point ' + key, category='实测', verified=True,
+                     aliases=['测试点' + key, '地点' + key, 'Test point ' + key, 'Spot ' + key]))
     return gaz
 
 
@@ -47,12 +44,13 @@ def keep_awake():
 
 
 def credentials():
+    t = speaker(preferred())
     if not sys.stdin.isatty():
-        raise SystemExit('请在本机交互式终端运行。')
+        raise SystemExit(t('请在本机交互式终端运行。'))
     env = {k: os.environ[k] for k in ('DEEPSEEK_MODEL', 'QWEN_MODEL', 'LLM_ORDER', 'LLM_TIMEOUT') if k in os.environ}
-    print('密钥输入时不显示，仅用于本次会话。直接回车跳过该服务。两项都留空可离线测试 Num6。')
-    print('启动时每家会调用一次路线解析，输出无效时最多重试一次，可能产生 API 费用。')
-    for key, label in [('DEEPSEEK_API_KEY','DeepSeek'), ('DASHSCOPE_API_KEY','Qwen 百炼')]:
+    print(t('密钥输入时不显示，仅用于本次会话。直接回车跳过该服务。两项都留空可离线测试 Num6。'))
+    print(t('启动时每家会调用一次路线解析，输出无效时最多重试一次，可能产生 API 费用。'))
+    for key, label in [('DEEPSEEK_API_KEY','DeepSeek'), ('DASHSCOPE_API_KEY', t('Qwen 百炼'))]:
         value = (os.getenv(key) or getpass.getpass(label + ' API Key > ')).strip()
         if value:
             env[key] = value
@@ -61,21 +59,19 @@ def credentials():
     return chain_from_env(env)
 
 
+# The first one that occurs in the error message counts.
+NETWORK_REASONS = [('certificate_verify_failed', '证书验证失败'), ('unexpected_eof', 'TLS 连接提前断开'),
+                   ('getaddrinfo', '域名解析失败'), ('10054', '连接被重置'), ('10061', '连接被拒绝'),
+                   ('remote end closed', '远端连接关闭'), ('tunnel connection failed', '代理隧道失败'),
+                   ('10060', '连接超时'), ('10051', '网络不可达'), ('ssl', 'TLS 通信异常')]
+
+
 def failure(exc):
     if exc.kind == 'network':
-        detail = exc.detail.lower()
-        for token, reason in [('certificate_verify_failed', '证书验证失败'),
-                              ('unexpected_eof', 'TLS 连接提前断开'),
-                              ('getaddrinfo', '域名解析失败'),
-                              ('10054', '连接被重置'), ('10061', '连接被拒绝')]:
-            if token in detail:
-                return 'network / ' + reason
-        for token, reason in [('remote end closed', '远端连接关闭'), ('tunnel connection failed', '代理隧道失败'),
-                              ('10060', '连接超时'), ('10051', '网络不可达'), ('ssl', 'TLS 通信异常')]:
-            if token in detail:
-                return 'network / ' + reason
+        t, detail = speaker(preferred()), exc.detail.lower()
         code = re.search(r'(?:winerror|errno) (\d+)', detail)
-        return 'network / ' + ('系统错误 ' + code.group(1) if code else '未收到有效网络响应')
+        other = t('系统错误 {code}', code=code.group(1)) if code else t('未收到有效网络响应')
+        return 'network / ' + next((t(reason) for token, reason in NETWORK_REASONS if token in detail), other)
     status = re.search(r'HTTP (\d{3})', exc.detail)
     return status.group(0) if status else exc.kind
 
@@ -117,9 +113,10 @@ def select_models(gaz, record):
         if valid:
             chain.providers = valid
             return chain
-        print('接口自检未通过。网络错误请检查网络或代理；HTTP 401 请核对密钥。')
+        t = speaker(preferred())
+        print(t('接口自检未通过。网络错误请检查网络或代理；HTTP 401 请核对密钥。'))
         while True:
-            choice = input('回车 重试（可能计费） / K 重填密钥 / O 离线模式 / Q 退出 > ').strip().lower()
+            choice = input(t('回车 重试（可能计费） / K 重填密钥 / O 离线模式 / Q 退出 > ')).strip().lower()
             if choice in ('', 'r'):
                 break
             if choice == 'k':
@@ -134,6 +131,8 @@ def select_models(gaz, record):
 
 
 def main():
+    lang = preferred()
+    t = speaker(lang)
     gaz = local_places()
     folder = TOOLS / 'logs'
     folder.mkdir(exist_ok=True)
@@ -145,14 +144,14 @@ def main():
         with report.open('a', encoding='utf-8') as f:
             print(msg, file=f)
 
-    record('GTA5 导航助手 | API 检测阶段不会发车')
+    record(t('GTA5 导航助手 | API 检测阶段不会发车'))
     chain = select_models(gaz, record)
     if chain is None:
         return 1
     if chain.providers:
         print(' → '.join(p.name + ' / ' + p.model for p in chain.providers))
     else:
-        record('离线关键词模式，不调用模型。可试「状态」。')
+        record(t('离线关键词模式，不调用模型。可试「状态」。'))
     def attempt(provider, error):
         status = log_status(error) if error else 'response'
         with report.open('a', encoding='utf-8') as f:
@@ -166,46 +165,47 @@ def main():
         metrics = folder / ('vision-' + stamp + '.jsonl')
         vision = start(qwen, metrics)
         if vision:
-            print("视觉统计日志", metrics)
+            print(t("视觉统计日志"), metrics)
             save_scenes = wanted()
     chain.on_attempt = attempt
-    agent = Agent(gaz, chain if chain.providers else None, lambda s: print('\n导航> ' + s, flush=True),
+    agent = Agent(gaz, chain if chain.providers else None, lambda s: print('\n' + t('导航> ') + s, flush=True),
                   log_path=str(folder / ('agent-' + stamp + '.jsonl')),
                   confirm=True, reconnect=True, dwell_s=4, game_input=True, preview_places=True, vision=vision,
-                  road_points=road_points(folder))
+                  road_points=road_points(folder), lang=lang)
     if save_scenes:
         collector = SceneCollector(vision, lambda: agent.client, FOLDER / stamp).start()
-        print("行驶时会自动存图，位置", collector.folder)
+        print(t("行驶时会自动存图，位置"), collector.folder)
     try:
         if agent.connect():
             record('TCP connected')
-            agent.submit('状态')
+            agent.submit(t('状态'))
         else:
-            print('等待游戏连接，进入故事模式后会自动重试。')
+            print(t('等待游戏连接，进入故事模式后会自动重试。'))
             agent.start_reconnect()
-        print('请保持游戏运行，切出时不要暂停。断线后自动重连，不重发旧指令。')
+        print(t('请保持游戏运行，切出时不要暂停。断线后自动重连，不重发旧指令。'))
         if gaz.get('A') and gaz.get('B'):
-            print('输入「先去B点，再回A点」，核对路线后输入「确认」。')
+            print(t('输入「先去B点，再回A点」，核对路线后输入「确认」。'))
         else:
-            print('A、B 点未采集齐全。可在两处停车后分别运行 python tools/smoke_test.py capture A 和 capture B，再重启助手。')
-        print('可输入「状态」「停下」「退出」。想无人值守长跑，说「一直跑」或「随机跑3个小时」。')
+            print(t('A、B 点未采集齐全。可在两处停车后分别运行 python tools/smoke_test.py capture A 和 capture B，再重启助手。'))
+        print(t('可输入「状态」「停下」「退出」。想无人值守长跑，说「一直跑」或「随机跑3个小时」。'))
         keep_awake()
-        print('Num6 可说「慢慢开」「开快点」「运动模式」。切换风格需要确认。')
+        print(t('Num6 可说「慢慢开」「开快点」「运动模式」。切换风格需要确认。'))
+        print(t('也可以直接用英文说（or just type in English）。'))
         while True:
-            line = input('你> ').strip()
-            if line == '退出':
+            line = input(t('你> ')).strip()
+            if line.lower() in ('退出', 'exit', 'quit'):
                 break
             if line:
                 agent.submit(line)
     finally:
         if collector:
             collector.stop()
-            print(f"本次存了 {collector.saved} 张画面。")
+            print(t("本次存了 {count} 张画面。", count=collector.saved))
         if vision:
             vision.stop.set()
             vision.model.session.close()
         agent.close()
-        print('退出助手不会自动停止车辆。')
+        print(t('退出助手不会自动停止车辆。'))
     return 0
 
 

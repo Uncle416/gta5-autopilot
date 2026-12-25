@@ -11,38 +11,43 @@ import re
 from dataclasses import dataclass, field
 
 from .gazetteer import norm
+from .language import speaker
 from .llm import LLMError
 
 MAX_STOPS = 20
 STYLES = {"comfort": "舒适 50 km/h", "standard": "标准 80 km/h",
           "sport": "运动 120 km/h", "wild": "狂野 180 km/h（不等红灯）"}
 STYLE_ARG = {"type": "string", "enum": list(STYLES)}
-STYLE_WORDS = {"舒适": "comfort", "慢慢开": "comfort", "慢一点": "comfort",
-               "标准": "standard", "正常开": "standard", "不要闯红灯": "standard",
-               "正常开就行": "standard", "开快一点": "sport", "开慢点": "comfort",
-               "运动": "sport", "快一点": "sport", "开快点": "sport", "我赶时间": "sport",
-               "狂野": "wild", "疯狂": "wild"}
-WILD = re.compile("狂野|疯狂")
+STYLE_WORDS = {"comfort": ("舒适", "慢慢开", "慢一点", "开慢点",
+                           "comfort", "slow down", "slower", "go slower", "drive slower", "drive slowly", "take it easy"),
+               "standard": ("标准", "正常开", "正常开就行", "不要闯红灯",
+                            "standard", "normal", "drive normally", "don't run red lights"),
+               "sport": ("运动", "快一点", "开快点", "开快一点", "我赶时间", "我赶时间，开快一点", "我赶时间，开快点",
+                         "sport", "sports", "faster", "go faster", "drive faster", "speed up", "hurry up", "I'm in a hurry",
+                         "I'm in a hurry, drive faster"),
+               "wild": ("狂野", "疯狂", "wild", "crazy")}
+SPOKEN_STYLES = {norm(before + word + after): style for style, words in STYLE_WORDS.items() for word in words
+                 for before in ("", "切换到", "改成", "换成", "switch to ", "change to ", "please ")
+                 for after in ("", "模式", " mode", " please")}
+WILD = re.compile(r"狂野|疯狂|\b(?:wild|crazy)\b", re.I)
+NOT_WILD = re.compile(r"不|别|取消|禁止|遵守|\b(?:no|not|never|don['’]?t|without|cancel|stop|leave|obey)\b", re.I)
 WILD_HINT = "狂野模式不等红灯，需要你明确说“狂野模式”才能切换。"
 
 
 def explicit_style(text):
-    for word, style in STYLE_WORDS.items():
-        if norm(text) in {prefix + word + suffix for prefix in ("", "切换到", "改成", "换成") for suffix in ("", "模式")}:
-            return style
-    return None
+    return SPOKEN_STYLES.get(norm(text))
 
 
 @dataclass
 class Decision:
-    kind: str                       # route | roam | clarify | control | style | say | failed |
+    kind: str                       # route | roam | clarify | control | style | say | failed | language |
                                     # confirm_yes | confirm_no | confirm_unsure
     stops: list = None              # route: the full remaining itinerary after the change (place ids / "@n");
                                     # clarify: the stops that this answer settled
     question: str = None            # clarify
     option_ids: list = None         # clarify: candidate place ids, if the question is "which one?"
     action: str = None              # control: stop | continue | skip | retry | status
-    text: str = None                # say / failed
+    text: str = None                # say / failed; language: zh | en
     count: int = None               # roam: how many stops
     minutes: int = None             # roam: keep choosing new stops for this long
     notes: list = field(default_factory=list)   # things the user should see next to the plan
@@ -60,6 +65,11 @@ class Context:
     drive_style: str = "standard"
     scope_text: str = ""                            # earlier user turns of the same unfinished request
     unavailable_ids: set = field(default_factory=set)   # known places without usable coordinates
+    lang: str = "zh"                                # what the user reads: zh | en. Both are always understood.
+
+    @property
+    def t(self):
+        return speaker(self.lang)
 
 
 # --------------------------------------------------------------------------
@@ -71,25 +81,37 @@ def _set(*phrases):
 
 
 STOP = _set("停", "停下", "停车", "停止", "停下来", "快停", "快停下", "紧急停车", "刹车", "别开了", "不去了", "都不去了",
-            "取消导航", "取消路线", "取消行程", "全部取消", "结束导航", "stop", "cancel all", "abort")
-CANCEL_WORD = _set("取消", "cancel")
-CONTINUE = _set("继续", "继续走", "继续开", "继续吧", "下一站", "去下一站", "continue", "next")
-GO = _set("出发", "走", "走吧", "开车", "go")
-RETRY = _set("重试", "再试一次", "再试试", "再试一下", "retry")
-SKIP = _set("跳过", "跳过这站", "跳过这一站", "跳过当前站", "这站不去了", "skip")
-STATUS = _set("状态", "到哪了", "到哪儿了", "到哪里了", "还有多远", "还要多久", "现在去哪", "status", "where are we")
-YES = _set("是", "是的", "好", "好的", "确认", "确定", "可以", "行", "对", "对的", "嗯", "没问题", "ok", "okay", "yes", "y")
+            "取消导航", "取消路线", "取消行程", "全部取消", "结束导航", "stop", "stop it", "stop the car", "stop driving",
+            "stop navigation", "halt", "brake", "emergency stop", "abort", "cancel all", "cancel everything", "cancel trip",
+            "cancel the trip", "cancel the whole trip", "cancel route", "cancel the route", "cancel navigation")
+CANCEL_WORD = _set("取消", "cancel", "cancel it", "cancel that")
+CONTINUE = _set("继续", "继续走", "继续开", "继续吧", "下一站", "去下一站", "continue", "next", "next stop", "go on", "carry on",
+                "keep going", "keep driving", "resume", "go to the next stop", "continue to the next stop")
+GO = _set("出发", "走", "走吧", "开车", "go", "let's go", "start", "start driving", "drive")
+RETRY = _set("重试", "再试一次", "再试试", "再试一下", "retry", "try again", "try it again", "try once more")
+SKIP = _set("跳过", "跳过这站", "跳过这一站", "跳过当前站", "这站不去了", "skip", "skip it", "skip this", "skip this one",
+            "skip this stop", "skip the current stop")
+STATUS = _set("状态", "到哪了", "到哪儿了", "到哪里了", "还有多远", "还要多久", "现在去哪", "status", "where are we",
+              "where are we going", "how far", "how far is it", "how much farther", "how much further", "how long",
+              "how much longer", "how long will it take", "are we there yet", "eta")
+YES = _set("是", "是的", "好", "好的", "确认", "确定", "可以", "行", "对", "对的", "嗯", "没问题", "ok", "okay", "yes", "y",
+           "yes please", "yeah", "yep", "yup", "sure", "confirm", "confirmed", "no problem")
 # Too casual to mean anything without a plan on the table. The model has no tool for confirming.
 AGREE = YES | GO | _set("好啊", "好呀", "好嘞", "好吧", "好滴", "好哒", "行啊", "行吧", "行呀", "可以的", "可以啊", "可以呀",
                         "没问题的", "没问题啊", "确认吧", "确认了", "确定吧", "嗯嗯", "嗯好", "是啊", "来吧", "开始吧", "出发吧",
                         "去吧", "就这样", "就这样吧", "就这么办", "就这么办吧", "同意", "成", "中")
-NO = _set("不", "不用", "不用了", "不要", "不行", "不对", "否", "算了", "n", "no")
+AGREE_EN = re.compile(r"""(?:(?:ok|okay|yes|yeah|yep|yup|sure|sure\ thing|alright|all\ right|right|correct|fine|great|perfect|cool
+    |confirm(?:ed)?|go|go\ ahead|go\ for\ it|let['’]?s\ (?:go|do\ it)|do\ it|do\ that|start|please|please\ do|no\ problem|of\ course
+    |sounds\ (?:good|great|fine)|looks\ (?:good|great|right)|works\ for\ me|good|that['’]?s\ (?:right|fine|it|correct|good)
+    )(?![\w'’])[\s,.!]*)+""", re.I | re.X)
+NO = _set("不", "不用", "不用了", "不要", "不行", "不对", "否", "算了", "n", "no", "nope", "nah", "no thanks", "no thank you",
+          "never mind", "forget it", "don't", "not now", "discard")
 
 
 def agrees(text):
     """Every part must agree: "好，走吧" does, "好，不去了" and "好吗" do not."""
     parts = [norm(p) for p in re.split(r"[\s,，。.!！~～、]+", text) if norm(p)]
-    return bool(parts) and all(p in AGREE for p in parts)
+    return bool(parts) and all(p in AGREE for p in parts) or bool(AGREE_EN.fullmatch(text.strip()))
 
 
 COUNT = "[0-9]+|[一二两三四五六七八九十]"
@@ -97,16 +119,55 @@ ROAM = re.compile(f"(?:随机|随便)[逛转跑开走选兜]+[图风点]?(?:({CO
 ROAM_STOPS = 8
 LONG_ROAM = re.compile(f"(?:随机|随便|自动|一直|不停|循环|地)*[逛转跑开走]+图?(?:({COUNT}|半)个?(半小时|小时|钟头|分钟))?吧?")
 ENDLESS = 24 * 60           # minutes; "until I say stop"
+WORDS_EN = "one two three four five six seven eight nine ten".split()
+COUNT_EN = "[0-9]+|" + "|".join(WORDS_EN)
+ROAM_EN = re.compile(rf"(?:(?:drive|go) (?:me )?to |take me to |visit |pick |choose )?(?:({COUNT_EN}|a few|some) )?"
+                     "random (?:stops?|places?|points?|spots?|locations?)")
+LONG_ROAM_EN = re.compile(rf"""(?:keep\ )?(?:(?:drive|driving|cruise|cruising|roam|roaming|wander)(\ around|\ randomly|\ anywhere
+    |\ somewhere|\ about|\ (?:the\ |through\ the\ )?(?:city|town))*|(go\ for|take\ me\ for|take\ me\ on)\ a\ (?:drive|ride|spin))
+    (?:\ (non\ ?stop|forever|endlessly|all\ day|until\ i\ (?:say|tell\ you\ to)\ stop)
+     |\ for\ (?:(half\ an|an?|{COUNT_EN})\ )(hour|minute|min)s?)?""", re.X)
+SPEAK = re.compile("(?:请|切换到|切换成|切换|换成|改成|改用|用|说|讲)*(英文|英语|english|中文|汉语|普通话|chinese)"
+                   "(?:回答|回复|说|讲|模式|吧)*", re.I)
+SPEAK_EN = re.compile("(?:please )?(?:(?:speak|use|talk|answer|reply|respond|switch|change)(?: in| to)? |in )?"
+                      "(english|chinese)(?: please| mode)?")
 
 
 def to_number(digits):
+    if digits in WORDS_EN:
+        return WORDS_EN.index(digits) + 1
     return int(digits) if digits.isdecimal() else " 一二三四五六七八九十".find(digits.replace("两", "二"))
+
+
+def roam_in_english(text):
+    """"5 random stops", "drive around", "keep driving for 3 hours" or "drive around until I say stop"; else None."""
+    words = " ".join(re.findall("[a-z0-9]+", re.sub("['’]", "", text.lower())))
+    words = re.sub(r"^(?:(?:just|please|lets|now|can you|could you|i want to|id like to) )+| (?:please|now)$", "", words)
+    match = ROAM_EN.fullmatch(words)
+    if match:
+        known = match.group(1) not in (None, "a few", "some")
+        return Decision("roam", count=min(max(to_number(match.group(1)), 1), MAX_STOPS) if known else ROAM_STOPS)
+    match = LONG_ROAM_EN.fullmatch(words)
+    if not match or not any(match.groups()):    # "drive" alone means go
+        return None
+    endless, amount, unit = match.group(3, 4, 5)
+    minutes = ENDLESS if endless else None
+    if unit:
+        minutes = (30 if amount == "half an" else (1 if amount in ("a", "an") else to_number(amount))
+                   * (60 if unit == "hour" else 1))
+    return Decision("roam", count=ROAM_STOPS, minutes=minutes and min(max(minutes, 1), ENDLESS))
 
 
 def local_rule(text, ctx):
     t = norm(text)
     if not t:
         return Decision("say", text="")
+    language = SPEAK.fullmatch(t) or t.isascii() and SPEAK_EN.fullmatch(" ".join(re.findall("[a-z0-9]+", text.lower())))
+    if language:
+        return Decision("language", text="en" if language.group(1).lower() in ("英文", "英语", "english") else "zh")
+    bare = norm(re.sub(r"\b(?:please|now)\b", " ", text, flags=re.I))
+    if bare and t not in YES | NO:
+        t = bare        # "please stop" and "stop now" are as plain as "stop"
     if t in STOP:
         return Decision("control", action="stop")
     if ctx.pending == "confirm":
@@ -115,7 +176,7 @@ def local_rule(text, ctx):
         if t in NO or t in CANCEL_WORD:
             return Decision("confirm_no")
     if t in YES and ctx.pending is None:
-        return Decision("say", text="现在没有等你确认的操作，需要什么可以直接说。")
+        return Decision("say", text=ctx.t("现在没有等你确认的操作，需要什么可以直接说。"))
     if t in CANCEL_WORD:
         return Decision("control", action="stop")
     roam = ROAM.fullmatch(t)
@@ -129,6 +190,9 @@ def local_rule(text, ctx):
         return Decision("roam", count=ROAM_STOPS, minutes=min(max(int(minutes), 1), ENDLESS))
     if long and re.search("一直|不停|循环", t):
         return Decision("roam", count=ROAM_STOPS, minutes=ENDLESS)
+    roam = t.isascii() and roam_in_english(text)
+    if roam:
+        return roam
     if t in RETRY:
         return Decision("control", action="retry")
     if t in SKIP:
@@ -192,12 +256,17 @@ ANSWER_PLAN = {"type": "function", "function": {
 PLAN_GUIDE = """
 助手刚提出的方案正在等用户答复。用户只是同意或拒绝时，调用 answer_plan，不要重新提出同一方案。
 用户提出别的要求、修改方案或提问时，照常使用其他工具。"""
-DOUBT = re.compile(r"[不别没未勿?？吗呢嘛]|什么|怎|要么|先|但|如果|要是|等|换|改|再|取消|算了|停|慢|快|模式|档|万一")
+DOUBT = re.compile(r"[不别没未勿?？吗呢嘛]|什么|怎|要么|先|但|如果|要是|等|换|改|再|取消|算了|停|慢|快|模式|档|万一"
+                   r"|\b(?:no|not|never|\w+n['’]t|dont|but|if|unless|wait|hold on|first|before|instead|rather|except|without"
+                   r"|change\w*|switch\w*|add|skip|cancel|stop|slow\w*|fast\w*|mode|maybe|perhaps|later|think|hmm+"
+                   r"|what|why|how|which|where|who|when|(?:is|are|can|could|will|would|does|should|do) (?:it|that|this|you|we|i))\b",
+                   re.I)
+NO_DOUBT = re.compile(r"没问题|没事|\b(?:no problem|no worries|not a problem|why not|do (?:it|that))\b", re.I)
 
 
 SYSTEM_TEMPLATE = """你是 GTA5 车载导航助手的"指令理解"模块。你不开车，也不知道坐标；你只负责把用户的话变成一次工具调用。
 
-【地点表】每行：id | 名称 | 别名 | 类别
+【地点表】每行：id | 名称 | 英文名 | 别名 | 类别
 {places}
 
 【泛称】
@@ -236,6 +305,8 @@ STATE_TEMPLATE = """
 【当前状态】
 导航状态：{nav}，当前驾驶风格：{drive_style}
 剩余行程（按顺序）：{queue}"""
+IN_ENGLISH = "\n用户说英文：question 和 text 用英文写，地点用英文名，unresolved 照抄原话。"
+CHINESE = re.compile("[\u4e00-\u9fff]")
 
 
 def build_messages(text, ctx, gazetteer, guide=""):
@@ -245,6 +316,7 @@ def build_messages(text, ctx, gazetteer, guide=""):
         queue = "（空）"
     system = SYSTEM_TEMPLATE.format(places=gazetteer.prompt_table(), ambiguity=gazetteer.ambiguity_table())
     system += guide + STATE_TEMPLATE.format(nav=ctx.nav, queue=queue, drive_style=ctx.drive_style)
+    system += IN_ENGLISH if ctx.lang == "en" else ""
     messages = [{"role": "system", "content": system}]
     for role, content in ctx.history[-8:]:
         messages.append({"role": role, "content": content})
@@ -283,25 +355,28 @@ def parse_tool_call(message):
     return None, None
 
 
-def not_measured(names):
-    return ("这些地点的坐标还没有在游戏里实测，我不会拿未经确认的坐标去导航：" + "、".join(names) + "。\n"
-            "可以去掉这一站或换个地点。想去的话，先把车停到该地点路边，运行 `python -m agent.capture <id>` 采点。行程没有改动。")
+def not_measured(ids, gazetteer, t):
+    return t("这些地点的坐标还没有在游戏里实测，我不会拿未经确认的坐标去导航：{places}。\n"
+             "可以去掉这一站或换个地点。想去的话，先把车停到该地点路边，运行 `python -m agent.capture <id>` 采点。行程没有改动。",
+             places=t("、").join(f"{gazetteer.name(p, t.lang)}({p})" for p in dict.fromkeys(ids)))
 
 
-def which_one(term, options, left_out):
-    question = f"「{term}」有好几个，你要去哪一个？" if len(options) > 1 else f"「{term}」目前只有一个能去，要去这里吗？"
+def which_one(term, options, left_out, t):
+    question = t("「{term}」有好几个，你要去哪一个？" if len(options) > 1 else "「{term}」目前只有一个能去，要去这里吗？", term=term)
     if left_out:
-        question += f"（另有 {left_out} 个没有实测坐标，暂时不能去）"
+        question += t("（另有 {count} 个没有实测坐标，暂时不能去）", count=left_out)
     return Decision("clarify", question=question, option_ids=options, source="llm")
 
 
 def _validate(name, args, text, ctx, gazetteer):
     """Returns (Decision, None) or (None, feedback_for_the_model)."""
+    t = ctx.t
+    longest = 200 if ctx.lang == "zh" else 500      # characters of free text
     style = args.get("drive_style")
     if name == "set_style" or "drive_style" in args:
         if not isinstance(style, str) or style not in STYLES or name not in ("set_style", "propose_route", "roam"):
             return None, "只能指定四种预设驾驶风格。"
-        if style == "wild" and (not WILD.search(text) or re.search("不|别|取消|禁止|遵守", text)):
+        if style == "wild" and (not WILD.search(text) or NOT_WILD.search(text)):
             return None, "未明确要求狂野模式，不能开启，也不要询问是否开启。想开快点用 sport。"
     if name == "set_style":
         if args.get("stops"):
@@ -319,13 +394,13 @@ def _validate(name, args, text, ctx, gazetteer):
             return None, "现在没有等待答复的方案。"
         if not args["agree"]:
             return Decision("confirm_no", source="llm"), None
-        clear = len(text) <= 20 and not DOUBT.search(text.replace("没问题", "").replace("没事", ""))
+        clear = len(text) <= (20 if CHINESE.search(text) else 60) and not DOUBT.search(NO_DOUBT.sub("", text))
         return Decision("confirm_yes" if clear and not any(gazetteer.find_in_text(text)) else "confirm_unsure", source="llm"), None
     if name == "say":
         reply = args.get("text")
         if not isinstance(reply, str) or not reply.strip():
             return None, "say.text 不能为空"
-        return Decision("say", text=reply.strip()[:200], source="llm"), None
+        return Decision("say", text=reply.strip()[:longest], source="llm"), None
 
     if name == "control":
         action = args.get("action")
@@ -340,9 +415,8 @@ def _validate(name, args, text, ctx, gazetteer):
         known = [o for o in (args.get("options") or []) if isinstance(o, str) and gazetteer.get(o)]
         options = [o for o in known if o not in ctx.unavailable_ids]
         if known and not options:       # no answer to this question could lead anywhere
-            question = not_measured(f"{gazetteer.name(o)}({o})" for o in known)
-            return Decision("clarify", question=question, source="llm"), None
-        return Decision("clarify", question=question.strip()[:200], option_ids=options, source="llm"), None
+            return Decision("clarify", question=not_measured(known, gazetteer, t), source="llm"), None
+        return Decision("clarify", question=question.strip()[:longest], option_ids=options, source="llm"), None
 
     if name != "propose_route":
         return None, "只能调用 propose_route / roam / ask_user / control / say 之一"
@@ -364,11 +438,12 @@ def _validate(name, args, text, ctx, gazetteer):
     # collapse immediate repeats ("去机场，去机场")
     cleaned = [s for i, s in enumerate(stops) if i == 0 or s != stops[i - 1]]
     if len(cleaned) > MAX_STOPS:
-        return Decision("clarify", question=f"一次最多 {MAX_STOPS} 站，你说的有 {len(cleaned)} 站，可以分几次说吗？", source="llm"), None
+        return Decision("clarify", question=t("一次最多 {most} 站，你说的有 {count} 站，可以分几次说吗？", most=MAX_STOPS,
+                                              count=len(cleaned)), source="llm"), None
 
     # Look at every new stop before asking anything. A stop that cannot be driven to comes first:
     # otherwise the user answers all the questions and is refused at the end.
-    scope = (ctx.scope_text + " " + text).strip()
+    scope = (ctx.scope_text + "\n" + text).strip()
     notes, questions, refused = [], [], []
     # The user may talk about another stop instead of answering. Then the model's pick is only a guess.
     named = gazetteer.find_in_text(text)[0] if ctx.pending == "clarify" else []
@@ -381,22 +456,23 @@ def _validate(name, args, text, ctx, gazetteer):
         group = gazetteer.ambiguity_for(pid, scope)
         if group is not None:
             # Guard against "picked one at random": the user only named this stop by a generic word.
-            term = next((t for t in group["terms"] if norm(t) in norm(scope)), group["terms"][0])
+            term = gazetteer.term(group, scope, ctx.lang)
             usable = [c for c in group["candidates"] if c not in ctx.unavailable_ids]
             if not usable:
-                refused += [f"{gazetteer.name(c)}({c})" for c in group["candidates"]]
+                refused += group["candidates"]
             elif not group.get("default") or pid in ctx.unavailable_ids:
-                questions.append(which_one(term, usable, len(group["candidates"]) - len(usable)))
+                questions.append(which_one(term, usable, len(group["candidates"]) - len(usable), t))
             elif pid == group["default"]:
-                notes.append(f"「{term}」按默认理解为{gazetteer.name(pid)}")
+                notes.append(t("「{term}」按默认理解为{place}", term=term, place=gazetteer.name(pid, ctx.lang)))
             else:
-                notes.append(f"「{term}」理解为{gazetteer.name(pid)}（不是默认的{gazetteer.name(group['default'])}）")
+                notes.append(t("「{term}」理解为{place}（不是默认的{usual}）", term=term, place=gazetteer.name(pid, ctx.lang),
+                               usual=gazetteer.name(group["default"], ctx.lang)))
         elif pid in ctx.unavailable_ids:
-            refused.append(f"{gazetteer.name(pid)}({pid})")
+            refused.append(pid)
         elif not gazetteer.mentioned_literally(pid, scope):
-            notes.append(f"{gazetteer.name(pid)}是根据你的描述推断的")
+            notes.append(t("{place}是根据你的描述推断的", place=gazetteer.name(pid, ctx.lang)))
     if refused:
-        return Decision("clarify", question=not_measured(dict.fromkeys(refused)), stops=settled, drive_style=style,
+        return Decision("clarify", question=not_measured(refused, gazetteer, t), stops=settled, drive_style=style,
                         source="llm"), None
 
     # Unknown places: never drop them silently, never run a partial route.
@@ -407,16 +483,16 @@ def _validate(name, args, text, ctx, gazetteer):
             if near and option_ids:
                 continue        # one choice at a time, or a single answer seems to settle both
             option_ids += near
-            lines.append(f"我的地点库里没有「{phrase}」。")
-        lines.append(("可以从下面选一个相近的，也可以" if option_ids else "可以")
-                     + "换个说法，或在游戏地图上选点。原行程没有改动。")
+            lines.append(t("我的地点库里没有「{phrase}」。", phrase=phrase))
+        lines.append(t("可以从下面选一个相近的，也可以换个说法，或在游戏地图上选点。原行程没有改动。" if option_ids else
+                       "可以换个说法，或在游戏地图上选点。原行程没有改动。"))
         return Decision("clarify", question="\n".join(lines), option_ids=option_ids, stops=settled,
                         drive_style=style, source="llm"), None
 
     if not cleaned:
         if ctx.queue:
-            return Decision("clarify", question="这样行程就空了。你是想取消全部行程吗？说「停下」即可取消。", source="llm"), None
-        return Decision("clarify", question="我没听出要去哪里，可以直接说地点名，比如「先去赌场，再去天文台」。", source="llm"), None
+            return Decision("clarify", question=t("这样行程就空了。你是想取消全部行程吗？说「停下」即可取消。"), source="llm"), None
+        return Decision("clarify", question=t("我没听出要去哪里，可以直接说地点名，比如「先去赌场，再去天文台」。"), source="llm"), None
 
     if questions:
         questions[0].stops, questions[0].drive_style = settled, style
@@ -455,9 +531,12 @@ def ask_llm(text, ctx, gazetteer, llm, scene=None):
         if decision is not None:
             if scene and scene.blind_action(decision):
                 return scene.inspect(trigger="guard")
+            if ctx.lang == "en" and attempt == 0 and CHINESE.search(str(args.get("text") or args.get("question") or "")):
+                feedback = "用户说英文，请用英文回答。"
+                continue
             return decision
     if name == "set_style" and args.get("drive_style") == "wild":
-        return Decision("say", text=WILD_HINT, source="llm")    # understood, just not allowed
+        return Decision("say", text=ctx.t(WILD_HINT), source="llm")     # understood, just not allowed
     raise LLMError("bad_response", "model output invalid twice: " + (feedback or ""))
 
 
@@ -465,36 +544,37 @@ def ask_llm(text, ctx, gazetteer, llm, scene=None):
 # 3. Degraded mode: no usable model.
 # --------------------------------------------------------------------------
 
-_EDIT_MARKERS = ("不", "别", "取消", "改", "换", "删", "去掉", "除了", "加", "顺便", "顺路", "之前", "以前", "跳过")
+_EDITS = re.compile(r"不|别|取消|改|换|删|去掉|除了|加(?!油)|顺便|顺路|之前|以前|跳过"
+                    r"|\b(?:not?|never|\w+n['’]t|dont|cancel|change|swap|replace|instead|rather|remove|delete|drop|except|without"
+                    r"|add|also|as well|before|but|skip|unless|if|insert|on the way)\b", re.I)
 
 
 def fallback_parse(text, ctx, gazetteer, why):
-    prefix = f"（模型不可用：{why}）"
+    t = ctx.t
+    prefix = t("（模型不可用：{why}）", why=t(why))
     style = explicit_style(text)
     if style:
         return Decision("style", drive_style=style, source="fallback")
-    if norm(text) in ("我赶时间开快一点", "我赶时间开快点"):
-        return Decision("style", drive_style="sport", source="fallback")
     # Only strip a complete, unambiguous suffix in keyword mode.
     parts = re.split(r"[,，。；;]", text.strip("。 "))
     if len(parts) > 1 and explicit_style(parts[-1]):
         style = explicit_style(parts[-1])
         text = "，".join(parts[:-1])
-    if any(m in text for m in _EDIT_MARKERS):
+    if _EDITS.search(text):
         return Decision("failed", source="fallback",
-                        text=prefix + "这句话我没法只靠关键词可靠理解，原行程没有改动。"
-                             "可以稍后再试，或直接说「去A，然后去B」，也可以在游戏地图上选点。")
+                        text=prefix + t("这句话我没法只靠关键词可靠理解，原行程没有改动。"
+                                        "可以稍后再试，或直接说「去A，然后去B」，也可以在游戏地图上选点。"))
     ids, groups = gazetteer.find_in_text(text)
     if groups:
         g = groups[0]
         return Decision("clarify", source="fallback", option_ids=list(g["candidates"]),
-                        question=prefix + f"「{g['terms'][0]}」有好几个，你要去哪一个？")
+                        question=prefix + t("「{term}」有好几个，你要去哪一个？", term=gazetteer.term(g, text, ctx.lang)))
     if not ids:
         return Decision("failed", source="fallback",
-                        text=prefix + "我没能从这句话里认出地点，原行程没有改动。可以稍后再试，或在游戏地图上选点。")
+                        text=prefix + t("我没能从这句话里认出地点，原行程没有改动。可以稍后再试，或在游戏地图上选点。"))
     cleaned = [s for i, s in enumerate(ids) if i == 0 or s != ids[i - 1]]
     return Decision("route", stops=cleaned, source="fallback", drive_style=style,
-                    notes=[prefix + "以下是按关键词出现顺序匹配的结果，请仔细核对"])
+                    notes=[prefix + t("以下是按关键词出现顺序匹配的结果，请仔细核对")])
 
 
 # --------------------------------------------------------------------------
@@ -502,21 +582,27 @@ def fallback_parse(text, ctx, gazetteer, why):
 # --------------------------------------------------------------------------
 
 NUMBER = re.compile(f"(?:选|要|就|去)?第?({COUNT})(?:个|号|家)?(?:吧)?")
+ORDINALS = "first second third fourth fifth sixth seventh eighth ninth tenth".split()
+NUMBER_EN = re.compile(r"(?:i['’]?ll take |let['’]?s go with |go with |take |pick |choose )?(?:the )?(?:number |option |no\.? ?(?=[0-9])|#)?"
+                       rf"({'|'.join([*ORDINALS, *WORDS_EN])}|[0-9]+)(?:st|nd|rd|th)?(?: one| option)?(?:,? please)?[.!]?")
 
 
 def spell_out(text, ctx, gazetteer):
-    """"2", "第二个" or "小首尔那家" in answer to a question -> that option's name."""
-    match = NUMBER.fullmatch(norm(text))
-    if ctx.pending == "clarify" and match:
-        number = to_number(match.group(1))
+    """"2", "第二个", "the second one" or "小首尔那家" in answer to a question -> that option's name."""
+    if ctx.pending != "clarify" or not ctx.pending_option_ids:
+        return text
+    match = NUMBER.fullmatch(norm(text)) or NUMBER_EN.fullmatch(" ".join(text.lower().split()))
+    if match:
+        word = match.group(1)
+        number = ORDINALS.index(word) + 1 if word in ORDINALS else to_number(word)
         if 1 <= number <= len(ctx.pending_option_ids):
-            return gazetteer.name(ctx.pending_option_ids[number - 1])
-    if ctx.pending == "clarify" and ctx.pending_option_ids:
-        # "丘马什那家" about shops is the shop there, not the beach of that name.
-        short = re.sub("(?:的|那家|这家|那个|那边|吧)+$", "", norm(text))
-        picked = gazetteer.pick(short, ctx.pending_option_ids)
-        if picked and norm(gazetteer.name(picked)).startswith(short):
-            return gazetteer.name(picked)
+            return gazetteer.name(ctx.pending_option_ids[number - 1], ctx.lang)
+    # "丘马什那家" about shops is the shop there, not the beach of that name.
+    short = re.sub("^(?:the )?(?:one )?(?:(?:in|at|near|on|by) )?(?:the )?|(?:的|那家|这家|那个|那边|吧| one)+$", "",
+                   text.strip(" 。.!！"), flags=re.I)
+    picked = gazetteer.pick(short, ctx.pending_option_ids)
+    if picked and any(norm(name).startswith(norm(short)) for name in gazetteer.names_of(picked)):
+        return gazetteer.name(picked, ctx.lang)
     return text
 
 
@@ -538,7 +624,7 @@ def interpret(text, ctx, gazetteer, llm, scene=None):
         return fallback_parse(text, ctx, gazetteer, why)
 
     if llm is None:
-        return without_planner("未配置")
+        return without_planner("未配置 API key")
     try:
         return ask_llm(text, ctx, gazetteer, llm, scene)
     except LLMError as e:
@@ -546,4 +632,4 @@ def interpret(text, ctx, gazetteer, llm, scene=None):
                   "bad_response": "输出不合格式", "not_configured": "未配置 API key"}.get(e.kind, e.kind)
         return without_planner(reason)
     except Exception as e:  # a bug here must not take the agent down
-        return without_planner(f"内部错误 {type(e).__name__}")
+        return without_planner(ctx.t("内部错误 {name}", name=type(e).__name__))

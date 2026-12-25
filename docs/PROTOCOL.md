@@ -1,8 +1,9 @@
 # GTA5AutoPilot TCP 协议 v2
 
-Windows 扩展更新于 2026-12-24。
+Windows 扩展更新于 2026-12-25。
 
 - register_agent 注册唯一 Num6 客户端，接收 user_input 和 chat_closed。agent_reply 的 phase 可为 confirm、clarify、done 或 notice。
+- register_agent 和 agent_reply 可带 lang（zh 或 en），决定 Num6 窗口和驾驶风格字幕的语言，不带则为 zh。agent_reply 的 text 为空时只切换语言，不显示消息。stop 的 name 原样显示，由助手按用户的语言填写。
 - set_style 或 set_route 的 drive_style 可选 comfort、standard、sport、wild。单独切换风格不替换队列。非法值返回 invalid_style。
 - 状态里的 protected 为 true 表示本车和玩家此刻无敌、不会被拉下车，通缉也会被清掉。它跟随 autopilot 开关，关闭后恢复游戏默认值，会覆盖其他修改器设的无敌。
 - 状态新增 drive_style、target_kmh、drive_flags、at_light 和 near_parked_ms，保留旧 style 数值。queuing 为 true 表示正排在停驶车辆后面，暂缓脱困步骤（最多 120 秒；排队时 180 秒没有位移才算卡住，其他情况是 90 秒，从排队结束时重新计）。同向停驶、有司机、横向偏差 3 米以内的前车才算排队。40 米内连续停稳 18 秒才触发就近到达，等红灯、起步或离开范围会重置计时。

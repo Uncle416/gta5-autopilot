@@ -44,11 +44,12 @@ python -m autotest --live --case crazy-mode --replace 确认 行啊    # 复现�
 python -m autotest.explore                      # 离线、免费，1500 段对话，几秒
 python -m autotest.explore --start 5000         # 换一批对话
 python -m autotest.explore --seed 17            # 重放一段对话
+python -m autotest.explore --lang en            # 换成说英文的乘客，可与其他选项合用
 python -m autotest.explore --live --count 40    # 真实语言模型，需要密钥，可能计费
 ```
 
 1. 模拟乘客先定下真正想去的地方，再随机决定怎么说：说全名、只说“便利店”、说去不了或不存在的地点；用数字、“第二个”或“小首尔那家”回答；中途问进度、闲聊、要求开快、改主意、喊停。
-2. 目标是已知的，所以任何一段对话都能用固定规则判定：没同意不能改行程，答过的不能再问，不能给出去不了的选项，插一句话不能丢掉前面的内容，最后的行程必须等于乘客想要的，喊停必须停。
+2. 目标是已知的，所以任何一段对话都能用固定规则判定：没同意不能改行程，答过的不能再问，不能给出去不了的选项，插一句话不能丢掉前面的内容，最后的行程必须等于乘客想要的，喊停必须停，回答要用乘客的语言。
 3. 失败的对话会自动缩短，只留下能重现问题的部分，写进 `tools/logs/explore-<时间>.md`。
 
 离线模式用替身代替语言模型。替身听得懂乘客的话，但会犯实测中见过的错：随便挑一家、编造地点、只说话不调用工具。它检验程序的防护，不检验真实模型的理解力，后者要用 `--live`。对话直接进入模拟插件，不经过网络，也不等车开到，所以快；断线重连、到站和看图仍由其他测试负责。
@@ -68,9 +69,9 @@ python -m autotest.explore --live --count 40    # 真实语言模型，需要密
 
 ## 增加用例
 
-编辑 `autotest/cases.json`。`scenes` 写周围车辆（`ahead`、`right` 为相对本车的米数）、红灯和画面描述。`cases` 的每一步包括：
+编辑 `autotest/cases.json`。`scenes` 写周围车辆（`ahead`、`right` 为相对本车的米数）、红灯和画面描述（`view`，英文对话用 `view_en`）。`cases` 的每一步包括：
 
 - `scene`：切换场景，不写则沿用上一步。
 - `say`：输入的话。
 - `model`：预设模式下模型依次给出的工具调用。建议写入实测中出现过的错误回复。
-- `expect`：`phase`（confirm / clarify / done）、`style`、`dest`、`nav`、`reply_has`、`reply_lacks`、`planner_saw`（交给模型的实测数据）、`live_reply`（正则，仅 `--live` 检查）。
+- `expect`：`phase`（confirm / clarify / done）、`style`、`dest`、`nav`、`lang`（窗口此时的语言，zh / en）、`reply_has`、`reply_lacks`、`planner_saw`（交给模型的实测数据）、`live_reply`（正则，仅 `--live` 检查）。

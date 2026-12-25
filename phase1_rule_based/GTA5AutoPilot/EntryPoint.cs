@@ -125,7 +125,8 @@ namespace GTA5AutoPilot
             {
                 if (input.owner != _agentId || !_tcpServer.IsConnected(_agentId))
                 {
-                    _chat.Reply("助手已断开，请重新启动导航助手。", "done", input.owner);
+                    _chat.Reply(_chat.Text("助手已断开，请重新启动导航助手。", "The assistant is gone. Please start it again."),
+                                "done", input.owner);
                     continue;
                 }
                 _tcpServer.Send(_agentId, Serialize(new JObject
@@ -777,6 +778,7 @@ namespace GTA5AutoPilot
                         return;
                     }
                     _agentId = clientId;
+                    _chat.English = Str(obj["lang"]) == "en";       // older assistants do not say, and speak Chinese
                     ReplyOk(clientId, id, null);
                     AgentSubtitle("Num6: Agent connected");
                     return;
@@ -787,7 +789,8 @@ namespace GTA5AutoPilot
                         Reply(clientId, id, "not_registered", "register first");
                         return;
                     }
-                    string message = Str(obj["text"]);
+                    _chat.English = Str(obj["lang"]) == "en";
+                    string message = Str(obj["text"]);              // empty if only the language changed
                     if (!string.IsNullOrWhiteSpace(message))
                         _chat.Reply(message, Str(obj["phase"]) ?? "done", clientId);
                     if (id != null) ReplyOk(clientId, id, null);
@@ -1201,7 +1204,8 @@ namespace GTA5AutoPilot
                 _waypointManager.State == NavigateState.Driving) _needsIssue = true;
             _profileIndex = index;
             if (!_chat.Active)
-                GTA.UI.Screen.ShowSubtitle($"驾驶风格 {Profile.Label} | {Profile.Kmh} km/h", 2200);
+                GTA.UI.Screen.ShowSubtitle(_chat.Text($"驾驶风格 {Profile.Chinese}", $"Driving style: {Profile.English}")
+                                           + $" | {Profile.Kmh} km/h", 2200);
             _suppressStatusTicks = 120;
         }
 
@@ -1216,14 +1220,16 @@ namespace GTA5AutoPilot
 
         private string TripLine()
         {
-            string profile = Profile.Label + "档";
+            string profile = _chat.Text(Profile.Chinese + "档", Profile.English);
             var target = _waypointManager.Current;
-            if (target == null || _waypointManager.State == NavigateState.Idle) return "未在导航 · " + profile;
+            if (target == null || _waypointManager.State == NavigateState.Idle)
+                return _chat.Text("未在导航", "No trip") + " · " + profile;
             var player = Game.Player.Character;
             if (player == null || !player.Exists()) return target.Name + " · " + profile;
             float metres = WaypointManager.Distance2D(player.Position, target.Position);
             string distance = metres >= 1000 ? (metres / 1000).ToString("F1") + " km" : metres.ToString("F0") + " m";
-            string prefix = _blockedReason != null || _waypointManager.State != NavigateState.Driving ? "已暂停 · " : "";
+            string prefix = _blockedReason != null || _waypointManager.State != NavigateState.Driving
+                ? _chat.Text("已暂停 · ", "Paused · ") : "";
             return prefix + target.Name + " · " + distance + " · " + profile;
         }
 

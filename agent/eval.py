@@ -1,14 +1,15 @@
 """Measure how well a model understands navigation requests.
 
-Runs every case in agent/evalset.jsonl through the real interpret() pipeline
+Runs every case in agent/evalset.jsonl (or evalset.en.jsonl) through the real interpret() pipeline
 (rules -> model -> guards) and compares the Decision with the expected one.
 No game is needed.
 
     python -m agent.eval --provider deepseek
     python -m agent.eval --provider qwen --repeat 3      # check consistency
     python -m agent.eval --provider none                 # keyword mode only, as a baseline
+    python -m agent.eval --cases agent/evalset.en.jsonl  # the same requests in English
 
-A case passes when the kind matches and, for routes, the stop list is exactly right.
+A case passes when the kind matches and, for routes, the stop list is exactly right. English must be answered in English.
 """
 import argparse
 import json
@@ -18,8 +19,9 @@ import time
 from collections import defaultdict
 
 from .gazetteer import Gazetteer
+from .language import language
 from .llm import LLMChain, chain_from_env
-from .nlu import Context, interpret
+from .nlu import CHINESE, Context, interpret
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -29,9 +31,11 @@ def load_cases(path):
         return [json.loads(line) for line in f if line.strip()]
 
 
-def check(case, d):
+def check(case, d, lang="zh"):
     """Returns '' if the decision is acceptable, else a short reason."""
     exp = case["expect"]
+    if lang == "en" and CHINESE.search((d.question or "") + (d.text or "")):
+        return f"answered in Chinese ({d.question or d.text})"
     if case.get("no_llm") and d.source != "rule":
         return f"expected a local rule, got source={d.source}"
     if exp["kind"] == "route":
@@ -48,6 +52,8 @@ def check(case, d):
         if d.kind != "control":
             return f"expected control:{exp['action']}, got {d.kind}"
         return "" if d.action == exp["action"] else f"action {d.action}, wanted {exp['action']}"
+    if exp["kind"] == "roam":       # no destination given: random stops, or a question where to
+        return "" if d.kind in ("roam", "clarify") else f"expected random stops or a question, got {d.kind}"
     if exp["kind"] == "say":
         return "" if d.kind in ("say", "clarify") else f"expected small talk, got {d.kind}"
     return "bad expectation"
@@ -56,16 +62,17 @@ def check(case, d):
 def run(cases, gaz, llm, repeat=1, verbose=True):
     results = []
     for case in cases:
-        queue = [{"id": pid, "name": gaz.name(pid)} for pid in case.get("queue", [])]
+        lang = language(case["text"], case.get("lang", "zh"))
+        queue = [{"id": pid, "name": gaz.name(pid, lang)} for pid in case.get("queue", [])]
         ctx = Context(nav=case.get("nav", "idle"), queue=queue,
                       history=[tuple(h) for h in case.get("history", [])],
                       pending=case.get("pending"), pending_option_ids=case.get("pending_option_ids", []),
-                      scope_text=case.get("scope_text", ""))
+                      scope_text=case.get("scope_text", ""), lang=lang)
         for attempt in range(repeat):
             started = time.monotonic()
             d = interpret(case["text"], ctx, gaz, llm)
             seconds = time.monotonic() - started
-            problem = check(case, d)
+            problem = check(case, d, lang)
             results.append({"id": case["id"], "tag": case["tag"], "text": case["text"], "ok": not problem,
                             "problem": problem, "kind": d.kind, "stops": d.stops, "action": d.action,
                             "source": d.source, "seconds": round(seconds, 2),

@@ -10,13 +10,15 @@ from autotest.explore import Conversation, invent, shorten
 REPEATED = "回答过的问题又问一遍"
 
 
-def problems(count):
-    return Counter(p for p in (Conversation(invent(seed)).run() for seed in range(count)) if p)
+def problems(count, lang="zh"):
+    return Counter(p for p in (Conversation(invent(seed, lang)).run() for seed in range(count)) if p)
 
 
 class ExploreTests(unittest.TestCase):
     def test_no_rule_is_broken(self):
-        self.assertEqual(problems(500), {})
+        for lang in ("zh", "en"):
+            with self.subTest(lang):
+                self.assertEqual(problems(500, lang), {})
 
     def test_same_seed_gives_the_same_conversation(self):
         first, second = Conversation(invent(7)), Conversation(invent(7))

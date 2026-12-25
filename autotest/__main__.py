@@ -24,6 +24,7 @@ from pathlib import Path
 from agent.core import Agent
 from agent.gazetteer import Gazetteer
 from agent.llm import LLMError, Session
+from agent.nlu import CHINESE
 
 from .phrasing import suggest
 from .world import OPEN_ROAD, SceneCamera, SimGame
@@ -78,13 +79,15 @@ class Recorder:
 def judge(expect, phase, reply, state, saw, live):
     """Returns the list of broken expectations."""
     problems = []
-    actual = {"phase": phase, "style": state["drive_style"], "nav": state["nav"],
+    actual = {"phase": phase, "style": state["drive_style"], "nav": state["nav"], "lang": state.get("lang"),
               "dest": (state["current"] or {}).get("id")}
     for key, value in actual.items():
         if key in expect and expect[key] != value:
             problems.append(f"{key} 应为 {expect[key]}，实际 {value}")
     problems += [f"回复缺少「{t}」" for t in expect.get("reply_has", []) if t not in reply]
     problems += [f"回复不应出现「{t}」" for t in expect.get("reply_lacks", []) if t in reply]
+    if state.get("lang") == "en" and CHINESE.search(reply):
+        problems.append("英文对话里出现中文")
     problems += [f"模型没有收到实测数据「{t}」" for t in expect.get("planner_saw", []) if t not in saw]
     # With canned replies this would only test the script itself.
     if live and "live_reply" in expect and not re.search(expect["live_reply"], reply):
@@ -134,7 +137,7 @@ def run_case(case, scenes, model, log_path, timeout=40):
             started = time.monotonic()
             phase, reply = ask(game, step["say"], timeout)
             seconds = round(time.monotonic() - started, 2)
-            state = game._state()
+            state = dict(game._state(), lang=game.lang)
             problems = judge(step["expect"], phase, reply, state, recorder.saw, live)
             result["steps"].append({
                 "say": step["say"], "reply": reply, "phase": phase, "seconds": seconds, "problems": problems,

@@ -9,6 +9,7 @@ import threading
 import time
 
 from .core import GameConnectionError, NoAck     # the same classes the agent's client raises
+from .language import preferred, speaker
 from .spatial import snapshot
 
 FOLDER = Path(__file__).resolve().parents[1] / "tools" / "scenes"
@@ -18,8 +19,9 @@ STATE_FIELDS = ("nav", "autopilot", "drive_style", "speed_mps", "queuing")
 
 
 def wanted():
-    return input(f"顺便存图？行驶中每 {INTERVAL_S} 秒最多存一张画面和游戏实测数据，只存本地，用于以后测试看图。"
-                 "回车 存图 / N 不存 > ").strip().lower() != "n"
+    question = speaker(preferred())("顺便存图？行驶中每 {seconds} 秒最多存一张画面和游戏实测数据，只存本地，用于以后测试看图。"
+                                    "回车 存图 / N 不存 > ", seconds=INTERVAL_S)
+    return input(question).strip().lower() != "n"
 
 
 class SceneCollector:
@@ -44,7 +46,7 @@ class SceneCollector:
             try:
                 problem = self.collect(client)
             except OSError as exc:
-                print(f"存图失败，本次不再存图：{exc}", flush=True)
+                print(speaker(preferred())("存图失败，本次不再存图：{error}", error=exc), flush=True)
                 return
             except Exception as exc:        # never disturb the drive for a test picture
                 problem = type(exc).__name__

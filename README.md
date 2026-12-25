@@ -2,7 +2,7 @@
 
 **[Developer handoff · 2026-12-25](docs/HANDOFF.md)** · [Automated testing and roaming](docs/AUTOTEST.md) · [Vision evaluation](docs/VISION.md) (Chinese)
 
-This branch includes unattended driving, local scene collection and paired vision evaluations. Next, compare image-only and telemetry-assisted decisions on new traffic sequences.
+This branch includes unattended driving, local scene collection, paired vision evaluations and conversations in English as well as Chinese. Next, compare image-only and telemetry-assisted decisions on new traffic sequences.
 
 English | [简体中文](README.zh-CN.md)
 
@@ -21,11 +21,22 @@ Press **Num6** to open the conversation. Confirm a proposed route or style befor
 | TCP v2, Windows chat and multi-stop navigation | C# and Python | Tested in Enhanced Story Mode with two captured stops, confirmation, four-second dwell, automatic continuation and final stop. |
 | DeepSeek and Qwen | Python | Both passed startup checks. DeepSeek handled appending a stop, replacing the destination and changing speed through Num6 in Enhanced Story Mode. |
 | Driving profiles and near-arrival timer | C# and Python | Observed comfort and sport changes, including a style-only request that kept the route. The car resumed after a red light. Num4/5 select comfort, standard, sport or wild (50/80/120/180 km/h targets). Only wild omits the traffic light flag. |
-| Recovery and reference destinations | C# and Python | Initial player smoke test reported no major issues. Reverse clearance and all 30 new locations still need individual verification. The 2026-12-25 Python test run passed all 218 tests. |
+| Recovery and reference destinations | C# and Python | Initial player smoke test reported no major issues. Reverse clearance and all 30 new locations still need individual verification. The 2026-12-25 Python test run passed all 251 tests. |
 | Natural-language understanding accuracy | 60-case evaluation set | Measured 2026-12-01: DeepSeek (`deepseek-flash`) 59/60, median latency 0.96 s; Qwen (`qwen-plus`) 54/60, median 0.56 s, with 8 fallbacks after no valid tool call; keyword fallback (no model) 22/60. Raw results in `eval_results/`. The one case both models failed (new-13) was caused by an over-strict ambiguity check in the program; fixed, re-run pending |
 | Place database `agent/places.json` (81 places) | Yes | The Windows launcher offers [30 approximate destinations](docs/PLACES.md) after confirmation. Other unverified placeholders still require capture. |
 
 **What this project is not:** the driving itself is GTA V's built-in NPC AI (`TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE`), not a driving algorithm written here, and a list of places is not road-level path planning. An optional mode ([docs/VISION.md](docs/VISION.md), Chinese) lets a vision-language model describe the game window when asked. It can suggest a driving profile, which needs confirmation, but it does not steer or locate targets, so the project does not claim end-to-end visual navigation.
+
+## English and Chinese
+
+The assistant understands both languages at any time and answers in the one you write in. Place names, the Num6 window and the game subtitles follow.
+
+- Run **Start-Vision-English.cmd** to start in English, or set `GTA_LANG=en`. Otherwise it starts in Chinese and switches with your first English sentence.
+- A place name, a number or "ok" alone changes nothing. "speak English" or "用中文" fixes the language for the session.
+- The window and the subtitles need the plugin built from this branch. With an older plugin their labels stay Chinese, and everything else works.
+- Test reports and most of `docs/` are in Chinese.
+
+The 60 evaluation requests also exist in English (`agent/evalset.en.jsonl`). They have not been run with a real model yet, so its accuracy in English is unknown. The keyword fallback alone gets 26 of 60.
 
 ## Architecture
 
@@ -34,7 +45,7 @@ User (types in a terminal)
   → agent/   external Python process, on the same Windows machine as the game
        fixed phrases (stop / cancel / continue / skip / retry / where am I) are matched locally, no model call
        everything else goes to a cloud LLM (DeepSeek / Qwen via OpenAI-compatible APIs, with fallback)
-       the model must pick exactly one of 4 tools and may only output place ids; coordinates come from places.json
+       the model must pick exactly one of 6 tools and may only output place ids; coordinates come from places.json
        every route change is read back to the user and needs confirmation
   → TCP 127.0.0.1:21556 (protocol v2, one JSON object per line)
   → C# mod: deterministic execution only; updates the queue and issues driving tasks on the game's script thread
@@ -44,7 +55,7 @@ User (types in a terminal)
 
 ## Design decisions
 
-- **Constrained tool calling.** The LLM chooses one of five tools: `set_style`, `propose_route`, `ask_user`, `control` or `say`. `propose_route` always returns the *complete remaining trip*, so creating, appending, removing, replacing and inserting stops share one representation; the program diffs it against the live queue in the game.
+- **Constrained tool calling.** The LLM chooses one of six tools: `set_style`, `propose_route`, `roam`, `ask_user`, `control` or `say`. Two more are offered when they apply: `inspect_scene`, and `answer_plan` while a plan waits for your answer. `propose_route` always returns the *complete remaining trip*, so creating, appending, removing, replacing and inserting stops share one representation; the program diffs it against the live queue in the game.
 - **The model never produces coordinates.** It outputs place ids only. Ids are validated against the place database; invented ids trigger one retry with the error message, then a fallback.
 - **Ambiguity is resolved by asking, not guessing.** Generic places with several candidates ("hospital", "police station", "home") always lead to a follow-up question, even if the model picked one.
 - **Graceful degradation.** If both LLM providers time out or fail, the agent falls back to a keyword mode that only accepts simple "go to A then B" sentences, labels itself clearly and always asks for confirmation. Sentences that look like edits ("not", "change", "add") are rejected rather than guessed.
@@ -66,6 +77,7 @@ export DEEPSEEK_API_KEY=...
 export DASHSCOPE_API_KEY=...
 python -m agent.eval --provider deepseek --out eval-deepseek.jsonl
 python -m agent.eval --provider qwen --out eval-qwen.jsonl
+python -m agent.eval --cases agent/evalset.en.jsonl              # the same requests in English
 
 # Chat with the mock game server
 python tools/mock_game.py --port 21777 --speedup 20             # terminal A

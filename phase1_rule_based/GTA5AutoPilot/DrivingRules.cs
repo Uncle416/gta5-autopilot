@@ -2,21 +2,21 @@ namespace GTA5AutoPilot
 {
     internal sealed class DriveProfile
     {
-        internal readonly string Id, Label;
+        internal readonly string Id, Chinese, English;
         internal readonly float Aggression;
         internal readonly int Kmh, Flags;
         private const int StopCars = 1, StopPeds = 2, Swerve = 4, Avoid = 8 | 16 | 32,
                           Lights = 128, Shortcuts = 262144, ChangeLanes = 524288;
-        private DriveProfile(string id, string label, float aggression, int kmh, int flags)
+        private DriveProfile(string id, string chinese, string english, float aggression, int kmh, int flags)
         {
-            Id = id; Label = label; Aggression = aggression; Kmh = kmh; Flags = flags;
+            Id = id; Chinese = chinese; English = english; Aggression = aggression; Kmh = kmh; Flags = flags;
         }
         internal static readonly DriveProfile[] All =
         {
-            new DriveProfile("comfort", "舒适", .05f, 50, StopCars | StopPeds | Avoid | Lights),
-            new DriveProfile("standard", "标准", .20f, 80, StopCars | StopPeds | Avoid | Lights | ChangeLanes),
-            new DriveProfile("sport", "运动", .55f, 120, StopCars | StopPeds | Avoid | Lights | ChangeLanes | Shortcuts | Swerve),
-            new DriveProfile("wild", "狂野", .95f, 180, StopPeds | Avoid | ChangeLanes | Shortcuts | Swerve)
+            new DriveProfile("comfort", "舒适", "Comfort", .05f, 50, StopCars | StopPeds | Avoid | Lights),
+            new DriveProfile("standard", "标准", "Standard", .20f, 80, StopCars | StopPeds | Avoid | Lights | ChangeLanes),
+            new DriveProfile("sport", "运动", "Sport", .55f, 120, StopCars | StopPeds | Avoid | Lights | ChangeLanes | Shortcuts | Swerve),
+            new DriveProfile("wild", "狂野", "Wild", .95f, 180, StopPeds | Avoid | ChangeLanes | Shortcuts | Swerve)
         };
         internal static int Find(string id) => System.Array.FindIndex(All, p => p.Id == id);
     }
