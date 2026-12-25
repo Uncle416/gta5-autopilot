@@ -72,10 +72,13 @@ namespace GTA5AutoPilot
         private long _queueCheckMs;
         private int _suppressStatusTicks;
 
-        private const string LogPath = "scripts/GTA5AutoPilot.log";
+        private readonly string _logPath;
+        private string _logError;          // first failed write, reported in the state
 
         public EntryPoint()
         {
+            // Not relative: the working folder depends on how the game was launched.
+            _logPath = Path.Combine(BaseDirectory, "GTA5AutoPilot.log");
             Tick += OnTick;
             KeyDown += OnKeyDown;
             KeyUp += OnKeyUp;
@@ -1037,9 +1040,9 @@ namespace GTA5AutoPilot
             _tcpServer.Broadcast(line);
             try
             {
-                File.AppendAllText(LogPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + line + "\n");
+                File.AppendAllText(_logPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + line + "\n");
             }
-            catch { /* logging is best-effort */ }
+            catch (Exception ex) { _logError = _logError ?? ex.GetType().Name + ": " + ex.Message; }   // never stop driving for a log
         }
 
         private long _lastSpatialMs = -500;
@@ -1068,6 +1071,7 @@ namespace GTA5AutoPilot
                 ["at_light"] = _atLight,
                 ["queuing"] = _recovery.Queuing,
                 ["near_parked_ms"] = _near.ParkedMs,
+                ["log_error"] = _logError,
             };
 
             try
