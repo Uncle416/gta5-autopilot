@@ -64,9 +64,10 @@ class RoadMap:
         return sorted((c for c in near if near[c] <= SIGHT), key=near.get)
 
     def choose(self, here, places, count, rng):
-        """Up to `count` roads or given places, each a short drive from the one before. None is used twice.
+        """Up to `count` roads or given places, none used twice.
 
-        With nothing new in reach, the car heads for the nearest part of the map it has not seen, however far.
+        Each is in the nearest part of the map the car has not seen, however far: picking at random among the new
+        ones sent it to and fro. Where everything has been seen, it is a random short drive.
         """
         left = [*filter(None, self.named.values()), *(p for p in places if not closed(p)),
                 *(p for p in self.driven.values() if square(p, AREA) not in self.named)]
@@ -76,10 +77,11 @@ class RoadMap:
             away = {p: math.dist(here[:2], p[:2]) for p in left}
             left = [p for p in left if away[p] >= CELL]
             options = [p for p in left if away[p] >= NEAR]
-            options = [p for p in options if square(p, AREA) not in seen] or options
             if not options:
                 break
-            here = rng.choice([p for p in options if away[p] <= FAR] or [min(options, key=away.get)])
+            new = [p for p in options if square(p, AREA) not in seen]
+            short = [p for p in options if away[p] <= FAR]
+            here = min(new or options, key=away.get) if new or not short else rng.choice(short)
             chosen.append(here)
         return chosen
 

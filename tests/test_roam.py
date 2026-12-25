@@ -60,6 +60,20 @@ class Points(unittest.TestCase):
         roads.learn({"roads": [answer(*places[0]), answer(*places[1], road=False)]})
         self.assertEqual(roads.unknown(), places[2:])
 
+    def test_new_parts_are_visited_without_going_to_and_fro(self):
+        roads = RoadMap([(x, 0, 0) for x in range(0, 8000, 500)])
+        roads.seen.clear()
+        stops = roads.choose((0, 0, 0), [], 9, random)
+        self.assertEqual([p[0] for p in stops], list(range(500, 5000, 500)))
+
+    def test_seen_parts_are_chosen_at_random(self):
+        points = [(x, 0, 0) for x in range(0, 8000, 500)]
+        firsts = set()
+        for seed in range(30):
+            roads = RoadMap(points)
+            firsts.add(roads.choose((0, 0, 0), [], 1, random.Random(seed))[0])
+        self.assertEqual({p[0] for p in firsts}, {500, 1000, 1500, 2000, 2500})
+
     def test_no_road_far_away_means_nothing(self):
         """Seen in the game: roads that are not loaded are reported as missing."""
         roads = RoadMap()
