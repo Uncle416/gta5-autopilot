@@ -67,6 +67,7 @@ namespace GTA5AutoPilot
         private int _profileIndex = 1;
         private DriveProfile Profile => DriveProfile.All[_profileIndex];
         private readonly ArrivalWatch _near = new ArrivalWatch();
+        private readonly Protection _protection = new Protection();
         private bool _atLight;
         private bool _queued;
         private long _queueCheckMs;
@@ -100,6 +101,7 @@ namespace GTA5AutoPilot
             // Free the port when SHVDN reloads scripts.
             _chat.Dispose();
             try { _tcpServer?.Stop(); } catch { }
+            try { _protection.Release(); } catch { }
         }
 
         // =====================================================================
@@ -161,6 +163,9 @@ namespace GTA5AutoPilot
                 _lastHeartbeatMs = _clockMs;
                 _tcpServer.Broadcast(Serialize(BuildState()));
             }
+
+            Ped self = Game.Player.Character;
+            _protection.Update(_autoPilotEnabled, _clockMs, self, self?.CurrentVehicle);
 
             if (!_autoPilotEnabled)
             {
@@ -1058,6 +1063,7 @@ namespace GTA5AutoPilot
                 ["clock_ms"] = _clockMs,
                 ["nav"] = NavName(_waypointManager.State),
                 ["autopilot"] = _autoPilotEnabled,
+                ["protected"] = _protection.On,
                 ["braking"] = _arrivalStopping,
                 ["mission_id"] = _missionId,
                 ["blocked"] = _blockedReason,
