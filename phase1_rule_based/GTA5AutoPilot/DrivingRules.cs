@@ -21,6 +21,20 @@ namespace GTA5AutoPilot
         internal static int Find(string id) => System.Array.FindIndex(All, p => p.Id == id);
     }
 
+    internal static class DriveOrder
+    {
+        /// <summary>
+        /// Whether to send the driver off again after a check window. Never because the car gets no closer: that is
+        /// normal on a detour, and each new order makes the driver plan afresh. On a motorway it turned round at
+        /// exactly these moments, for 35 minutes.
+        /// </summary>
+        internal static bool SendAgain(bool waiting, bool driverDone, float movedM, long sinceOrderMs)
+        {
+            if (waiting) return false;
+            return driverDone || movedM <= 3f && sinceOrderMs > Configuration.TaskSafetyReissueMs;
+        }
+    }
+
     internal enum RecoveryStep { None, Replan, CheckReverse, Stuck }
 
     // Use actual displacement: bumping against a wall can produce noisy speed readings.

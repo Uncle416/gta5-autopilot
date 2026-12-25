@@ -36,7 +36,7 @@ namespace GTA5AutoPilot
         private bool _needsIssue;          // issue the drive task on the next driving tick
         private long _lastIssueMs;
         private long _windowStartMs;
-        private float _windowStartDist;
+        private Vector3 _windowStartPos;
         private readonly RecoveryWatch _recovery = new RecoveryWatch();
         private readonly SlowWatch _slow = new SlowWatch();
         private long _reverseUntil;
@@ -252,12 +252,14 @@ namespace GTA5AutoPilot
                         if (_clockMs < _reverseUntil && !atLight && vehicle.Speed < 2.5f) return;
                         _reverseUntil = 0;
                         IssueDriveTask(driver, vehicle, dest);
-                        StartProgressWindow(distToDest);
+                        StartProgressWindow(pos);
                         Emit("recovery", new JObject { ["action"] = "resume" });
                     }
                     var step = _recovery.Update(_clockMs, pos.X, pos.Y, vehicle.Speed, distToDest, atLight,
                                                 !atLight && QueuedBehindDriver(vehicle));
                     if (_slow.Update(_clockMs, vehicle.Speed, atLight || _recovery.Queuing)) Repair(vehicle, "slow");
+                    bool driverDone = driver.GetScriptTaskStatus(ScriptTaskNameHash.VehicleDriveToCoordLongrange)
+                                      == ScriptTaskStatus.Finished;
                     // Issue task once, reissue only if genuinely not progressing.
                     // NPCs drive well because their task isn't constantly reset.
                     bool shouldIssue = false;
@@ -266,20 +268,14 @@ namespace GTA5AutoPilot
                         _near.Reset();
                         _needsIssue = false;
                         shouldIssue = true;
-                        StartProgressWindow(distToDest);
+                        StartProgressWindow(pos);
                     }
                     else if (_clockMs - _windowStartMs >= Configuration.ProgressCheckMs)
                     {
-                        float progress = _windowStartDist - distToDest;           // positive = closer
-                        bool makingProgress = progress > 3f;
-                        bool standingStill = vehicle.Speed < 1f;                  // red light / traffic, or wedged
-                        bool safetyTimeout = _clockMs - _lastIssueMs > Configuration.TaskSafetyReissueMs;
+                        shouldIssue = DriveOrder.SendAgain(atLight || _recovery.Queuing, driverDone,
+                            WaypointManager.Distance2D(pos, _windowStartPos), _clockMs - _lastIssueMs);
 
-                        if (atLight || _recovery.Queuing) shouldIssue = false;
-                        else if (!makingProgress && !standingStill) shouldIssue = true;
-                        else if (safetyTimeout) shouldIssue = true;   // unchanged from the verified baseline
-
-                        StartProgressWindow(distToDest);
+                        StartProgressWindow(pos);
                     }
 
                     if (step == RecoveryStep.CheckReverse && CanBackUp(driver, vehicle))
@@ -299,8 +295,6 @@ namespace GTA5AutoPilot
                     if (shouldIssue) IssueDriveTask(driver, vehicle, dest);
 
                     bool reached = !atLight && distToDest < Configuration.DestinationArrivalRadius;
-                    bool driverDone = driver.GetScriptTaskStatus(ScriptTaskNameHash.VehicleDriveToCoordLongrange)
-                                      == ScriptTaskStatus.Finished;
                     bool nearAndParked = _near.Update(_clockMs, distToDest, vehicle.Speed, pos.X, pos.Y, atLight,
                                                       driverDone);
 
@@ -371,10 +365,10 @@ namespace GTA5AutoPilot
             _clockMs += dt;
         }
 
-        private void StartProgressWindow(float distToDest)
+        private void StartProgressWindow(Vector3 pos)
         {
             _windowStartMs = _clockMs;
-            _windowStartDist = distToDest;
+            _windowStartPos = pos;
         }
 
         private void ResetRecovery()

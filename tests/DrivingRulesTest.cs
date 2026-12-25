@@ -89,6 +89,11 @@ class DrivingRulesTest
             Require(!slow.Update(t, 0, false), "standing");
         }
         for (int t=300000;t<=600000;t+=100) Require(!slow.Update(t, t%40000<1000 ? 12 : 4, false), "it can still go fast");
+        Require(!DriveOrder.SendAgain(false, false, 130, 600000), "a moving car is left alone, also on a detour");
+        Require(!DriveOrder.SendAgain(false, false, 0, 30000), "standing for a moment");
+        Require(DriveOrder.SendAgain(false, false, 0, 30001), "standing for long");
+        Require(DriveOrder.SendAgain(false, true, 0, 6000) && DriveOrder.SendAgain(false, true, 50, 6000), "the driver gave up");
+        Require(!DriveOrder.SendAgain(true, true, 0, 600000), "lights and queues");
         var w = new ArrivalWatch();
         for (int t=0;t<=100000;t+=100)
             Require(!w.Update(t, 34, 0, 0, 0, true), "red light");

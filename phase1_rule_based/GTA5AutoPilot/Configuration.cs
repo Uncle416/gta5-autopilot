@@ -14,7 +14,7 @@ namespace GTA5AutoPilot
         // Time-based watchdog (milliseconds on the script clock, which does not run while the game is paused).
         // All of these are untested starting values: calibrate on Windows.
         public const int ProgressCheckMs = 6000;          // progress check window
-        public const int TaskSafetyReissueMs = 30000;     // re-issue the drive task at least this often when not progressing
+        public const int TaskSafetyReissueMs = 30000;     // re-issue the drive task this often while the car does not move
         public const int NearStationaryArriveMs = 18000;  // stationary this long inside the near ring = "arrived (near)"
         public const int NearParkedArriveMs = 1000;       // the same once the game's driver has ended the trip by itself
         public const int StuckStationaryMs = 90000;       // stationary this long elsewhere = stuck; starts anew when a queue ends
