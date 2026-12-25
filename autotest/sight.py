@@ -40,7 +40,8 @@ QUESTIONS = {
     "walker": ("附近行人", "画面里有没有离本车约 20 米以内的行人？骑车、骑摩托和坐在车里的人不算。",
                {"yes": "有", "no": "没有"}),
 }
-# The first ten pictures: every wrong "car ahead" was in the next or the oncoming lane, which "short" does not rule out.
+# "short" does not rule out cars in the next or the oncoming lane. On 88 pictures "clear" was right on 18 of 27 empty
+# lanes instead of 11, but called more cars "near"; for the red light it made no difference.
 WORDINGS = {"short": {}, "clear": {
     "red": "本车是否正停在路口等红灯？只看正对本车的信号灯，横向道路和人行道的灯不算；本车还在行驶就选 no。",
     "lead": "本车所在车道的正前方，约 30 米以内有没有车（摩托车也算）？先看车道线，确认本车在哪条车道。"
@@ -429,7 +430,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--live", action="store_true", help="ask the vision model (needs a key, may cost money)")
     parser.add_argument("--replies", type=Path, help="grade the replies.jsonl of an earlier run, no calls")
-    parser.add_argument("--wording", choices=[*WORDINGS, "both"], default="short", help="how to ask; both: compare")
+    parser.add_argument("--wording", choices=[*WORDINGS, "both"], default="clear", help="how to ask; both: compare")
     parser.add_argument("--limit", type=int, help="use only this many pictures")
     parser.add_argument("--out", type=Path, help="report folder (default: tools/logs/sight-<time>)")
     args = parser.parse_args(argv)
