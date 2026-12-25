@@ -6,7 +6,7 @@ Windows 扩展更新于 2026-12-25。
 - register_agent 和 agent_reply 可带 lang（zh 或 en），决定 Num6 窗口和驾驶风格字幕的语言，不带则为 zh。agent_reply 的 text 为空时只切换语言，不显示消息。stop 的 name 原样显示，由助手按用户的语言填写。
 - set_style 或 set_route 的 drive_style 可选 comfort、standard、sport、wild。单独切换风格不替换队列。非法值返回 invalid_style。
 - 状态里的 protected 为 true 表示本车和玩家此刻无敌、不会被拉下车，通缉也会被清掉。它跟随 autopilot 开关，关闭后恢复游戏默认值，会覆盖其他修改器设的无敌。
-- 状态新增 drive_style、target_kmh、drive_flags、at_light 和 near_parked_ms，保留旧 style 数值。queuing 为 true 表示正排在停驶车辆后面，暂缓脱困步骤（最多 120 秒；排队时 180 秒没有位移才算卡住，其他情况是 90 秒，从排队结束时重新计）。同向停驶、有司机、横向偏差 3 米以内的前车才算排队。40 米内连续停稳 18 秒才触发就近到达，等红灯、起步或离开范围会重置计时。
+- 状态新增 drive_style、target_kmh、drive_flags、at_light 和 near_parked_ms，保留旧 style 数值。queuing 为 true 表示正排在停驶车辆后面，暂缓脱困步骤（最多 120 秒；排队时 180 秒没有位移才算卡住，其他情况是 90 秒，从排队结束时重新计）。同向停驶、有司机、横向偏差 3 米以内的前车才算排队。40 米内连续停稳 18 秒才触发就近到达，等红灯、起步或离开范围会重置计时。如果游戏的司机已经自己结束这一程，停稳 1 秒就算到达。
 
 ## 传输
 
@@ -58,6 +58,22 @@ Windows 扩展更新于 2026-12-25。
 - `autostart`：默认 `false`，只装载不出发。
 - `stops`：1 到 20 个。每个必须有数值型 `x`、`y`、`z`，且在地图范围内（x ∈ [-4500, 5000]，y ∈ [-4500, 8500]，z ∈ [-200, 1500]）。任何一个不合格则整条请求被拒绝，队列不变。
 
+### `find_roads`
+
+```json
+{"id": "3", "type": "find_roads", "places": [{"x": 2000, "y": 3500}, {"x": -3500, "y": -3500}]}
+{"type": "ack", "id": "3", "ok": true, "roads": [
+  {"place": {"x": 2000.0, "y": 3500.0}, "road": {"x": 1981.2, "y": 3512.8, "z": 40.1}},
+  {"place": {"x": -3500.0, "y": -3500.0}, "road": null}
+]}
+```
+
+给每个位置找一处 250 米以内、适合停车的普通道路，全图都能问，一次 1 到 20 个。快速路、路口、隧道、断头路、土路和没有车流的路不算。
+
+- `road` 为 null：路网已加载，但附近没有合适的路。没能加载路网的位置不出现在回执里。
+- 游戏平时只加载玩家附近的路网，所以逐个位置请求加载，每个最多等 1 秒，回执要晚几帧到二十秒。
+- 新的查询会取代没做完的旧查询，旧的不再有回执。查询不影响正在进行的导航。
+
 ### 控制指令
 
 | `type` | 前置状态 | 作用 |
@@ -86,6 +102,7 @@ Windows 扩展更新于 2026-12-25。
 | `unknown_type` | `type` 缺失或不认识 |
 | `invalid_route` | `stops` 缺失、为空或超过 20 个，或 `mode` 不合法 |
 | `invalid_stop` | 某一站坐标缺失、非数值或越界 |
+| `invalid_places` | `find_roads` 的 `places` 缺失、为空、超过 20 个，或坐标不是数值 |
 | `stale_mission` | `mission_id` 与当前任务不一致 |
 | `invalid_state` | 当前导航状态下不能执行该指令 |
 | `empty_queue` | 队列为空 |

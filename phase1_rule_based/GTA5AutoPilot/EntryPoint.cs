@@ -68,6 +68,7 @@ namespace GTA5AutoPilot
         private DriveProfile Profile => DriveProfile.All[_profileIndex];
         private readonly ArrivalWatch _near = new ArrivalWatch();
         private readonly Protection _protection = new Protection();
+        private readonly RoadFinder _roads = new RoadFinder();
         private bool _atLight;
         private bool _queued;
         private long _queueCheckMs;
@@ -115,6 +116,7 @@ namespace GTA5AutoPilot
 
             // ---- TCP: execute queued requests on the script thread ----
             DrainTcpRequests();
+            _roads.Update(_clockMs);
             if (!_tcpErrorShown && _tcpServer.LastError != null)
             {
                 _tcpErrorShown = true;
@@ -293,7 +295,10 @@ namespace GTA5AutoPilot
                     if (shouldIssue) IssueDriveTask(driver, vehicle, dest);
 
                     bool reached = !atLight && distToDest < Configuration.DestinationArrivalRadius;
-                    bool nearAndParked = _near.Update(_clockMs, distToDest, vehicle.Speed, pos.X, pos.Y, atLight);
+                    bool driverDone = driver.GetScriptTaskStatus(ScriptTaskNameHash.VehicleDriveToCoordLongrange)
+                                      == ScriptTaskStatus.Finished;
+                    bool nearAndParked = _near.Update(_clockMs, distToDest, vehicle.Speed, pos.X, pos.Y, atLight,
+                                                      driverDone);
 
                     if (reached || nearAndParked)
                     {
@@ -810,6 +815,10 @@ namespace GTA5AutoPilot
                     return;
                 }
 
+                case "find_roads":
+                    HandleFindRoads(clientId, id, obj["places"] as JArray);
+                    return;
+
                 case "hello":
                 case "get_state":
                     ReplyOk(clientId, id, new JObject { ["state"] = BuildState() });
@@ -903,6 +912,23 @@ namespace GTA5AutoPilot
                     Reply(clientId, id, "unknown_type", "unknown type: " + (type ?? "(missing)"));
                     return;
             }
+        }
+
+        /// <summary>The reply follows a few frames later per place, when the game has loaded the roads there.</summary>
+        private void HandleFindRoads(int clientId, JToken id, JArray array)
+        {
+            var places = new Vector2[array?.Count ?? 0];
+            bool valid = places.Length > 0 && places.Length <= Configuration.MaxRoadPlaces;
+            for (int i = 0; valid && i < places.Length; i++)
+            {
+                var place = array[i] as JObject;
+                valid = TryNumber(place?["x"], out places[i].X) && TryNumber(place?["y"], out places[i].Y);
+            }
+            if (valid)
+                _roads.Start(places, _clockMs, roads => ReplyOk(clientId, id, new JObject { ["roads"] = roads }));
+            else
+                Reply(clientId, id, "invalid_places",
+                      "places must contain 1.." + Configuration.MaxRoadPlaces + " items with x and y");
         }
 
         private void HandleSetRoute(int clientId, JToken id, JObject obj, bool legacy)

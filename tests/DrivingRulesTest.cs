@@ -76,6 +76,12 @@ class DrivingRulesTest
         Require(!w.Update(166000,31,0.1f,16.5f,0,false), "creep resets");
         w.Reset();
         Require(w.ParkedMs == 0, "reset");
+        // Seen in the game: the driver ends the trip 36 m short, and the car stood there for 18 s.
+        Require(!w.Update(200000,36,0,0,0,false,true), "a moment to settle");
+        Require(w.Update(201000,36,0,0,0,false,true), "the driver is done");
+        w.Reset();
+        for (int t=202000;t<=220000;t+=500)
+            Require(!w.Update(t,45,0,0,0,false,true) && !w.Update(t,36,0,0,0,true,true), "not outside the ring, not at a light");
         int[] targets={50,80,120,180};
         float[] levels={.05f,.20f,.55f,.95f};
         for(int i=0;i<4;i++){

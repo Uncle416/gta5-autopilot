@@ -119,6 +119,13 @@ ROAM = re.compile(f"(?:随机|随便)[逛转跑开走选兜]+[图风点]?(?:({CO
 ROAM_STOPS = 8
 LONG_ROAM = re.compile(f"(?:随机|随便|自动|一直|不停|循环|地)*[逛转跑开走]+图?(?:({COUNT}|半)个?(半小时|小时|钟头|分钟))?吧?")
 ENDLESS = 24 * 60           # minutes; "until I say stop"
+NEW_ROADS = "(?:全图|全地图|整[个张]地图|没[去到跑走开]过的地方)"
+EXPLORE = re.compile(f"(?:随机|随便|自动|一直|不停|地)*(?:[逛转跑开走去到遍完满一圈]|探索)+{NEW_ROADS}[逛转跑开走遍完满一圈]*吧?"
+                     f"|把?{NEW_ROADS}(?:随机|随便|自动|都)*[逛转跑开走]+[遍完满一圈]*吧?|探索地图")
+EXPLORE_EN = re.compile(r"""explore(?:\ the\ map)?
+    |(?:explore|(?:drive|go|cruise|roam)(?:\ around|\ across|\ through|\ all\ over|\ over)?)\ (?:the\ )?(?:whole|entire|full)\ map
+    |(?:explore|visit|(?:drive|go)\ to)\ (?:some\ )?(?:new\ (?:places|areas|parts\ of\ the\ map)
+      |(?:places|areas)\ (?:i|you|we)\ (?:have\ never|have\ not|havent)\ (?:been\ to|been|seen|visited))""", re.X)
 WORDS_EN = "one two three four five six seven eight nine ten".split()
 COUNT_EN = "[0-9]+|" + "|".join(WORDS_EN)
 ROAM_EN = re.compile(rf"(?:(?:drive|go) (?:me )?to |take me to |visit |pick |choose )?(?:({COUNT_EN}|a few|some) )?"
@@ -140,13 +147,15 @@ def to_number(digits):
 
 
 def roam_in_english(text):
-    """"5 random stops", "drive around", "keep driving for 3 hours" or "drive around until I say stop"; else None."""
+    """"5 random stops", "drive around", "keep driving for 3 hours" or "explore the whole map"; else None."""
     words = " ".join(re.findall("[a-z0-9]+", re.sub("['’]", "", text.lower())))
     words = re.sub(r"^(?:(?:just|please|lets|now|can you|could you|i want to|id like to) )+| (?:please|now)$", "", words)
     match = ROAM_EN.fullmatch(words)
     if match:
         known = match.group(1) not in (None, "a few", "some")
         return Decision("roam", count=min(max(to_number(match.group(1)), 1), MAX_STOPS) if known else ROAM_STOPS)
+    if EXPLORE_EN.fullmatch(words):
+        return Decision("roam", count=ROAM_STOPS, minutes=ENDLESS)
     match = LONG_ROAM_EN.fullmatch(words)
     if not match or not any(match.groups()):    # "drive" alone means go
         return None
@@ -188,7 +197,7 @@ def local_rule(text, ctx):
         amount = .5 if long.group(1) == "半" else to_number(long.group(1))
         minutes = amount if long.group(2) == "分钟" else amount * 60 + 30 * (long.group(2) == "半小时")
         return Decision("roam", count=ROAM_STOPS, minutes=min(max(int(minutes), 1), ENDLESS))
-    if long and re.search("一直|不停|循环", t):
+    if long and re.search("一直|不停|循环", t) or EXPLORE.fullmatch(t):
         return Decision("roam", count=ROAM_STOPS, minutes=ENDLESS)
     roam = t.isascii() and roam_in_english(text)
     if roam:
@@ -222,7 +231,7 @@ TOOLS = [
         }, "required": ["stops"]}}},
     {"type": "function", "function": {
         "name": "roam",
-        "description": "用户没有目的地，想随便逛逛、兜风，或让你自己随机选点。由程序挑选路边的点。",
+        "description": "用户没有目的地，想随便逛逛、兜风、跑遍全图，或让你自己随机选点。由程序挑选路边的点，没去过的地方优先。",
         "parameters": {"type": "object", "properties": {
             "count": {"type": "integer", "description": "站数，用户没说就省略"},
             "minutes": {"type": "integer", "description": f"用户要求跑多久，单位分钟；要一直跑就填 {ENDLESS}；没提时间就省略"},

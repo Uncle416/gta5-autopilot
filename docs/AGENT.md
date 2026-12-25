@@ -79,7 +79,7 @@ python -m agent.cli
 ## 测试
 
 ```bash
-python -m unittest discover -s tests -v      # 251 项（假模型 + 模拟游戏端）
+python -m unittest discover -s tests -v      # 260 项（假模型 + 模拟游戏端）
 ```
 
 这些测试证明程序逻辑按上表工作。它们不能证明真实模型理解得对，也不能证明真 mod 的行为。

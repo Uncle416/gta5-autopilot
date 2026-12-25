@@ -86,6 +86,12 @@ class AgentTest(unittest.TestCase):
             time.sleep(0.02)
         self.fail(f"agent never said {fragment!r}. It said:\n  " + "\n  ".join(self.said))
 
+    def wait_until(self, condition, seconds=6):
+        deadline = time.monotonic() + seconds
+        while not condition() and time.monotonic() < deadline:
+            time.sleep(.02)
+        self.assertTrue(condition(), "\n".join(self.said[-12:]))
+
     def assertNeverSaid(self, fragment):
         self.assertFalse([s for s in self.said if fragment in s], self.said)
 

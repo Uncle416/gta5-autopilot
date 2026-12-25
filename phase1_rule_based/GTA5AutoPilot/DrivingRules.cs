@@ -69,7 +69,9 @@ namespace GTA5AutoPilot
         internal long ParkedMs { get; private set; }
         internal void Reset() { since = -1; ParkedMs = 0; }
 
-        internal bool Update(long now, float distance, float speed, float x, float y, bool atLight)
+        // The game's driver sometimes ends the trip a few metres outside the arrival radius. It will not move again,
+        // while a car that only stands in traffic may still get closer.
+        internal bool Update(long now, float distance, float speed, float x, float y, bool atLight, bool driverDone = false)
         {
             if (atLight || speed >= 0.5f || distance >= Configuration.NearDestinationRadius)
             {
@@ -84,7 +86,7 @@ namespace GTA5AutoPilot
                 anchorY = y;
             }
             ParkedMs = now - since;
-            return ParkedMs >= Configuration.NearStationaryArriveMs;
+            return ParkedMs >= (driverDone ? Configuration.NearParkedArriveMs : Configuration.NearStationaryArriveMs);
         }
     }
 }

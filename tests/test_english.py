@@ -14,6 +14,7 @@ from agent.gazetteer import Gazetteer
 from agent.language import ENGLISH, speaker
 from agent.nlu import CHINESE, Context, interpret, local_rule, spell_out
 from agent.perception import SceneTurn, without_promises
+from agent.roam import RoadMap
 from autotest.explore import Direct
 from autotest.world import SimGame
 
@@ -249,7 +250,7 @@ class ReplyTests(unittest.TestCase):
         self.game = SimGame()
         self.llm = Mock()
         self.agent = Agent(Gazetteer(), self.llm, self.said.append, async_llm=False, reconnect=False, preview_places=True,
-                           road_points=[(100.0 * n, 30.0, 0.0) for n in range(40)])
+                           roads=RoadMap([(100.0 * n, 30.0, 0.0) for n in range(40)]))
         self.agent.client = Direct(self.game)
 
     def say(self, text, *replies):

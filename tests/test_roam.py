@@ -9,24 +9,59 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from agent.core import NoAck  # noqa: E402
+from agent.gazetteer import Gazetteer  # noqa: E402
 from agent.nlu import Context, ENDLESS, local_rule  # noqa: E402
-from agent.roam import CELL, FAR, NEAR, choose, closed, road_points  # noqa: E402
+from agent.roam import AREA, CELL, FAR, NEAR, RoadMap, closed, from_logs, square  # noqa: E402
 from tests.test_agent import AgentTest, tool  # noqa: E402
 
 GRID = [(x * 300.0, y * 300.0, 30.0) for x in range(-5, 6) for y in range(-5, 6)]
 
 
+def answer(x, y, road=True):
+    """The game's reply about the area around x, y."""
+    return {"place": {"x": x, "y": y}, "road": {"x": x + 40.0, "y": y - 30.0, "z": 20.0} if road else None}
+
+
 class Points(unittest.TestCase):
     def test_every_stop_is_a_short_drive_from_the_last_and_none_repeats(self):
         for seed in range(50):
-            here, stops = (0, 0, 0), choose((0, 0, 0), GRID, 10, random.Random(seed))
+            here, stops = (0, 0, 0), RoadMap(GRID).choose((0, 0, 0), [], 10, random.Random(seed))
             self.assertEqual((len(stops), len(set(stops))), (10, 10))
             for a, b in zip([here, *stops], stops):
                 self.assertTrue(NEAR <= math.dist(a[:2], b[:2]) <= FAR)
 
-    def test_nothing_in_reach_gives_fewer_stops(self):
-        self.assertEqual(choose((0, 0, 0), [(10, 0, 0), (9000, 0, 0)], 5, random), [])
-        self.assertEqual(choose((0, 0, 0), [(500, 0, 0)], 5, random), [(500, 0, 0)])
+    def test_too_few_roads_give_fewer_stops(self):
+        self.assertEqual(RoadMap([(10, 0, 0)]).choose((0, 0, 0), [], 5, random), [])
+        self.assertEqual(RoadMap().choose((0, 0, 0), [(500, 0, 0)], 5, random), [(500, 0, 0)])
+
+    def test_new_parts_of_the_map_come_first_however_far(self):
+        for seed in range(30):
+            roads = RoadMap(GRID)
+            roads.learn({"roads": [answer(2000, 0), answer(2500, 0), answer(9000, 0), answer(-6000, 0)]})
+            stops = roads.choose((0, 0, 0), [], 5, random.Random(seed))
+            self.assertEqual([s[0] for s in stops[2:4]], [9040, -5960])     # nothing new was left in reach
+            self.assertEqual({s[0] for s in stops[:2]}, {2040, 2540})
+            self.assertIn(stops[4], GRID)                                   # and now the whole map is known
+
+    def test_a_road_named_by_the_game_replaces_driven_positions(self):
+        roads = RoadMap([(0, 0, 50), (100, 0, 50), (500, 0, 50)])           # perhaps a motorway bridge
+        roads.learn({"roads": [answer(0, 0), answer(500, 0, road=False)]})
+        self.assertEqual(roads.choose((0, 900, 0), [], 9, random), [(40, -30, 20)])
+
+    def test_the_map_is_asked_about_once_from_near_to_far(self):
+        roads, here = RoadMap(), (2000, 4000)
+        places = roads.unknown(here)
+        self.assertEqual(places[0], here)
+        self.assertEqual(places, sorted(places, key=lambda p: math.dist(here, p)))
+        self.assertFalse([p for p in places if closed(p)])
+        roads.learn({"roads": [answer(*places[0]), answer(*places[1], road=False)]})
+        self.assertEqual(roads.unknown(here), places[2:])
+        self.assertIsNone(roads.share())        # it is too early to tell
+        roads.learn({"roads": [answer(*p, road=False) for p in places[2:]]})
+        self.assertEqual(roads.share(), 0)
+        roads.done_with({"x": 2040, "y": 3970})
+        self.assertEqual(roads.share(), 100)
 
     def test_only_positions_the_autopilot_drove_through_are_used(self):
         def state(x, nav="driving", speed=10):
@@ -37,7 +72,15 @@ class Points(unittest.TestCase):
             Path(folder, "agent-1.jsonl").write_text(
                 "\n".join(json.dumps({"t": 1, "line": line}) for line in lines) + '\n{"t": 2, "line": "speed_mps',
                 encoding="utf-8")
-            self.assertEqual(sorted(p[0] for p in road_points(Path(folder))), [CELL * 0.2, CELL * 3])
+            self.assertEqual(sorted(p[0] for p in from_logs(Path(folder)).driven.values()), [CELL * 0.2, CELL * 3])
+
+    def test_answers_of_the_game_are_kept_in_the_logs(self):
+        base = answer(-2000, 3000)      # Fort Zancudo
+        lines = [{"type": "find_roads", "places": [{"x": 0, "y": 0}]}, {"type": "ack", "roads": [answer(0, 0), base]}]
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "agent-1.jsonl").write_text("\n".join(json.dumps({"line": json.dumps(m)}) for m in lines))
+            roads = from_logs(Path(folder))
+        self.assertEqual((roads.named, roads.seen), ({(0, 0): (40.0, -30.0, 20.0), (-4, 6): None}, set()))
 
     def test_the_airfield_is_left_out_but_not_the_terminal_road(self):
         for x, y in ((-1164, -2607), (-1033, -2413), (-1063, -2457), (-1259, -2639), (-1334, -2761)):
@@ -49,7 +92,13 @@ class Points(unittest.TestCase):
                       for x, y in ((-1164, -2607), (-1056, -2692))]
             Path(folder, "agent-1.jsonl").write_text(
                 "\n".join(json.dumps({"line": json.dumps(s)}) for s in states), encoding="utf-8")
-            self.assertEqual(road_points(Path(folder)), [(-1056.0, -2692.0, 14.0)])
+            self.assertEqual(list(from_logs(Path(folder)).driven.values()), [(-1056.0, -2692.0, 14.0)])
+
+    def test_of_the_known_places_only_the_army_base_is_closed(self):
+        places = {(p["x"], p["y"], p["z"]): p["name"] for p in Gazetteer().places.values()}
+        base = [p for p, name in places.items() if name == "桑库多堡垒"]
+        self.assertEqual([p for p in places if closed(p)], base)
+        self.assertEqual(RoadMap().choose((base[0][0], 0, 0), base, 1, random), [])
 
 
 class Phrases(unittest.TestCase):
@@ -69,9 +118,23 @@ class Phrases(unittest.TestCase):
         for text in ("跑", "自动开", "一直开快点", "跑两个"):
             self.assertIsNone(local_rule(text, Context()), text)
 
+    def test_the_whole_map(self):
+        for text in ("跑全图", "把全图跑一遍", "跑遍整个地图", "去没去过的地方", "全图随机跑", "explore the whole map", "Explore!",
+                     "drive around the entire map", "please go to places I haven't been to", "visit new areas"):
+            decision = local_rule(text, Context())
+            self.assertEqual((decision.kind, decision.minutes), ("roam", ENDLESS), text)
+        for text in ("全图", "能跑全图吗", "没去过的地方", "打开地图", "show me the map", "explore the airport"):
+            self.assertIsNone(local_rule(text, Context()), text)
 
-class Drive(AgentTest):
-    agent_kwargs = {"road_points": GRID, "allow_unverified": False}
+
+class OnGrid(AgentTest):
+    agent_kwargs = {"allow_unverified": False}
+
+    def make(self, *replies, **kw):
+        return super().make(*replies, roads=RoadMap(GRID), **kw)
+
+
+class Drive(OnGrid):
 
     def test_all_stops_are_driven_after_one_confirmation(self):
         a = self.make()
@@ -92,9 +155,7 @@ class Drive(AgentTest):
         self.assertIn("舒适", line)
 
 
-class LongDrive(AgentTest):
-    agent_kwargs = {"road_points": GRID, "allow_unverified": False}
-
+class LongDrive(OnGrid):
     def start(self, text="一直跑"):
         a = self.make()
         a.submit(text)
@@ -104,12 +165,6 @@ class LongDrive(AgentTest):
 
     def batches(self):
         return len([s for s in self.said if s.startswith("接着随机选了")])
-
-    def wait_until(self, condition, seconds=6):
-        deadline = time.monotonic() + seconds
-        while not condition() and time.monotonic() < deadline:
-            time.sleep(.02)
-        self.assertTrue(condition(), "\n".join(self.said[-12:]))
 
     def test_goes_on_until_the_user_stops_it(self):
         a = self.start()
@@ -166,27 +221,72 @@ class LongDrive(AgentTest):
         self.assertIsNone(a._roam_until)                # nothing starts before the confirmation
 
 
-class FarFromEverything(AgentTest):
-    game_kwargs = {"start_pos": (90000.0, 0.0, 30.0)}
-    agent_kwargs = {"road_points": GRID}
+class WholeMap(AgentTest):
+    """The car has never been anywhere, and this island has a lake in the middle."""
+    agent_kwargs = {"allow_unverified": False}
+    game_kwargs = {"roads": lambda x, y: {"x": x + 40, "y": y - 30, "z": 20}
+                   if max(abs(x), abs(y)) == 2000 and x % 1000 == y % 1000 == 0 or (x, y) == (0, 5500) else None}
 
+    def test_every_part_with_a_road_is_visited(self):
+        a = self.make()
+        a.gaz.places = {}
+        self.wait_until(lambda: not a.roads.unknown((0, 0)))
+        roads = {area for area, road in a.roads.named.items() if road}
+        self.assertEqual((len(roads), a.roads.share()), (17, 0))
+        a.submit("跑全图")
+        self.assertIn("没去过的地方优先", self.wait_said("确认吗"))
+        a.submit("好")
+        self.wait_until(lambda: roads <= a.roads.seen, 15)
+        self.assertRegex(self.wait_said("接着随机选了"), r"全图已经跑过 \d+%")
+
+    def test_an_older_plugin_cannot_tell(self):
+        self.game.roads = None
+        a = self.make(roads=RoadMap(GRID))
+        a.submit("跑全图")
+        a.submit("好")
+        self.assertNotIn("%", self.wait_said("接着随机选了"))
+        self.assertEqual(a.roads.named, {})
+
+    def test_a_paused_game_is_asked_again(self):
+        a, asked = self.make(), []
+        self.wait_until(lambda: not a.roads.unknown((0, 0)))
+        a.roads = RoadMap()
+
+        class Paused:
+            connected, last_state = True, {"pos": {"x": 0, "y": 0, "z": 0}}
+
+            def request(self, type_, timeout, places):
+                asked.append(places)
+                if len(asked) == 1:
+                    raise NoAck()
+                return {"ok": True, "roads": [answer(p["x"], p["y"], road=False) for p in places]}
+        a._survey(Paused())
+        self.assertEqual(asked[0], asked[1])
+        self.assertEqual(a.roads.unknown((0, 0)), [])
+
+
+class NothingKnown(AgentTest):
     def test_without_known_roads_nothing_changes(self):
         a = self.make()
+        a.gaz.places = {}
         a.submit("随便逛逛")
         self.wait_said("没法随机选站")
         self.assertIsNone(a._pending)
 
 
-class StuckOnTheWay(AgentTest):
+class StuckOnTheWay(OnGrid):
     game_kwargs = {"stuck_legs": (1,)}
-    agent_kwargs = {"road_points": GRID, "allow_unverified": False, "max_auto_retry": 0}
+    agent_kwargs = {"allow_unverified": False, "max_auto_retry": 0}
 
     def test_a_random_stop_out_of_reach_is_skipped_without_asking(self):
         a = self.make()
+        a.roads.seen.clear()
         a.submit("随机跑3个点")
         a.submit("好")
         self.wait_said("跳过它")
         self.wait_said("车已经挪回路上")
+        first = a.gaz.places["roam1"]
+        self.assertIn(square((first["x"], first["y"]), AREA), a.roads.seen)      # not tried again
         self.assertIn("1 站是跳过的", self.wait_said("全部行程结束"))
         self.assertNeverSaid("你来决定")
 

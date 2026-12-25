@@ -120,12 +120,14 @@ ENGLISH = {
     "{hours} 小时": "{hours} h",
     "{minutes} 分钟": "{minutes} min",
     "共约 {length}，说「停下」可以提前结束": 'for about {length}, or until you say "stop"',
-    "先随机选 {count} 站，快跑完时自动接着选，{until}；开不到的站重试一次，再不行就把车挪回路上并跳过":
-        "I start with {count} random stop{s} and keep adding more {until}. A stop the car cannot reach is retried once. "
+    "先随机选 {count} 站，没去过的地方优先，快跑完时自动接着选，{until}；开不到的站重试一次，再不行就把车挪回路上并跳过":
+        "I start with {count} random stop{s}, new parts of the map first, and keep adding more {until}. "
+        "A stop the car cannot reach is retried once. "
         "After that I put the car back on the road and skip it",
     "时间到了，这是最后一站。": "Time is up. This is the last stop.",
     "附近没有我认识的路边点。": "I know no roadside points near here.",
     "接着随机选了 {count} 站。": "Added {count} more random stop{s}.",
+    "全图已经跑过 {share}%。": " The car has seen {share}% of the map.",
     "没能接上下一批随机站。": "Could not add the next random stops. ",
     "好，路线定下来后一起换成{style}。": "OK, I will switch to {style} together with the trip.",
     "驾驶风格：": "Driving style: ",

@@ -18,12 +18,13 @@ import time
 
 ARRIVAL_RADIUS = 25.0
 MAX_STOPS = 20
+MAX_PLACES = 20
 
 
 class MockGame:
     def __init__(self, port=21556, speedup=20.0, speed_mps=25.0, start_pos=(0.0, 0.0, 30.0),
                  in_vehicle=True, stuck_legs=(), stuck_after_m=50.0, mute_acks=False,
-                 drop_after_events=None, heartbeat_s=1.0):
+                 drop_after_events=None, heartbeat_s=1.0, roads=None):
         self.port = port
         self.speedup = speedup              # simulated seconds per real second
         self.speed_mps = speed_mps
@@ -34,6 +35,7 @@ class MockGame:
         self.mute_acks = mute_acks          # scenario: accept commands but never answer
         self.drop_after_events = drop_after_events  # scenario: close all connections after N events
         self.heartbeat_s = heartbeat_s
+        self.roads = roads                  # (x, y) -> road there or None; without it, a plugin that cannot tell
 
         self.queue = []                     # list of dict(id, name, x, y, z)
         self.nav = "idle"
@@ -205,6 +207,11 @@ class MockGame:
 
         if type_ in ("hello", "get_state"):
             return self._ack(cid, rid, state=self._state())
+        if type_ == "find_roads" and self.roads:
+            places = obj.get("places")
+            if not isinstance(places, list) or not 0 < len(places) <= MAX_PLACES:
+                return self._nack(cid, rid, "invalid_places", f"places must contain 1..{MAX_PLACES} items with x and y")
+            return self._ack(cid, rid, roads=[{"place": p, "road": self.roads(p["x"], p["y"])} for p in places])
         if type_ == "set_route":
             return self._set_route(cid, rid, obj, legacy=False)
         if type_ == "set_waypoints":

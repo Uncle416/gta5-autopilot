@@ -14,7 +14,7 @@ import time
 
 from .language import language, speaker
 from .perception import SceneTurn
-from .roam import choose
+from .roam import BATCH, RoadMap, xyz
 from .spatial import describe, snapshot
 from .nlu import Context, Decision, ENDLESS, interpret, local_rule, not_measured, queue_token, ROAM_STOPS, spell_out, STYLES
 
@@ -41,11 +41,11 @@ class Agent:
     def __init__(self, gazetteer, llm, say, host="127.0.0.1", port=21556, log_path=None,
                  allow_unverified=False, confirm=True, auto_continue=True, dwell_s=3.0,
                  max_auto_retry=1, async_llm=True, reconnect=True, ack_timeout=3.0, game_input=False,
-                 preview_places=False, vision=None, road_points=(), lang="zh"):
+                 preview_places=False, vision=None, roads=None, lang="zh"):
         self.lang = lang                # what the user reads; follows the language they write in
         self._lang_fixed = False        # they asked for a language by name, so stop following
         self.vision = vision
-        self.road_points = list(road_points)    # known good places to stop, for drives without a destination
+        self.roads = roads or RoadMap()         # where a drive without a destination can stop
         self._roam_number = 0
         self._optional = set()          # stops the agent chose itself; one that cannot be reached is skipped
         self._roam_until = None         # a long random drive: keep adding stops until this time
@@ -185,6 +185,7 @@ class Agent:
                     installed = True
                     threading.Thread(target=self._event_loop, args=(candidate,),
                                      name="agent-events", daemon=True).start()
+                    threading.Thread(target=self._survey, args=(candidate,), name="agent-survey", daemon=True).start()
                     if probe:
                         self._say(self.t("已重新连上游戏。") + self._describe_state(state) + self._mission_drift(state))
                     return True
@@ -195,6 +196,25 @@ class Agent:
                     with self._lock:
                         self._probe = None
                     candidate.close()
+
+    def _survey(self, client):
+        """Ask the game for a road in every part of the map, beside the conversation. Only once: the logs keep the answers."""
+        while not client.last_state:        # no heartbeat while the game is paused
+            if self._stop.wait(.2) or not client.connected:
+                return
+        places = self.roads.unknown(xyz(client.last_state["pos"]))
+        while places:
+            try:
+                ack = client.request("find_roads", timeout=30, places=[{"x": x, "y": y} for x, y in places[:BATCH]])
+            except NoAck:
+                continue                    # paused: ask again
+            except GameConnectionError:
+                return
+            if not ack.get("ok"):
+                return                      # an older plugin: random drives keep to the roads known from earlier ones
+            places = places[BATCH:]
+            with self._lock:
+                self.roads.learn(ack)
 
     def _detach(self):
         # Caller holds _lock. Invalidate old confirmations and late model replies.
@@ -441,20 +461,21 @@ class Agent:
                 hours = f"{d.minutes / 60:.1f}".removesuffix(".0")
                 length = t("{hours} 小时", hours=hours) if d.minutes >= 60 else t("{minutes} 分钟", minutes=d.minutes)
                 until = t("共约 {length}，说「停下」可以提前结束", length=length)
-            note = t("先随机选 {count} 站，快跑完时自动接着选，{until}；开不到的站重试一次，再不行就把车挪回路上并跳过",
+            note = t("先随机选 {count} 站，没去过的地方优先，快跑完时自动接着选，{until}；"
+                     "开不到的站重试一次，再不行就把车挪回路上并跳过",
                      count=len(stops), until=until)
         self._propose(Decision("route", stops=stops, minutes=d.minutes, drive_style=d.drive_style, source="roam",
                                notes=[note]))
 
     def _random_stops(self, here, queue, count):
-        """Ids of up to `count` stops, each a short drive from the one before. New points join the place table."""
+        """Ids of up to `count` stops, chosen by the road map. New points join the place table."""
         queued = {s.get("id") for s in queue or []}
-        shops = {(p["x"], p["y"], p["z"]): pid for pid, p in self.gaz.places.items()
+        shops = {xyz(p): pid for pid, p in self.gaz.places.items()
                  if self._can_drive_to(pid) and pid not in queued and p.get("category") != "随机"}
         # Forget the points of earlier drives, except those the car is still heading for.
         places = {pid: p for pid, p in self.gaz.places.items() if p.get("category") != "随机" or pid in queued}
         stops = []
-        for point in choose(here, [*self.road_points, *shops], count, random):
+        for point in self.roads.choose(here, shops, count, random):
             pid = shops.get(point)
             if pid is None:
                 self._roam_number += 1
@@ -477,7 +498,9 @@ class Agent:
             stops=[self.gaz.stop(s, self.lang) for s in stops])
         if ack and ack.get("ok"):
             self._optional |= set(stops)
-            self._say(self.t("接着随机选了 {count} 站。", count=len(stops)))
+            share = self.roads.share()
+            self._say(self.t("接着随机选了 {count} 站。", count=len(stops))
+                      + ("" if share is None else self.t("全图已经跑过 {share}%。", share=share)))
         else:       # tried again at the next event of this last leg, if there is one
             self._say(self.t("没能接上下一批随机站。") + (problem or self._error(ack)))
 
@@ -736,7 +759,9 @@ class Agent:
                     if ev is None:
                         if client.connected:
                             self._check_heartbeat(client)
-                            self._keep_roaming(client.last_state or {})
+                            state = client.last_state or {}
+                            self.roads.learn(state)
+                            self._keep_roaming(state)
                             continue
                         ev = {"type": "event", "event": "disconnected"}
                     self._on_event(ev, client)
@@ -815,15 +840,17 @@ class Agent:
             mine = True
             self._say(t("刚才那条没收到回执的指令，游戏其实已经执行了。"))
 
+        place = self.gaz.get((ev.get("stop") or {}).get("id"))
+        if place and name in ("arrived", "skipped"):
+            self.roads.done_with(place)
         if name == "leg_started":
             retry = ev.get("retry") or 0
             left = ev.get("remaining")
             self._say((t("第 {retry} 次重试，", retry=retry) if retry else "")
                       + (t("正在前往{stop}（包括这站还剩 {count} 站）。", stop=stop, count=left) if left else
                          t("正在前往{stop}{left}。", stop=stop, left="")))
-            target = self.gaz.get((ev.get("stop") or {}).get("id"))
-            if mine and self._roam_until and left == 1 and target:
-                self._roam_on(target)
+            if mine and self._roam_until and left == 1 and place:
+                self._roam_on(place)
         elif name == "arrived":
             here = (t("已到达{stop}附近（离目标点约 {metres} 米，车开不到更近的位置）。", stop=stop,
                       metres=f"{ev.get('dist_m', 0):.0f}") if ev.get("near") else t("已到达{stop}。", stop=stop))
