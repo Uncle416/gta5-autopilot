@@ -78,6 +78,17 @@ class DrivingRulesTest
         r.Reset();
         for (int t=0;t<80000;t+=100)
             Require(r.Update(t,t/5000%2*2.5f,0,0,30,false)==RecoveryStep.None,"arrival has priority while rocking");
+        var slow = new SlowWatch();
+        var repairs = new System.Collections.Generic.List<int>();
+        for (int t=0;t<=300000;t+=100) if (slow.Update(t, 4, false)) repairs.Add(t);
+        Require(string.Join(" ", repairs)=="45000 165000 285000","a car that creeps is repaired: " + string.Join(" ", repairs));
+        slow = new SlowWatch();
+        for (int t=0;t<=300000;t+=100)
+        {
+            Require(!slow.Update(t, 4, true), "slow in a queue or at a light");
+            Require(!slow.Update(t, 0, false), "standing");
+        }
+        for (int t=300000;t<=600000;t+=100) Require(!slow.Update(t, t%40000<1000 ? 12 : 4, false), "it can still go fast");
         var w = new ArrivalWatch();
         for (int t=0;t<=100000;t+=100)
             Require(!w.Update(t, 34, 0, 0, 0, true), "red light");

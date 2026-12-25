@@ -86,6 +86,23 @@ namespace GTA5AutoPilot
         }
     }
 
+    /// <summary>A damaged car creeps along at 15 km/h, even though it cannot be destroyed.</summary>
+    internal sealed class SlowWatch
+    {
+        private long since = -1, repairedAt = long.MinValue / 2;
+        internal void Reset() { since = -1; }
+
+        internal bool Update(long now, float speed, bool waiting)
+        {
+            if (waiting || speed < 1f || speed >= Configuration.SlowMps) { since = -1; return false; }
+            if (since < 0) since = now;
+            if (now - since < Configuration.SlowMs || now - repairedAt < Configuration.SlowAgainMs) return false;
+            repairedAt = now;
+            since = -1;
+            return true;
+        }
+    }
+
     internal sealed class ArrivalWatch
     {
         private long since = -1;

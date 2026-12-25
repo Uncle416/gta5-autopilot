@@ -38,6 +38,7 @@ namespace GTA5AutoPilot
         private long _windowStartMs;
         private float _windowStartDist;
         private readonly RecoveryWatch _recovery = new RecoveryWatch();
+        private readonly SlowWatch _slow = new SlowWatch();
         private long _reverseUntil;
         private int _legRetries;
 
@@ -226,6 +227,7 @@ namespace GTA5AutoPilot
                     Function.Call(Hash.SET_VEHICLE_FORWARD_SPEED, vehicle, 0f);
                     _arrivalStopping = false;
                     ResetRecovery();
+                    if (vehicle.IsDamaged) Repair(vehicle, "arrived");
                     FinishArrival();
                 }
                 return; // skip driving logic while braking
@@ -255,6 +257,7 @@ namespace GTA5AutoPilot
                     }
                     var step = _recovery.Update(_clockMs, pos.X, pos.Y, vehicle.Speed, distToDest, atLight,
                                                 !atLight && QueuedBehindDriver(vehicle));
+                    if (_slow.Update(_clockMs, vehicle.Speed, atLight || _recovery.Queuing)) Repair(vehicle, "slow");
                     // Issue task once, reissue only if genuinely not progressing.
                     // NPCs drive well because their task isn't constantly reset.
                     bool shouldIssue = false;
@@ -377,6 +380,7 @@ namespace GTA5AutoPilot
         private void ResetRecovery()
         {
             _recovery.Reset();
+            _slow.Reset();
             _reverseUntil = 0;
         }
 
@@ -496,6 +500,17 @@ namespace GTA5AutoPilot
                 GTA.UI.Screen.ShowSubtitle(_waypointManager.GetCurrentPrompt() + note, 5000);
                 _arrivalDisplayTimer = 300;
             }
+        }
+
+        private void Repair(Vehicle car, string reason)
+        {
+            Emit("repaired", new JObject
+            {
+                ["reason"] = reason,
+                ["engine_health"] = Round1(car.EngineHealth),
+                ["body_health"] = Round1(car.BodyHealth),
+            });
+            car.Repair();
         }
 
         private void EnterStuck(Ped driver, Waypoint target, float distToDest)
