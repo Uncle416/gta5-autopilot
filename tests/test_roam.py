@@ -341,17 +341,54 @@ class Circles(OnGrid):
         a, sent = self.make(), []
         a.mission_id, a._optional = "m", {"roam1"} if optional else set()
         a._request = lambda *args, **kw: (sent.append((args, kw)) or {"ok": True}, "")
-        for s in range(0, 150):
-            a._leave_circle(lap(s, "roam1"))
-        return sent
+        for s in range(0, 300):
+            state = lap(s, "roam1")
+            a._leave_circle(dict(state, gps_follow=bool(sent)))
+        return [args[0] for args, kw in sent if kw == {"mission_id": "m"}]
 
-    def test_a_random_stop_is_skipped(self):
-        self.assertEqual(self.circling(True), [(("skip",), {"mission_id": "m"})])
+    def test_first_the_gps_line_then_a_random_stop_is_skipped(self):
+        self.assertEqual(self.circling(True)[:2], ["follow_gps", "skip"])
+        self.wait_said("紫色导航线")
         self.wait_said("我跳过它")
 
     def test_a_stop_named_by_the_user_is_left_to_them(self):
-        self.assertEqual(self.circling(False), [])
+        self.assertEqual(self.circling(False), ["follow_gps"])
         self.wait_said("你可以说「跳过」")
+
+
+class LedAlong(OnGrid):
+    """The same with the simulated game: on the first leg the car goes to and fro."""
+    speedup = 40.0
+    game_kwargs = {"circling_legs": (1,)}
+
+    def drive(self, line):
+        self.game.gps_line = line
+        a = self.make()
+        a.submit("随机跑2个点")
+        self.wait_said("确认吗")
+        a.submit("好")
+
+        def told():
+            with a._lock:       # the agent looks once a second, but here a second is a whole round
+                a._leave_circle(a.client.last_state or {})
+            return any("兜圈" in s for s in self.said)
+        self.wait_until(told, 10)
+
+    def test_the_line_leads_out_of_the_circle(self):
+        self.drive(True)
+        self.wait_said("紫色导航线")
+        self.wait_said("所有站点都已到达", 10)
+        self.assertNeverSaid("跳过它")
+
+    def test_without_a_line_the_stop_is_skipped(self):
+        self.drive(False)
+        self.wait_said("我跳过它")
+        self.assertIn("1 站是跳过的", self.wait_said("全部行程结束", 10))
+
+    def test_an_older_plugin_cannot_follow_the_line(self):
+        self.drive(None)
+        self.wait_said("我跳过它")
+        self.assertNeverSaid("紫色导航线")
 
 
 if __name__ == "__main__":

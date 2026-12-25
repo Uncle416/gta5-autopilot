@@ -35,6 +35,101 @@ namespace GTA5AutoPilot
         }
     }
 
+    internal struct Spot
+    {
+        internal readonly float X, Y, Z;
+        internal Spot(float x, float y, float z) { X = x; Y = y; Z = z; }
+        internal float To(float x, float y) => (float)System.Math.Sqrt((X - x) * (X - x) + (Y - y) * (Y - y));
+    }
+
+    /// <summary>
+    /// Leads the driver along the purple GPS line, a few hundred metres at a time. Only used once the car has driven
+    /// in circles: then the game's driver keeps changing its mind about the whole way, at the same places every lap.
+    /// </summary>
+    internal sealed class LineFollower
+    {
+        /// <summary>The point so many metres ahead on the line; false if the line is not that long or not there.</summary>
+        internal delegate bool Line(float metres, out Spot spot);
+
+        private Spot _dest;
+        private float _x, _y, _driven;
+        private bool _placed, _due;
+        private long _aimedAt, _missingSince;
+
+        internal bool On { get; private set; }
+        /// <summary>Where to send the driver: a point on the line, or the stop itself near the end.</summary>
+        internal Spot Aim { get; private set; }
+
+        internal void Start(Spot dest)
+        {
+            On = _due = true;
+            Aim = _dest = dest;
+            _placed = false;
+            _driven = 0;
+            _aimedAt = long.MinValue / 2;
+            _missingSince = -1;
+        }
+
+        internal void Stop() { On = false; }
+
+        /// <summary>The driver gets a new order anyway: aim afresh first.</summary>
+        internal void Renew() { _due = true; _aimedAt = long.MinValue / 2; }
+
+        /// <summary>
+        /// Call every tick while driving. True: send the driver to Aim. Switches itself off if there is no line.
+        /// offNode tells how far a point is from the nearest road node. Between two nodes, a point on a motorway can be
+        /// closer to a node of the opposite side, and the driver would set off for that.
+        /// </summary>
+        internal bool Update(long now, float x, float y, Line line, System.Func<Spot, float> offNode)
+        {
+            if (!On) return false;
+            if (_placed) _driven += new Spot(_x, _y, 0).To(x, y);
+            _x = x; _y = y; _placed = true;
+            bool toStop = Same(Aim, _dest);
+            if (_driven >= Configuration.HopRenewM || !toStop && Aim.To(x, y) < Configuration.HopNearM) _due = true;
+            if (!_due || now - _aimedAt < Configuration.HopPauseMs) return false;
+
+            if (!Next(x, y, line, offNode, out Spot aim))
+            {
+                if (_missingSince < 0) _missingSince = now;
+                if (now - _missingSince < Configuration.LineLostMs) return false;
+                On = false;
+                Aim = _dest;
+                return true;
+            }
+            _missingSince = -1;
+            _due = false;
+            _driven = 0;
+            _aimedAt = now;
+            bool changed = !Same(aim, Aim);
+            Aim = aim;
+            return changed;
+        }
+
+        private bool Next(float x, float y, Line line, System.Func<Spot, float> offNode, out Spot aim)
+        {
+            const float near = Configuration.HopM - Configuration.HopSpreadM;
+            aim = _dest;
+            if (!Ahead(line, near, x, y, out Spot before))
+                return _dest.To(x, y) < Configuration.HopM || Ahead(line, Configuration.HopNearM, x, y, out _);
+            // Past the end the game may give no point, or always the last one.
+            if (!Ahead(line, Configuration.HopM, x, y, out Spot far) || Same(before, far)) return true;
+            float best = float.MaxValue;
+            for (float metres = Configuration.HopM; metres >= near && best > 2f; metres -= 10f)
+            {
+                if (!Ahead(line, metres, x, y, out Spot spot)) continue;
+                float off = offNode(spot);
+                if (off < best) { best = off; aim = spot; }
+            }
+            return true;
+        }
+
+        private static bool Ahead(Line line, float metres, float x, float y, out Spot spot) =>
+            line(metres, out spot) && (spot.X != 0f || spot.Y != 0f) && spot.To(x, y) <= metres + 100f;
+
+        private static bool Same(Spot a, Spot b) => a.To(b.X, b.Y) < 1f;
+    }
+
     internal enum RecoveryStep { None, Replan, CheckReverse, Stuck }
 
     // Use actual displacement: bumping against a wall can produce noisy speed readings.

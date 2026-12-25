@@ -218,6 +218,8 @@ ENGLISH = {
     "自动驾驶被游戏内热键关闭了，行程保留。按小键盘 0 或说「继续」恢复。":
         'The autopilot was switched off with a key in the game. The trip is kept. Press numpad 0 or say "continue" to go on.',
     "自动驾驶已恢复。": "The autopilot is on again.",
+    "车在去{stop}的路上兜圈，我让它沿着地图上的紫色导航线开。":
+        "The car is driving in circles on the way to {stop}. I am making it follow the purple GPS line on the map.",
     "车在去{stop}的路上一直兜圈，可能开不到。你可以说「跳过」或「停下」。":
         'The car keeps driving in circles on the way to {stop} and may never get there. You can say "skip" or "stop".',
     "车在去{stop}的路上一直兜圈，开不到。这是随机选的站，我跳过它。":

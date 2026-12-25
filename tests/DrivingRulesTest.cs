@@ -4,6 +4,71 @@ using GTA5AutoPilot;
 class DrivingRulesTest
 {
     static void Require(bool ok, string name) { if (!ok) throw new Exception(name); }
+    // A line 1000 m east, then 1000 m north. The car is `done` metres along it.
+    static Spot OnLine(float at) => at <= 1000 ? new Spot(at + 5000, 0, 0) : new Spot(6000, at - 1000, 0);
+
+    static LineFollower.Line LineFrom(float done, bool clamps = false) => (float metres, out Spot spot) =>
+    {
+        spot = OnLine(System.Math.Min(done + metres, 2000));
+        return clamps || done + metres <= 2000;
+    };
+
+    static void FollowTheLine()
+    {
+        Func<Spot, float> onNode = s => 0;
+        Spot stop = OnLine(2000);
+        foreach (bool clamps in new[] { false, true })
+        {
+            var line = new LineFollower();
+            Require(!line.Update(0, 5000, 0, LineFrom(0), onNode) && !line.On, "off until the car circles");
+            line.Start(stop);
+            int orders = 0;
+            float lastOrder = -1000;
+            for (float at = 0; at < 2000; at += 2)                  // 20 m/s, ten times a second
+            {
+                Spot car = OnLine(at);
+                if (!line.Update((long)(at * 50), car.X, car.Y, LineFrom(at, clamps), onNode)) continue;
+                orders++;
+                Require(at - lastOrder >= 100, "orders far apart, at " + at);
+                lastOrder = at;
+                Spot expected = at + Configuration.HopM <= 2000 ? OnLine(at + Configuration.HopM) : stop;
+                Require(line.Aim.To(expected.X, expected.Y) < 1, "aims along the bend, at " + at);
+            }
+            Require(orders >= 10 && orders <= 14, "about every 150 m: " + orders);
+            Require(line.On && line.Aim.To(stop.X, stop.Y) < 1, "in the end the stop itself");
+        }
+
+        var follower = new LineFollower();
+        follower.Start(stop);
+        // The best point is 40 m nearer: there the line meets a node of its own side.
+        Require(follower.Update(0, 5000, 0, LineFrom(0), s => Math.Abs(s.X - 5310)), "first order");
+        Require(follower.Aim.To(5310, 0) < 1, "aims at a road node");
+        Require(!follower.Update(1000, 5300, 0, LineFrom(300), onNode), "not again within two seconds");
+        Require(follower.Update(2100, 5300, 0, LineFrom(300), onNode), "near the aim");
+        Require(!follower.Update(9000, 5300, 0, LineFrom(300), onNode), "a standing car gets no new order");
+        follower.Renew();
+        Require(!follower.Update(9100, 5300, 0, LineFrom(300), onNode) && follower.On, "same aim, no order");
+
+        LineFollower.Line none = (float m, out Spot s) => { s = new Spot(); return false; };
+        LineFollower.Line origin = (float m, out Spot s) => { s = new Spot(); return true; };
+        LineFollower.Line far = (float m, out Spot s) => { s = new Spot(-3000, 4000, 0); return true; };
+        foreach (var broken in new[] { none, origin, far })
+        {
+            var lost = new LineFollower();
+            lost.Start(stop);
+            Require(!lost.Update(0, 5000, 0, broken, onNode), "the line may need a moment");
+            Require(!lost.Update(4900, 5000, 0, broken, onNode) && lost.On, "still waiting");
+            Require(lost.Update(5000, 5000, 0, broken, onNode) && !lost.On && lost.Aim.To(stop.X, stop.Y) < 1,
+                    "no line: drive to the stop as usual");
+            lost.Start(stop);
+            Require(!lost.Update(0, 5000, 0, broken, onNode) && !lost.Update(3000, 5000, 0, broken, onNode), "waits");
+            Require(lost.Update(4000, 5000, 0, LineFrom(0), onNode) && lost.On, "the line came in time");
+            lost.Start(new Spot(5200, 0, 0));
+            Require(!lost.Update(0, 5000, 0, broken, onNode) && !lost.Update(9000, 5000, 0, broken, onNode) && lost.On,
+                    "close to the stop no line is needed");
+        }
+    }
+
     static void Main()
     {
         var r = new RecoveryWatch();
@@ -94,6 +159,7 @@ class DrivingRulesTest
         Require(DriveOrder.SendAgain(false, false, 0, 30001), "standing for long");
         Require(DriveOrder.SendAgain(false, true, 0, 6000) && DriveOrder.SendAgain(false, true, 50, 6000), "the driver gave up");
         Require(!DriveOrder.SendAgain(true, true, 0, 600000), "lights and queues");
+        FollowTheLine();
         var w = new ArrivalWatch();
         for (int t=0;t<=100000;t+=100)
             Require(!w.Update(t, 34, 0, 0, 0, true), "red light");

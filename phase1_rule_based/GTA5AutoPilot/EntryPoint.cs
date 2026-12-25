@@ -39,6 +39,7 @@ namespace GTA5AutoPilot
         private Vector3 _windowStartPos;
         private readonly RecoveryWatch _recovery = new RecoveryWatch();
         private readonly SlowWatch _slow = new SlowWatch();
+        private readonly LineFollower _line = new LineFollower();
         private long _reverseUntil;
         private int _legRetries;
 
@@ -251,7 +252,7 @@ namespace GTA5AutoPilot
                     {
                         if (_clockMs < _reverseUntil && !atLight && vehicle.Speed < 2.5f) return;
                         _reverseUntil = 0;
-                        IssueDriveTask(driver, vehicle, dest);
+                        IssueDriveTask(driver, vehicle, dest, "reversed");
                         StartProgressWindow(pos);
                         Emit("recovery", new JObject { ["action"] = "resume" });
                     }
@@ -262,19 +263,25 @@ namespace GTA5AutoPilot
                                       == ScriptTaskStatus.Finished;
                     // Issue task once, reissue only if genuinely not progressing.
                     // NPCs drive well because their task isn't constantly reset.
-                    bool shouldIssue = false;
+                    string order = null;        // why the driver gets a new one
+                    if (_needsIssue) _line.Renew();
+                    if (_line.On && !atLight)
+                    {
+                        if (_line.Update(_clockMs, pos.X, pos.Y, GpsLine, OffNode)) order = "gps_line";
+                        if (!_line.On) Emit("gps_follow", new JObject { ["on"] = false, ["stop"] = StopJson(target) });
+                    }
                     if (_needsIssue)
                     {
                         _near.Reset();
                         _needsIssue = false;
-                        shouldIssue = true;
+                        order = "start";
                         StartProgressWindow(pos);
                     }
                     else if (_clockMs - _windowStartMs >= Configuration.ProgressCheckMs)
                     {
-                        shouldIssue = DriveOrder.SendAgain(atLight || _recovery.Queuing, driverDone,
-                            WaypointManager.Distance2D(pos, _windowStartPos), _clockMs - _lastIssueMs);
-
+                        if (DriveOrder.SendAgain(atLight || _recovery.Queuing, driverDone,
+                            WaypointManager.Distance2D(pos, _windowStartPos), _clockMs - _lastIssueMs))
+                            order = driverDone ? "driver_done" : "standing";
                         StartProgressWindow(pos);
                     }
 
@@ -288,11 +295,11 @@ namespace GTA5AutoPilot
                     }
                     if (step == RecoveryStep.Replan || step == RecoveryStep.CheckReverse)
                     {
-                        shouldIssue = true;
+                        order = "replan";
                         Emit("recovery", new JObject { ["action"] = "replan",
                             ["stationary_ms"] = _recovery.HeldMs });
                     }
-                    if (shouldIssue) IssueDriveTask(driver, vehicle, dest);
+                    if (order != null) IssueDriveTask(driver, vehicle, dest, order);
 
                     bool reached = !atLight && distToDest < Configuration.DestinationArrivalRadius;
                     bool nearAndParked = _near.Update(_clockMs, distToDest, vehicle.Speed, pos.X, pos.Y, atLight,
@@ -450,8 +457,28 @@ namespace GTA5AutoPilot
             return wall;
         }
 
-        private void IssueDriveTask(Ped driver, Vehicle vehicle, Vector3 dest)
+        // Slot 0 is the marker on the map. The line belongs to it, and it always marks the current stop.
+        private static bool GpsLine(float metres, out Spot spot)
         {
+            using (var found = new OutputArgument())
+            {
+                bool ok = Function.Call<bool>(Hash.GET_POS_ALONG_GPS_TYPE_ROUTE, found, true, metres, 0);
+                Vector3 at = ok ? found.GetResult<Vector3>() : Vector3.Zero;
+                spot = new Spot(at.X, at.Y, at.Z);
+                return ok;
+            }
+        }
+
+        private static float OffNode(Spot spot) =>
+            PathFind.GetClosestVehicleNodePosition(new Vector3(spot.X, spot.Y, spot.Z), out Vector3 node,
+                                                   GetClosestVehicleNodeFlags.IncludeSwitchedOffNodes)
+                ? spot.To(node.X, node.Y) : float.MaxValue;
+
+        private void IssueDriveTask(Ped driver, Vehicle vehicle, Vector3 dest, string reason)
+        {
+            if (_line.On) dest = new Vector3(_line.Aim.X, _line.Aim.Y, _line.Aim.Z);
+            // Not guesswork any more when the car does something odd: every order is in the logs.
+            Emit("drive_order", new JObject { ["reason"] = reason, ["x"] = dest.X, ["y"] = dest.Y });
             Function.Call(Hash.SET_DRIVER_ABILITY, driver, 1.0f);
             Function.Call(Hash.SET_DRIVER_AGGRESSIVENESS, driver, Profile.Aggression);
             Function.Call(Hash.TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE,
@@ -548,7 +575,7 @@ namespace GTA5AutoPilot
         /// <summary>Mark the start of a leg towards the current waypoint.</summary>
         private void BeginLeg(bool isRetry)
         {
-            if (!isRetry) _legRetries = 0;
+            if (!isRetry) { _legRetries = 0; _line.Stop(); }
             _needsIssue = true;
             ResetRecovery();
             _arrivalStopping = false;
@@ -746,6 +773,7 @@ namespace GTA5AutoPilot
             _autoPilotEnabled = false;
             _blockedReason = null;
             _needsIssue = false;
+            _line.Stop();
             ResetRecovery();
             if (hadSomething) Emit("cancelled", new JObject { ["reason"] = reason });
             GTA.UI.Screen.ShowSubtitle("Stopped — queue cleared", 2000);
@@ -862,7 +890,8 @@ namespace GTA5AutoPilot
             }
 
             // Control commands: refuse ones addressed to a mission that is no longer current.
-            if (type == "start" || type == "continue" || type == "retry" || type == "skip")
+            if (type == "start" || type == "continue" || type == "retry" || type == "skip" ||
+                type == "follow_gps")
             {
                 if (reqMission != null && reqMission != _missionId)
                 {
@@ -911,6 +940,19 @@ namespace GTA5AutoPilot
                     bool rescue = obj["rescue"]?.Type == JTokenType.Boolean && obj["rescue"].Value<bool>();
                     if (SkipCurrentStop(out error, rescue)) ReplyOk(clientId, id, null);
                     else Reply(clientId, id, error, "cannot skip");
+                    return;
+
+                case "follow_gps":
+                    var goal = _waypointManager.Current;
+                    if (_waypointManager.State != NavigateState.Driving || !_autoPilotEnabled || _arrivalStopping || goal == null)
+                    {
+                        Reply(clientId, id, "invalid_state", "not driving");
+                        return;
+                    }
+                    if (!Function.Call<bool>(Hash.IS_WAYPOINT_ACTIVE)) SetGpsToCurrent();
+                    _line.Start(new Spot(goal.Position.X, goal.Position.Y, goal.Position.Z));
+                    Emit("gps_follow", new JObject { ["on"] = true, ["stop"] = StopJson(goal) });
+                    ReplyOk(clientId, id, null);
                     return;
 
                 case "stop":
@@ -1143,6 +1185,7 @@ namespace GTA5AutoPilot
                 ["drive_flags"] = Profile.Flags,
                 ["at_light"] = _atLight,
                 ["queuing"] = _recovery.Queuing,
+                ["gps_follow"] = _line.On,
                 ["near_parked_ms"] = _near.ParkedMs,
                 ["log_error"] = _logError,
             };

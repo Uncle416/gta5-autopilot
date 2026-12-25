@@ -793,7 +793,15 @@ class Agent:
         """The plugin only notices a car that stands still, not one that drives round and round."""
         if state.get("mission_id") != self.mission_id or not self._laps.again(state):
             return
-        stop, t = state["current"], self.t
+        if not state.get("gps_follow"):
+            ack, _ = self._request("follow_gps", mission_id=self.mission_id)
+            if ack and ack.get("ok"):
+                self._say(self.t("车在去{stop}的路上兜圈，我让它沿着地图上的紫色导航线开。", stop=self._name(state["current"])))
+                return              # an older plugin cannot
+        self._give_up(state["current"])
+
+    def _give_up(self, stop):
+        t = self.t
         if stop["id"] not in self._optional:
             self._say(t("车在去{stop}的路上一直兜圈，可能开不到。你可以说「跳过」或「停下」。", stop=self._name(stop)))
             return
@@ -901,6 +909,9 @@ class Agent:
                 self._say((t("去{stop}的路上又卡住了，已重试 {count} 次，我不再自动重试。", stop=stop, count=retries) if retries
                            else t("去{stop}的路上卡住了（很久没有移动）。", stop=stop))
                           + t("这一站还在行程里，没有算作到达。你来决定：「重试」「跳过」这一站，或「停下」。"))
+        elif name == "gps_follow":
+            if mine and ev.get("on") is False:      # there is no line to follow
+                self._give_up(ev["stop"])
         elif name == "skipped":
             self._say(t("已跳过{stop}（没有到达）。", stop=stop))
         elif name == "blocked":

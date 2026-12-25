@@ -6,7 +6,7 @@ Windows 扩展更新于 2026-12-25。
 - register_agent 和 agent_reply 可带 lang（zh 或 en），决定 Num6 窗口和驾驶风格字幕的语言，不带则为 zh。agent_reply 的 text 为空时只切换语言，不显示消息。stop 的 name 原样显示，由助手按用户的语言填写。
 - set_style 或 set_route 的 drive_style 可选 comfort、standard、sport、wild。单独切换风格不替换队列。非法值返回 invalid_style。
 - 状态里的 protected 为 true 表示本车和玩家此刻无敌、不会被拉下车，通缉也会被清掉。它跟随 autopilot 开关，关闭后恢复游戏默认值，会覆盖其他修改器设的无敌。
-- 状态新增 drive_style、target_kmh、drive_flags、at_light 和 near_parked_ms，保留旧 style 数值。queuing 为 true 表示正排在停驶车辆后面，暂缓脱困步骤（最多 120 秒；排队时 180 秒没有位移才算卡住，其他情况是 90 秒，从排队结束时重新计）。同向停驶、有司机、横向偏差 3 米以内的前车才算排队。40 米内连续停稳 18 秒才触发就近到达，等红灯、起步或离开范围会重置计时。如果游戏的司机已经自己结束这一程，停稳 1 秒就算到达。
+- 状态新增 drive_style、target_kmh、drive_flags、at_light 和 near_parked_ms，保留旧 style 数值。gps_follow 为 true 表示正沿地图上的导航线开。queuing 为 true 表示正排在停驶车辆后面，暂缓脱困步骤（最多 120 秒；排队时 180 秒没有位移才算卡住，其他情况是 90 秒，从排队结束时重新计）。同向停驶、有司机、横向偏差 3 米以内的前车才算排队。40 米内连续停稳 18 秒才触发就近到达，等红灯、起步或离开范围会重置计时。如果游戏的司机已经自己结束这一程，停稳 1 秒就算到达。
 
 ## 传输
 
@@ -82,6 +82,7 @@ Windows 扩展更新于 2026-12-25。
 | `continue` | `waiting` | 中途站停靠后前往下一站 |
 | `retry` | `stuck` | 对当前站重新下发驾驶任务 |
 | `skip` | 队列非空 | 放弃当前目标站，前往下一站；没有下一站则任务结束。带 `"rescue": true` 且当前是 stuck 时，先把车挪到附近空着的路面并修好，发出 `rescued` |
+| `follow_gps` | `driving` 且自动驾驶开着 | 这一站剩下的路沿地图上的紫色导航线开：每次只让司机去线上约 350 米外的一点，每开 150 米换下一点。换站后恢复平常开法，`retry` 不影响。找不到线超过 5 秒会自动关掉。不在行驶时返回 `invalid_state` |
 | `stop` | 任意 | 停车并清空队列，幂等 |
 
 ### 旧版兼容
@@ -124,6 +125,8 @@ Windows 扩展更新于 2026-12-25。
 | `stuck` | `stop`, `dist_m`, `stationary_ms`, `retries` | 远离目标且长时间没有位移，mod 已停止驾驶任务，等待 `retry` / `skip` / `stop` |
 | `rescued` | `ok` | 跳过卡住的一站前挪过车；`ok` 为 false 表示附近没有空路面，车没动 |
 | `repaired` | `reason`, `engine_health`, `body_health` | 车修好了，数值是修之前的；`reason` 为 `slow`（没有等灯排队却一直开不快）或 `arrived`（到站时车有损伤） |
+| `gps_follow` | `on`, `stop` | 开始沿导航线开；`on` 为 false 表示没有线可跟，已改回平常开法 |
+| `drive_order` | `reason`, `x`, `y` | 给司机发了一次驾驶指令。`reason`：`start`（出发、换档或恢复）、`gps_line`（线上的下一点）、`driver_done`（司机自己停了）、`standing`（停了 30 秒以上）、`replan`、`reversed` |
 | `skipped` | `stop`, `remaining` | 某一站被跳过 |
 | `blocked` | `reason`（`no_vehicle` / `vehicle_destroyed` / `player_dead`） | 行驶中前置条件丢失，任务保留并暂停 |
 | `unblocked` | 无 | 前置条件恢复，mod 会重新下发驾驶任务 |

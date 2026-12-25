@@ -24,6 +24,12 @@ namespace GTA5AutoPilot
         public const float SlowMps = 7f;                  // below this on an open road all the time = the car is broken
         public const int SlowMs = 45000;                  // ... repair it after this
         public const int SlowAgainMs = 120000;            // and not again before this
+        public const float HopM = 350f;                   // following the GPS line: aim this far ahead on it
+        public const float HopSpreadM = 100f;             // ... or up to this much nearer, where the line meets a road node
+        public const float HopRenewM = 150f;              // aim anew after this distance, long before the car brakes for the aim
+        public const float HopNearM = 60f;                // ... or this close to the aim, after a short cut
+        public const int HopPauseMs = 2000;               // never more often than this
+        public const int LineLostMs = 5000;               // without a line for this long, drive as usual again
         public const int LightGapMs = 20000;              // the same right after a red light: the game's flag drops out for up to 15 s
         public const int QueuePatienceMs = 120000;        // wait this long behind a stopped driver before recovery steps
         public const int QueueStuckMs = 180000;           // stuck limit behind a stopped driver: long lines took 149 s

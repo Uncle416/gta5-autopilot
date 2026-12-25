@@ -24,7 +24,7 @@ MAX_PLACES = 20
 class MockGame:
     def __init__(self, port=21556, speedup=20.0, speed_mps=25.0, start_pos=(0.0, 0.0, 30.0),
                  in_vehicle=True, stuck_legs=(), stuck_after_m=50.0, mute_acks=False,
-                 drop_after_events=None, heartbeat_s=1.0, roads=None):
+                 drop_after_events=None, heartbeat_s=1.0, roads=None, circling_legs=(), gps_line=True):
         self.port = port
         self.speedup = speedup              # simulated seconds per real second
         self.speed_mps = speed_mps
@@ -32,6 +32,9 @@ class MockGame:
         self.in_vehicle = in_vehicle
         self.stuck_legs = set(stuck_legs)   # leg numbers (1-based, counted per mission) that get stuck once
         self.stuck_after_m = stuck_after_m
+        self.circling_legs = set(circling_legs)     # on these the car goes to and fro until it follows the GPS line
+        self.gps_line = gps_line            # False: there is none; None: a plugin that cannot follow it
+        self.gps_follow = False
         self.mute_acks = mute_acks          # scenario: accept commands but never answer
         self.drop_after_events = drop_after_events  # scenario: close all connections after N events
         self.heartbeat_s = heartbeat_s
@@ -175,6 +178,11 @@ class MockGame:
             self._emit("stuck", stop=self._stop_json(stop), dist_m=round(dist, 1),
                        stationary_ms=90000, retries=self.leg_retries)
             return
+        if self.leg_no in self.circling_legs and not self.gps_follow:
+            step = self.speed_mps * dt
+            self.pos[1] += step if self.leg_travelled % 1000 < 500 else -step
+            self.leg_travelled += step
+            return
         if dist < ARRIVAL_RADIUS:
             self._arrive(stop, dist)
             return
@@ -228,7 +236,7 @@ class MockGame:
                 return self._ack(cid, rid)
             return self._nack(cid, rid, "unknown_type", "unknown action")
 
-        if type_ in ("start", "continue", "retry", "skip"):
+        if type_ in ("start", "continue", "retry", "skip", "follow_gps"):
             if req_mission is not None and req_mission != self.mission_id:
                 return self._nack(cid, rid, "stale_mission", f"current mission is {self.mission_id or 'none'}")
 
@@ -271,6 +279,16 @@ class MockGame:
                     self.autopilot = False
                     self._emit("mission_completed", skipped=self.skipped)
             return self._ack(cid, rid)
+        if type_ == "follow_gps" and self.gps_line is not None:
+            if self.nav != "driving" or not self.autopilot:
+                return self._nack(cid, rid, "invalid_state", "not driving")
+            stop = self._stop_json(self.queue[0])
+            self._emit("gps_follow", on=True, stop=stop)
+            self.gps_follow = self.gps_line
+            self._ack(cid, rid)
+            if not self.gps_line:
+                self._emit("gps_follow", on=False, stop=stop)
+            return
         if type_ == "stop":
             self._stop_all("stop")
             return self._ack(cid, rid)
@@ -363,6 +381,7 @@ class MockGame:
         if not retry:
             self.leg_retries = 0
             self.leg_no += 1
+            self.gps_follow = False
         self.leg_travelled = 0.0
         self._emit("leg_started", stop=self._stop_json(self.queue[0]), retry=self.leg_retries, remaining=len(self.queue))
 
@@ -397,7 +416,7 @@ class MockGame:
                 "in_vehicle": self.in_vehicle,
                 "pos": {"x": round(self.pos[0], 1), "y": round(self.pos[1], 1), "z": round(self.pos[2], 1)},
                 "speed_mps": self.speed_mps if (self.nav == "driving" and self.autopilot) else 0,
-                "current": cur, "queue": self._queue_json(), "style": 0.15}
+                "current": cur, "queue": self._queue_json(), "style": 0.15, "gps_follow": self.gps_follow}
 
     def _ack(self, cid, rid, **extra):
         if self.mute_acks:
