@@ -9,7 +9,7 @@ from agent.gazetteer import Gazetteer
 from agent.vision import SEEN
 from tools.mock_game import MockGame
 
-PROFILES = {"comfort": (50, .05), "standard": (80, .20), "sport": (120, .55), "wild": (180, .95)}
+PROFILES = {"comfort": (50, .05), "standard": (80, .20), "sport": (120, .40), "wild": (180, .95)}
 HEADINGS = {"same": (0, 1), "opposite": (0, -1), "cross": (1, 0)}
 OPEN_ROAD = {"speed_mps": 14, "at_light": False, "vehicles": [], "peds": [], "view": "道路畅通，前方没有车。",
              "view_en": "The road is clear, no car ahead."}

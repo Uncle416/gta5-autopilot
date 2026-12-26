@@ -378,11 +378,12 @@ class DrivingRulesTest
         for (int t=202000;t<=220000;t+=500)
             Require(!w.Update(t,45,0,0,0,false,true) && !w.Update(t,36,0,0,0,true,true), "not outside the ring, not at a light");
         int[] targets={50,80,120,180};
-        float[] levels={.05f,.20f,.55f,.95f};
+        float[] levels={.05f,.20f,.40f,.95f};
         for(int i=0;i<4;i++){
             var p=DriveProfile.All[i];
             Require(DriveProfile.Find(p.Id)==i && p.Kmh==targets[i] && p.Aggression==levels[i], "profile");
             Require(((p.Flags & 128)!=0)==(i<3),"traffic lights");
+            Require(((p.Flags & 4)!=0)==(i==3) && ((p.Flags & 1)!=0)==(i<3),"queues behind others");
         }
         Require(DriveProfile.Find("invalid")==-1, "reject unknown");
         Console.WriteLine("Driving profiles + recovery + arrival regression PASS");
