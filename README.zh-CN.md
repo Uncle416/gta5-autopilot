@@ -115,4 +115,6 @@ flowchart LR
 | [地点核对](docs/PLACES.md) | 想知道 81 个地点是怎么验证的 |
 | [开发交接](docs/HANDOFF.md) | 接手开发的人或 AI |
 
+代码采用 [MIT 许可证](LICENSE)，可以自由使用和修改。安装包里还有[别人写的部分](packaging/THIRD-PARTY.txt)，各按自己的许可证。
+
 本项目是个人作品，与 Rockstar Games 无关。

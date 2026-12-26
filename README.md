@@ -115,4 +115,6 @@ You and the car can be hurt, and the police chase you as usual. For long test dr
 | [Checking the places](docs/PLACES.md) (Chinese) | How the 81 places were verified |
 | [Developer handoff](docs/HANDOFF.md) (Chinese) | People or AI assistants who continue the work |
 
+The code is free to use under the [MIT License](LICENSE). The download also contains [parts by others](packaging/THIRD-PARTY.txt) with their own licences.
+
 This is a personal project and is not affiliated with Rockstar Games.
