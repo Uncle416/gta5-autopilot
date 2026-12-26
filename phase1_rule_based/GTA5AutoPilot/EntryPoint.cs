@@ -138,7 +138,7 @@ namespace GTA5AutoPilot
         private void OnTick(object sender, EventArgs e)
         {
             AdvanceClock();
-            if (_chat.Active) _chat.Trip = TripLine();
+            if (_chat.Active) TellChat();
             if (_chat.Focused)              // the mouse is for the window now, not for looking around
             {
                 Game.DisableControlThisFrame(GTA.Control.LookLeftRight);
@@ -1800,8 +1800,15 @@ namespace GTA5AutoPilot
                 AgentSubtitle("Chat unavailable. Use the navigation terminal.");
                 return;
             }
-            _chat.Trip = TripLine();
+            TellChat();
             _chat.Open(_agentId);
+        }
+
+        private void TellChat()
+        {
+            _chat.Trip = TripLine();
+            _chat.Hour = Function.Call<int>(Hash.GET_CLOCK_HOURS) + Function.Call<int>(Hash.GET_CLOCK_MINUTES) / 60f;
+            _chat.Rain = World.RainLevel;
         }
 
         private void SetGpsToCurrent()

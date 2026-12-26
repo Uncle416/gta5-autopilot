@@ -2,7 +2,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
@@ -23,6 +22,7 @@ namespace GTA5AutoPilot
         public volatile bool Failed;
         public volatile bool Focused;          // the keyboard belongs to the window; otherwise it is only being looked at
         public volatile string Trip = "";      // one-line trip status, written by the script thread
+        public volatile float Hour = 19.5f, Rain;       // clock and rain in the game, for the top of the window
         public volatile bool English;          // the language the assistant speaks at the moment, likewise
         public volatile bool Sees = true;      // the assistant can look at the game
         public volatile string Note;           // what the assistant wants to say before anything else, or null
@@ -84,65 +84,6 @@ namespace GTA5AutoPilot
         }
     }
 
-    internal static class Theme
-    {
-        internal static readonly Color Back = Color.FromArgb(17, 20, 26);
-        internal static readonly Color Surface = Color.FromArgb(35, 40, 50);
-        internal static readonly Color Accent = Color.FromArgb(99, 232, 191);
-        internal static readonly Color UserBubble = Color.FromArgb(32, 88, 78);
-        internal static readonly Color Text = Color.FromArgb(238, 241, 245);
-        internal static readonly Color Muted = Color.FromArgb(146, 156, 171);
-        internal static readonly Color Danger = Color.FromArgb(255, 138, 128);
-
-        internal static void FillRound(Graphics g, Color color, Rectangle r, int radius)
-        {
-            int d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
-            if (d <= 0) return;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var path = new GraphicsPath())
-            using (var brush = new SolidBrush(color))
-            {
-                path.AddArc(r.X, r.Y, d, d, 180, 90);
-                path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-                path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-                path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-                path.CloseFigure();
-                g.FillPath(brush, path);
-            }
-        }
-    }
-
-    // Never takes focus, so typing continues after a click.
-    internal sealed class PillButton : Control
-    {
-        private readonly Color fill;
-        private bool hover;
-
-        internal PillButton(string text, Color fill, Color fore, Action click)
-        {
-            this.fill = fill;
-            Text = text;
-            ForeColor = fore;
-            Cursor = Cursors.Hand;
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
-                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-            SetStyle(ControlStyles.Selectable, false);
-            Click += (s, e) => click();
-        }
-
-        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            e.Graphics.Clear(Parent.BackColor);
-            Theme.FillRound(e.Graphics, hover ? ControlPaint.Light(fill, 0.25f) : fill,
-                            new Rectangle(0, 0, Width - 1, Height - 1), Height / 2);
-            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, ForeColor,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-        }
-    }
-
     internal enum Speaker { Agent, User, Notice }
 
     internal sealed class BubbleList : Control
@@ -161,9 +102,7 @@ namespace GTA5AutoPilot
         internal BubbleList(float scale)
         {
             this.scale = scale;
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
-                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-            SetStyle(ControlStyles.Selectable, false);
+            Theme.Prepare(SetStyle);
         }
 
         internal int Count => items.Count;
@@ -227,23 +166,23 @@ namespace GTA5AutoPilot
                 }
                 bool user = item.Who == Speaker.User;
                 int width = item.Size.Width + S(24), x = user ? Width - width - S(10) : 0;
-                Theme.FillRound(g, user ? Theme.UserBubble : Theme.Surface,
-                                new Rectangle(x, y, width, item.Size.Height + S(16)), S(12));
+                Theme.FillRound(g, user ? Theme.Dusk : Theme.Surface, user ? Theme.Glow : Theme.Surface,
+                                new Rectangle(x, y, width, item.Size.Height + S(16)), S(14));
                 TextRenderer.DrawText(g, item.Text, Font,
                     new Rectangle(x + S(12), y + S(8), item.Size.Width, item.Size.Height), Theme.Text, Wrap);
             }
             if (busy)
             {
                 int y = total - S(40) - scroll;
-                Theme.FillRound(g, Theme.Surface, new Rectangle(0, y, S(58), S(30)), S(12));
+                Theme.FillRound(g, Theme.Surface, new Rectangle(0, y, S(58), S(30)), S(14));
                 for (int i = 0; i < 3; i++)
-                    Theme.FillRound(g, dots / 8 % 3 == i ? Theme.Accent : Theme.Muted,
+                    Theme.FillRound(g, dots / 8 % 3 == i ? Theme.Glow : Theme.Muted,
                                     new Rectangle(S(15 + i * 11), y + S(12), S(6), S(6)), S(3));
             }
             if (MaxScroll > 0)
             {
                 int length = Math.Max(S(24), Height * Height / total);
-                Theme.FillRound(g, Theme.Surface, new Rectangle(Width - S(4),
+                Theme.FillRound(g, Theme.Raised, new Rectangle(Width - S(4),
                     (int)((long)(Height - length) * scroll / MaxScroll), S(3), length), S(2));
             }
         }
@@ -265,12 +204,13 @@ namespace GTA5AutoPilot
         private readonly NavigationChat bridge;
         private readonly BubbleList bubbles;
         private readonly TextBox editor = new TextBox();
-        private readonly Label title = new Label(), hint = new Label(), trip = new Label(), close = new Label();
+        private readonly Header header;
+        private readonly Label hint = new Label(), close = new Label();
         private readonly PillButton yes, no;
         private readonly List<PillButton> shortcuts = new List<PillButton>();
         private readonly List<string> sent = new List<string>();
         private readonly float scale;
-        private int owner, recall, read = ReadS;
+        private int owner, recall, read = ReadS, tries;
         private bool confirming, english;
         private (string chinese, string english) hinted;
         private IntPtr game;
@@ -297,58 +237,50 @@ namespace GTA5AutoPilot
             ForeColor = Theme.Text;
             Font = new Font("Microsoft YaHei UI", 10);
             var small = new Font(Font.FontFamily, 8.5f);
-            ClientSize = new Size(S(420), S(448));
+            ClientSize = new Size(S(420), S(464));
 
-            title.ForeColor = Theme.Accent;
-            title.Font = new Font(Font, FontStyle.Bold);
-            Place(title, 18, 13, 90, 24);
-            trip.Font = small;
-            trip.ForeColor = Theme.Muted;
-            trip.AutoEllipsis = true;
-            trip.UseMnemonic = false;
-            trip.TextAlign = ContentAlignment.MiddleRight;
-            Place(trip, 110, 13, 292, 24);
-
+            header = new Header(scale, small) { Font = new Font(Font.FontFamily, 11.5f, FontStyle.Bold) };
+            Place(header, 0, 0, 420, 66);
             bubbles = new BubbleList(scale) { BackColor = Theme.Back };
-            Place(bubbles, 18, 46, 390, 270);
+            Place(bubbles, 18, 70, 390, 264);
 
             for (int i = 0; i < ChineseShortcuts.Length; i++)
             {
                 int index = i;
-                var chip = new PillButton("", Theme.Surface, i == ChineseShortcuts.Length - 1 ? Theme.Danger : Theme.Text,
+                var chip = new PillButton(i == ChineseShortcuts.Length - 1 ? Theme.Danger : Theme.Text,
                                           () => SendLine(Shortcuts[index].line)) { Font = small };
                 Controls.Add(chip);
                 shortcuts.Add(chip);
             }
-            yes = new PillButton("", Theme.Accent, Theme.Back, Agree) { Font = new Font(Font, FontStyle.Bold) };
-            no = new PillButton("", Theme.Surface, Theme.Text, () => SendLine(T("不", "no")));
-            Place(yes, 18, 324, 268, 34);
-            Place(no, 294, 324, 108, 34);
+            yes = new PillButton(Theme.Text, Agree, true) { Font = new Font(Font, FontStyle.Bold) };
+            no = new PillButton(Theme.Text, () => SendLine(T("不", "no")));
+            Place(yes, 18, 342, 268, 34);
+            Place(no, 294, 342, 108, 34);
 
             var box = new Panel { BackColor = Theme.Back };
-            box.Paint += (s, e) => Theme.FillRound(e.Graphics, Theme.Surface, new Rectangle(0, 0, box.Width - 1, box.Height - 1), S(14));
+            box.Paint += (s, e) => Theme.FillRound(e.Graphics, Theme.Surface, new Rectangle(0, 0, box.Width - 1, box.Height - 1), S(21));
             box.Click += (s, e) => editor.Focus();
-            Place(box, 18, 368, 384, 42);
+            Place(box, 18, 386, 384, 42);
             editor.MaxLength = 400;
             editor.ForeColor = Theme.Text;
             editor.BackColor = Theme.Surface;
             editor.BorderStyle = BorderStyle.None;
             editor.ImeMode = ImeMode.NoControl;
             editor.Font = new Font(Font.FontFamily, 11);
-            editor.SetBounds(S(14), (S(42) - editor.PreferredHeight) / 2, S(356), editor.PreferredHeight);
+            editor.SetBounds(S(18), (S(42) - editor.PreferredHeight) / 2, S(348), editor.PreferredHeight);
             editor.TextChanged += (s, e) => { if (editor.TextLength > 0) hideAt = DateTime.MaxValue; };
             box.Controls.Add(editor);
 
             hint.Font = small;
             hint.ForeColor = Theme.Muted;
             hint.TextAlign = ContentAlignment.MiddleLeft;
-            Place(hint, 18, 416, 300, 22);
+            Place(hint, 28, 434, 290, 22);
             close.Font = small;
             close.ForeColor = Theme.Muted;
             close.Cursor = Cursors.Hand;
             close.TextAlign = ContentAlignment.MiddleRight;
             close.Click += (s, e) => Dismiss();
-            Place(close, 322, 416, 80, 22);
+            Place(close, 312, 434, 80, 22);
             Relabel();
 
             KeyDown += OnKey;
@@ -369,9 +301,9 @@ namespace GTA5AutoPilot
         {
             english = bridge.English;
             Text = T("GTA5 导航助手", "GTA5 Navigation");
-            title.Text = T("导航助手", "Navigator");
-            close.Text = T("Esc 收起", "Esc to close");
-            yes.Text = T("确认  Enter", "Confirm  Enter");
+            header.Text = T("导航助手", "Navigator");
+            close.Text = T("Esc 收起", "Esc: close");
+            yes.Text = T("确认", "Confirm");
             no.Text = T("放弃", "Cancel");
             Hint(hinted.chinese, hinted.english);
             int x = S(18);
@@ -379,7 +311,7 @@ namespace GTA5AutoPilot
             {
                 shortcuts[i].Text = Shortcuts[i].label;
                 int width = TextRenderer.MeasureText(shortcuts[i].Text, shortcuts[i].Font).Width + S(28);
-                shortcuts[i].SetBounds(x, S(326), width, S(30));
+                shortcuts[i].SetBounds(x, S(344), width, S(30));
                 x += width + S(8);
             }
             Invalidate(true);
@@ -462,14 +394,25 @@ namespace GTA5AutoPilot
             if (front != Handle && front != IntPtr.Zero) game = front;
             takeUntil = DateTime.UtcNow.AddMilliseconds(800);
             leaveAt = DateTime.MaxValue;
+            tries = 0;
             Take();
         }
 
         private void Take()
         {
-            SetForegroundWindow(Handle);
-            Activate();
-            editor.Focus();
+            // Windows refuses this at times, though not to a thread that shares its input with the one in front.
+            int me = GetCurrentThreadId(), other = ++tries > 2 ? GetWindowThreadProcessId(game, out _) : 0;
+            bool joined = other != 0 && other != me && AttachThreadInput(me, other, true);
+            try
+            {
+                SetForegroundWindow(Handle);
+                Activate();
+                editor.Focus();
+            }
+            finally
+            {
+                if (joined) AttachThreadInput(me, other, false);
+            }
         }
 
         protected override void OnActivated(EventArgs e)
@@ -548,14 +491,15 @@ namespace GTA5AutoPilot
         {
             if (owner != id) bubbles.Clear();
             owner = id;
+            header.Weather(bridge.Hour, bridge.Rain);
             hideAt = timeout = leaveAt = DateTime.MaxValue;
             recall = sent.Count;
             bubbles.Busy = false;
             SetConfirming(false);
             bool both = Installed(true) != null && Installed(false) != null;
-            Hint("Enter 发送 · ↑ 上一条" + (both ? " · Tab 换输入法" : ""), "Enter: send · ↑: previous" + (both ? " · Tab: 中/EN" : ""));
+            Hint("Enter 发送" + (both ? " · Tab 换输入法" : " · ↑ 上一条"), "Enter: send" + (both ? " · Tab: 中/EN" : " · ↑: previous"));
             Relabel();
-            trip.Text = bridge.Trip;
+            header.Trip = bridge.Trip;
             if (bubbles.Count > 0) return;
             bubbles.Add(Speaker.Agent, T("想去哪儿？", "Where to? ") +
                 (bridge.Sees ? T("也可以问我前面的路况。", "You can also ask me about the road ahead.") : "") +
@@ -601,7 +545,7 @@ namespace GTA5AutoPilot
             timeout = hideAt = DateTime.MaxValue;
             bubbles.Busy = false;
             SetConfirming(phase == "confirm");
-            if (phase == "confirm") Hint("也可以直接输入新的要求", "Or type what you want instead");
+            if (phase == "confirm") Hint("Enter 确认，也可以直接输入新的要求", "Enter to confirm, or type something else");
             else if (phase == "clarify") Hint("请补充信息，Enter 发送", "Type your answer, Enter to send");
             else
             {
@@ -617,8 +561,9 @@ namespace GTA5AutoPilot
             var front = GetForegroundWindow();
             if (!Visible)
             {
-                // The game did not get the keyboard back: once more.
-                if (now < giveUntil && front != game && (front == IntPtr.Zero || front == Handle)) SetForegroundWindow(game);
+                // The game did not get the keyboard back: once more. Right after closing, any other window is there by accident.
+                if (now < giveUntil && front != game &&
+                    (front == IntPtr.Zero || front == Handle || now < giveUntil.AddMilliseconds(-700))) SetForegroundWindow(game);
                 else if (giveUntil != DateTime.MinValue)
                 {
                     bridge.Notes.Enqueue(front == game ? "closed, keyboard back in the game" : "closed, keyboard in another program");
@@ -633,7 +578,7 @@ namespace GTA5AutoPilot
             }
             else if (takeUntil != DateTime.MinValue)
             {
-                bridge.Notes.Enqueue(front == Handle ? "has the keyboard" : "did not get the keyboard");
+                bridge.Notes.Enqueue((front == Handle ? "has the keyboard, tries: " : "did not get the keyboard, tries: ") + tries);
                 takeUntil = DateTime.MinValue;
             }
             if (Cursor.Position != mouse) { mouse = Cursor.Position; mouseMoved = now; }
@@ -646,8 +591,9 @@ namespace GTA5AutoPilot
                 return;
             }
             bubbles.Animate();
+            header.Weather(bridge.Hour, bridge.Rain);
             if (english != bridge.English) Relabel();
-            if (trip.Text != bridge.Trip) trip.Text = bridge.Trip;
+            header.Trip = bridge.Trip;
             if (DateTime.UtcNow >= timeout)
             {
                 timeout = DateTime.MaxValue;
@@ -681,6 +627,8 @@ namespace GTA5AutoPilot
         [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
         [DllImport("user32.dll")] private static extern bool ClipCursor(IntPtr area);
+        [DllImport("user32.dll")] private static extern bool AttachThreadInput(int thread, int other, bool attach);
+        [DllImport("kernel32.dll")] private static extern int GetCurrentThreadId();
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
         [DllImport("user32.dll")] private static extern int GetWindowThreadProcessId(IntPtr window, out int process);
         [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, int flags);
