@@ -141,42 +141,89 @@ class DrivingRulesTest
     }
 
     // Drives north at 10 m/s and does what it is told. Returns the last step and what was ordered on the way.
+    static bool Steers = true;
+    static float LastX, LastY, AlongAt;
     static PullStep Pull(PullOver pull, PullOver.Search search, Func<PullStep, float, float> speedFor, out string orders, float seconds = 400)
     {
         orders = "";
         var last = PullStep.Search;
-        float y = 0, speed = 10;
+        float x = 0, y = 0, speed = 10;         // to the side only once it is told to, one metre in ten
+        bool aside = false;
         for (long now = 0; now < seconds * 1000; now += 100)
         {
-            var step = pull.Update(now, 0, y, speed, search);
+            var step = pull.Update(now, x, y, speed, search);
             if (step != PullStep.Search && step != PullStep.Busy && step != PullStep.Brake || step == PullStep.Brake && last != step)
                 orders += step + " ";
             if (step != PullStep.Busy) last = step;
+            LastX = x; LastY = y;
             if (step == PullStep.Stopped || step == PullStep.GaveUp) return step;
             speed = speedFor(last, y);
+            if (step == PullStep.Along) AlongAt = y;
+            aside = step == PullStep.Park || aside && step != PullStep.Again;
+            if (aside && Steers) x = Math.Min(pull.Place.Side.X, x + Math.Max(0, speed) / 100);
             y += speed / 10;
         }
         return last;
+    }
+
+    static void StandOnTheShoulder()
+    {
+        // Northbound; the road ends at x = 3, the middle of a car 2 m wide would be at 4.3.
+        Func<float, float, float> flat = (x, y) => 5 + y * .05f;
+        Func<float, float, string> soil = (x, y) => x > 3 ? null : "Tarmac";        // what the road is made of does not matter
+        string Try(Func<float, float, float> height, Func<float, float, string> refuse, Func<Spot, Spot, bool> blocked = null, float loaded = 999) =>
+            Roadside.Shoulder(new Spot(4.3f, 100, 9), 0, 1, (Spot at, out float h, out string why) =>
+            {
+                h = height(at.X, at.Y); why = refuse(at.X, at.Y);
+                return at.Y < loaded;
+            }, (from, to) => blocked != null && blocked(from, to));
+        Require(Try(flat, soil) == null, "room for the car, even uphill");
+        Require(Try((x, y) => flat(x, y) - Math.Max(0, x - 3) * .1f, soil) == null, "slightly sloping");
+        Require(Try(flat, (x, y) => x > 3 ? "ConcretePavement" : null) == "ConcretePavement", "a pavement");
+        Require(Try(flat, (x, y) => x > 5 ? "Rock" : null) == "Rock", "too narrow");
+        Require(Try((x, y) => flat(x, y) + (x > 3 ? .4f : 0), soil) == "uneven", "a kerb");
+        Require(Try((x, y) => flat(x, y) - (x > 5 ? 1 : 0), soil) == "uneven", "a ditch");
+        Require(Try((x, y) => flat(x, y) - (y > 102 ? 2 : 0), soil) == "uneven", "a hole in front");
+        Require(Try(flat, soil, loaded: 101) == "no ground", "not loaded yet");
+        // A post at x = 4.8: only one of the lines meets it, all along the last metres and at the height of the ground.
+        Require(Try(flat, soil, (a, b) => a.X < 4.9f && b.X > 4.7f && Math.Abs(a.Y - 92) < .1f && b.Y >= 103 && Math.Abs(b.Z - flat(0, b.Y)) < .01f) == "blocked", "a post");
+        Require(Try(flat, soil, (a, b) => a.X < 3) == null, "what drives on the road is not in the way");
     }
 
     static void StopUpAhead()
     {
         RoadSpot At(float y) => new RoadSpot(new Spot(0, y, 0), new Spot(2, y, 0), 0);
         PullOver.Search at100 = (float from, float to, out RoadSpot place) => { place = At(100); return true; };
-        Func<PullStep, float, float> parks = (step, y) => step == PullStep.Park ? Math.Max(0, Math.Min(10, 99 - y)) : 10;
+        // Slows down on the way to the edge, and brakes when told.
+        Func<PullStep, float, float> parks = (step, y) => step == PullStep.Brake ? 0 : step == PullStep.Park || step == PullStep.Along ? 5 : 10;
 
         var pull = new PullOver();
         Require(!pull.On, "off until asked for");
         pull.Start(0);
-        Require(Pull(pull, at100, parks, out string orders) == PullStep.Stopped && orders == "Approach Park Stopped ", "parks: " + orders);
-        Require(pull.AtSide && !pull.On, "at the side, and done");
+        Require(Pull(pull, at100, parks, out string orders) == PullStep.Stopped && orders == "Approach Park Along Brake Stopped ", "parks: " + orders);
+        Require(pull.AtSide && !pull.On && Math.Abs(LastX - 2) < .5f, "at the side, and done: " + LastX);
+        // This car stops at once: at 5 m/s it is told to brake 4.2 m before the place.
+        Require(Math.Abs(AlongAt - 88) < 1.1f && Math.Abs(LastY - 96) < 1.1f, "straight in time, brakes in time: " + AlongAt + " " + LastY);
+        Require(pull.Place.Entry.To(2, 92) < .01f && pull.Place.Beyond.To(2, 110) < .01f, "first to the edge, then along it");
 
-        // It looks further ahead the faster the car is: 12 m more than it needs to brake.
+        // Seen in the game: the car stops up ahead, but in its lane. That is not the roadside.
+        Steers = false;
+        pull.Start(0);
+        Require(Pull(pull, at100, parks, out orders) == PullStep.Stopped && !pull.AtSide && Math.Abs(pull.AsideM + 2) < .01f, "still in the lane: " + pull.AsideM);
+        Steers = true;
+
+        // There is room beyond the edge.
+        pull.Start(0);
+        Require(pull.Update(0, 0, 0, 10, at100) == PullStep.Approach && pull.Update(7000, 0, 70, 10, at100) == PullStep.Park, "parks");
+        pull.MoveTo(new Spot(4.5f, 100, 0));
+        Require(pull.Place.Entry.To(4.5f, 92) < .01f && pull.Place.Lane.X == 0 && pull.On, "moved over");
+
+        // It looks further ahead the faster the car is: 25 m more than it needs to brake.
         float nearest = 0;
         PullOver.Search none = (float from, float to, out RoadSpot place) => { place = default; nearest = from; return false; };
         pull.Start(0);
         pull.Update(0, 0, 0, 12, none);
-        Require(Math.Abs(nearest - 36) < .1f, "from " + nearest);
+        Require(Math.Abs(nearest - 49) < .1f, "from " + nearest);
 
         pull.Start(0);
         Require(Pull(pull, none, (step, y) => 10, out orders, 160) == PullStep.GaveUp && orders == "GaveUp " && !pull.On, "nothing for 1.5 km");
@@ -192,16 +239,16 @@ class DrivingRulesTest
         Require(Pull(pull, two, (step, y) =>
         {
             if (step == PullStep.Park && !freed && y > 80) { if (++held > 90) freed = true; return 0; }
-            return step == PullStep.Park ? Math.Max(0, Math.Min(10, (y < 150 ? 99 : 299) - y)) : 10;
-        }, out orders) == PullStep.Stopped && orders == "Approach Park Again Approach Park Stopped " && pull.AtSide, "held up: " + orders);
+            return parks(step, y);
+        }, out orders) == PullStep.Stopped && orders == "Approach Park Again Approach Park Along Brake Stopped " && pull.AtSide, "held up: " + orders);
         asked = 0;
         pull.Start(0);
-        Require(Pull(pull, two, (step, y) => step == PullStep.Park && y > 200 ? Math.Max(0, Math.Min(10, 299 - y)) : 10, out orders)
-                == PullStep.Stopped && orders == "Approach Park Again Approach Park Stopped ", "drove past: " + orders);
+        Require(Pull(pull, two, (step, y) => y > 60 && y < 200 ? 200 : parks(step, y), out orders) == PullStep.Stopped &&
+                orders.EndsWith("Again Approach Park Along Brake Stopped ") && pull.AtSide && LastY > 290, "drove past: " + orders);
 
         // It shuffles to and fro without end: stop there, and do not claim it is at the side.
         pull.Start(0);
-        Require(Pull(pull, at100, (step, y) => step == PullStep.Brake ? 0 : step == PullStep.Park && y > 85 ? (y > 90 ? -1 : 1) : 10, out orders)
+        Require(Pull(pull, at100, (step, y) => step == PullStep.Brake ? 0 : step == PullStep.Park && y > 80 ? (y > 82 ? -1 : 1) : 10, out orders)
                 == PullStep.Stopped && orders == "Approach Park Brake Stopped " && !pull.AtSide, "shuffles: " + orders);
 
         // A new driving style in between: look again.
@@ -306,6 +353,7 @@ class DrivingRulesTest
         Require(!DriveOrder.SendAgain(true, true, 0, 600000), "lights and queues");
         FollowTheLine();
         FindARoadside();
+        StandOnTheShoulder();
         StopUpAhead();
         var w = new ArrivalWatch();
         for (int t=0;t<=100000;t+=100)

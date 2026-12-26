@@ -5,6 +5,7 @@ road, or the coordinates wrong. Next to each picture stands what the game knows:
 Nothing is uploaded: everything goes to tools/scenes/<session>/places/, which git ignores.
 """
 import json
+import math
 from pathlib import Path
 import time
 
@@ -17,13 +18,18 @@ TURNS = (0, 90, 180, 270)       # degrees to the left of the place
 class Survey:
     def __init__(self, vision, folder, pause=1.2, spare=.75):
         self.vision, self.folder, self.pause, self.spare = vision, Path(folder), pause, spare
-        self.done = set()       # places photographed in this session or an earlier one
+        self.done = {}          # places photographed in this session or an earlier one, and where they were thought to be
         for path in self.folder.parent.parent.glob("*/places/places.jsonl"):
             for line in path.read_text(encoding="utf-8").splitlines():
                 try:
-                    self.done.add(json.loads(line)["place"])
+                    shot = json.loads(line)
+                    self.done[shot["place"]] = shot["target"]["x"], shot["target"]["y"]
                 except (ValueError, KeyError, TypeError):
                     continue
+
+    def has(self, place):
+        """Whether there are pictures of it. After its coordinates were corrected it needs new ones."""
+        return math.dist(self.done.get(place["id"], (math.inf, 0)), (place["x"], place["y"])) < 5
 
     @property
     def seconds(self):
@@ -47,7 +53,7 @@ class Survey:
             except (GameConnectionError, NoAck, OSError):
                 break
         if saved:
-            self.done.add(place["id"])
+            self.done[place["id"]] = place["x"], place["y"]
         return saved
 
     @staticmethod

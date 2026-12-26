@@ -505,7 +505,7 @@ class Agent:
         """Ids of the next places to photograph: always the nearest one to the last."""
         queued = {s.get("id") for s in queue}
         todo = {pid: xyz(p) for pid, p in self.gaz.places.items() if not p.get("verified")
-                and pid not in queued and pid not in self.survey.done}
+                and pid not in queued and not self.survey.has(p)}
         stops, here = [], tuple(here)
         while todo and (count is None or len(stops) < count):
             stops.append(min(todo, key=lambda pid: math.dist(todo[pid][:2], here[:2])))

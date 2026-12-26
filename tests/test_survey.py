@@ -70,10 +70,13 @@ class Checks(SurveyTest):
     def test_the_next_session_does_not_repeat_them(self):
         folder = self.root / "old" / "places"
         folder.mkdir(parents=True)
-        (folder / "places.jsonl").write_text(json.dumps({"place": self.todo[0]}) + "\nbroken\n", encoding="utf-8")
+        (folder / "places.jsonl").write_text("".join(
+            json.dumps({"place": pid, "target": {"x": self.gaz.get(pid)["x"] + off, "y": self.gaz.get(pid)["y"]}}) + "\nbroken\n"
+            for pid, off in ((self.todo[0], 0), (self.todo[1], 40))), encoding="utf-8")    # the second has been corrected since
         a = self.begin()
         self.assertIn("还有 4 个地点", self.wait_said("确认吗"))
         self.assertNotIn(self.todo[0], a._pending["plan"]["new"])
+        self.assertIn(self.todo[1], a._pending["plan"]["new"])
 
     def test_nearest_first(self):
         a = self.begin()

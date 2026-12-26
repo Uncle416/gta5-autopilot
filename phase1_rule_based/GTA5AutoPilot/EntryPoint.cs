@@ -42,6 +42,7 @@ namespace GTA5AutoPilot
         private readonly LineFollower _line = new LineFollower();
         private readonly PullOver _pull = new PullOver();
         private string _edgeFrom;          // how the edge of the road was found, for the logs
+        private float _edgeM;               // metres from the lane to that edge
         private long _reverseUntil;
         private int _legRetries;
 
@@ -554,9 +555,20 @@ namespace GTA5AutoPilot
                     IssueDriveTask(driver, vehicle, ToVector(_pull.Place.Lane), "pull_over", 5f);
                     return true;
                 case PullStep.Park:
-                    driver.Task.ParkVehicle(vehicle, ToVector(_pull.Place.Side), _pull.Place.Heading, ParkType.PullOver, 20f, true);
+                    // Only now, because the game loads the ground just around the car.
+                    string refused = OnShoulder(vehicle);
+                    if (!HasRoom(vehicle, _pull.Place.Side, _pull.Place.Heading))       // from afar it looked free
+                    {
+                        _pull.Again();
+                        _needsIssue = true;
+                        return false;
+                    }
                     Emit("drive_order", new JObject { ["reason"] = "park", ["x"] = _pull.Place.Side.X, ["y"] = _pull.Place.Side.Y,
-                                                      ["edge"] = _edgeFrom });
+                                                      ["edge"] = _edgeFrom, ["edge_m"] = Round1(_edgeM), ["shoulder"] = refused ?? "free" });
+                    DriveStraight(driver, vehicle, _pull.Place.Entry);
+                    return true;
+                case PullStep.Along:
+                    DriveStraight(driver, vehicle, _pull.Place.Beyond);
                     return true;
                 case PullStep.Again:
                     _needsIssue = true;     // the driver still has the order to go to that place
@@ -580,6 +592,55 @@ namespace GTA5AutoPilot
             }
         }
 
+        /// <summary>To a point beside the lane. With the usual orders the driver would stay on the road.</summary>
+        private static void DriveStraight(Ped driver, Vehicle vehicle, Spot to) =>
+            driver.Task.DriveTo(vehicle, ToVector(to), Configuration.PullEdgeMps, VehicleDrivingFlags.StopForVehicles |
+                                VehicleDrivingFlags.StopForPeds | VehicleDrivingFlags.ForceStraightLine, 1f);
+
+        /// <summary>Moves the place beyond the edge of the road if the car can stand there. Returns why not, or null.</summary>
+        private string OnShoulder(Vehicle car)
+        {
+            RoadSpot place = _pull.Place;
+            float half = car.Model.Dimensions.Item2.X;
+            Spot stand = Roadside.Move(place.Lane, place.Heading, 0, _edgeM + half + 0.3f);
+            const IntersectFlags solid = IntersectFlags.Map | IntersectFlags.Vehicles | IntersectFlags.Peds |
+                                         IntersectFlags.Objects | IntersectFlags.Foliage;
+            string refused;
+            try
+            {
+                refused = Roadside.Shoulder(stand, place.Heading, half, (Spot at, out float height, out string why) =>
+                {
+                    var hit = World.Raycast(ToVector(at) + Vector3.WorldUp * 3f, ToVector(at) - Vector3.WorldUp * 4f,
+                                            IntersectFlags.Map | IntersectFlags.Objects, car);
+                    height = hit.HitPosition.Z;
+                    why = System.Array.IndexOf(Drivable, hit.MaterialHash) < 0 ? hit.MaterialHash.ToString() : null;
+                    return hit.DidHit;
+                }, (from, to) =>
+                {
+                    foreach (float up in new[] { 0.5f, 1.2f })      // posts and low walls, then signs and branches
+                        if (World.Raycast(ToVector(from) + Vector3.WorldUp * up, ToVector(to) + Vector3.WorldUp * up, solid, car).DidHit)
+                            return true;
+                    return false;
+                });
+            }
+            catch (Exception ex)
+            {
+                _logError = _logError ?? "shoulder: " + ex.GetType().Name + ": " + ex.Message;
+                return "error";
+            }
+            if (refused == null) _pull.MoveTo(stand);
+            return refused;
+        }
+
+        // Not pavements, and no lawns either.
+        private static readonly MaterialHash[] Drivable =
+        {
+            MaterialHash.Tarmac, MaterialHash.TarmacPainted, MaterialHash.TarmacPothole, MaterialHash.RumbleStrip,
+            MaterialHash.DirtTrack, MaterialHash.Soil, MaterialHash.SandTrack, MaterialHash.SandCompact, MaterialHash.SandLoose,
+            MaterialHash.GravelSmall, MaterialHash.GravelLarge, MaterialHash.MudHard, MaterialHash.ClayHard, MaterialHash.ClaySoft,
+            MaterialHash.Grass, MaterialHash.GrassLong,
+        };
+
         private void EmitParked(bool atStop, bool atSide, float offM = 0f)
         {
             Emit("parked", new JObject
@@ -588,6 +649,7 @@ namespace GTA5AutoPilot
                 ["at_stop"] = atStop,
                 ["at_side"] = atSide,
                 ["off_m"] = Round1(offM),
+                ["aside_m"] = Round1(atStop ? 0f : _pull.AsideM),
             });
         }
 
@@ -656,13 +718,23 @@ namespace GTA5AutoPilot
                         right = RightOf(lane, heading, found.GetResult<Vector3>(), "side");
             }
             if (right == null) { right = edgeM; _edgeFrom = "lanes"; }
+            _edgeM = right.Value;
             side = lane;
             if (right < 1f || right > 20f) return false;
             side = Roadside.Move(lane, heading, 0, System.Math.Max(0f, right.Value - car.Model.Dimensions.Item2.X - 0.3f));
-            Vector3 stand = ToVector(side);
-            foreach (var other in World.GetNearbyVehicles(stand, 6f))
-                if (other != null && other != car && other.Speed < 2f) return false;    // parked there already
-            foreach (var ped in World.GetNearbyPeds(stand, 3f))
+            return HasRoom(car, side, heading);
+        }
+
+        /// <summary>
+        /// Nobody stands there or on the last 20 m before it: the car gets there at a slant, so a gap between two
+        /// parked cars has to be long.
+        /// </summary>
+        private static bool HasRoom(Vehicle car, Spot side, float heading)
+        {
+            foreach (float back in new[] { 0f, 8f, 16f })
+                foreach (var other in World.GetNearbyVehicles(ToVector(Roadside.Move(side, heading, -back, 0)), back == 0f ? 6f : 4f))
+                    if (other != null && other != car && other.Speed < 2f) return false;
+            foreach (var ped in World.GetNearbyPeds(ToVector(side), 3f))
                 if (ped != null && !ped.IsInVehicle()) return false;
             return true;
         }
