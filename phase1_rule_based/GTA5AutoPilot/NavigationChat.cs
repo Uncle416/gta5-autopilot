@@ -400,14 +400,25 @@ namespace GTA5AutoPilot
 
         private void Take()
         {
-            // Windows refuses this at times, though not to a thread that shares its input with the one in front.
-            int me = GetCurrentThreadId(), other = ++tries > 2 ? GetWindowThreadProcessId(game, out _) : 0;
+            ToFront(Handle, ++tries > 2);
+            editor.Focus();
+        }
+
+        private void GiveBack()
+        {
+            ToFront(game, false);
+            if (GetForegroundWindow() != game) ToFront(game, true);
+        }
+
+        /// <summary>Windows refuses this at times, though not between threads that share their input for that moment.</summary>
+        private void ToFront(IntPtr window, bool join)
+        {
+            int me = GetCurrentThreadId(), other = join ? GetWindowThreadProcessId(game, out _) : 0;
             bool joined = other != 0 && other != me && AttachThreadInput(me, other, true);
             try
             {
-                SetForegroundWindow(Handle);
-                Activate();
-                editor.Focus();
+                SetForegroundWindow(window);
+                if (window == Handle) Activate();
             }
             finally
             {
@@ -563,7 +574,7 @@ namespace GTA5AutoPilot
             {
                 // The game did not get the keyboard back: once more. Right after closing, any other window is there by accident.
                 if (now < giveUntil && front != game &&
-                    (front == IntPtr.Zero || front == Handle || now < giveUntil.AddMilliseconds(-700))) SetForegroundWindow(game);
+                    (front == IntPtr.Zero || front == Handle || now < giveUntil.AddMilliseconds(-700))) GiveBack();
                 else if (giveUntil != DateTime.MinValue)
                 {
                     bridge.Notes.Enqueue(front == game ? "closed, keyboard back in the game" : "closed, keyboard in another program");
@@ -614,7 +625,7 @@ namespace GTA5AutoPilot
             {
                 typedWith = InputLanguage.CurrentInputLanguage;
                 UseInput(gameInput);        // a Chinese input method would catch the keys for driving
-                SetForegroundWindow(game);
+                GiveBack();
                 giveUntil = DateTime.UtcNow.AddSeconds(1);
             }
             Hide();
