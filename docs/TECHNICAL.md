@@ -56,6 +56,8 @@ Build the current plugin for Story Mode using [the Windows instructions](TECHNIC
 
 Press **Num6** to open the conversation. Confirm a proposed route or style before execution. Esc dismisses an unconfirmed change. For local test stops, park at two road locations and run `python tools/smoke_test.py capture A` and `python tools/smoke_test.py capture B` respectively, then restart the assistant. Local captures and logs are excluded from Git.
 
+The installed package needs no terminal. The game folder then holds `GTA5AutoPilot`, with its own Python and the assistant. About 2 seconds into the game the plugin starts `python -m agent.background` without a window. The assistant reads the key from `scripts/GTA5AutoPilot.ini` itself, so it is on no command line and in no log. The plugin holds its standard input: when the game ends, crashes or reloads its scripts, the pipe closes and the assistant ends. An assistant started by hand, such as `Start-Vision-English.cmd`, takes over from it. The one in the background cannot look at the screen. Its logs are in `%LOCALAPPDATA%\GTA5AutoPilot\logs`, the last 30 sessions.
+
 | Capability | Code | Verification |
 | --- | --- | --- |
 | TCP v2, Windows chat and multi-stop navigation | C# and Python | Tested in Enhanced Story Mode with two captured stops, confirmation, four-second dwell, automatic continuation and final stop. |
@@ -171,7 +173,7 @@ API keys are read from environment variables only. Never commit them.
 ## Requirements and in-game controls
 
 - GTA V Enhanced (Epic Games) v1.0.1158.16, [Script Hook V](https://www.dev-c.com/gtav/scripthookv/) (Enhanced), [Script Hook V .NET Enhanced v3](https://github.com/Chiheb-Bacha/ScriptHookVDotNetEnhanced/releases). Steam Enhanced should work but is untested; Legacy is untested. FiveM / GTA Online are not supported.
-- Build: .NET SDK 8.0 (x86) targeting .NET Framework 4.8, then copy `GTA5AutoPilot.dll` and `GTA5AutoPilot.ini` into the game's `scripts/` folder. After a commit and a Release build, `python tools/package.py` makes the zip for people who do not compile. See the [Chinese page](TECHNICAL.zh-CN.md#构建-开发者) for exact commands.
+- Build: .NET SDK 8.0 (x86) targeting .NET Framework 4.8, then copy `GTA5AutoPilot.dll` and `GTA5AutoPilot.ini` into the game's `scripts/` folder. After a commit and a Release build, `python tools/package.py` makes the zip for people who do not compile. The first time, download the official Python archive named in that script to `build/python/`; its checksum is verified. See the [Chinese page](TECHNICAL.zh-CN.md#构建-开发者) for exact commands.
 
 | Key | Action |
 | --- | --- |

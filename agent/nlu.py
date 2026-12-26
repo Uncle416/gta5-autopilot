@@ -670,6 +670,8 @@ def interpret(text, ctx, gazetteer, llm, scene=None):
     except LLMError as e:
         reason = {"timeout": "超时", "network": "网络错误", "http": "接口报错",
                   "bad_response": "输出不合格式", "not_configured": "未配置 API key"}.get(e.kind, e.kind)
+        # What somebody with a new key meets first; the rest of the server's answer is only for the log.
+        reason = {"401": "密钥被拒绝", "402": "账户余额不足"}.get(e.detail.partition(" HTTP ")[2][:3], reason)
         return without_planner(reason)
     except Exception as e:  # a bug here must not take the agent down
         return without_planner(ctx.t("内部错误 {name}", name=type(e).__name__))

@@ -43,6 +43,16 @@ def keep_awake():
         ctypes.windll.kernel32.SetThreadExecutionState(continuous | system | display)   # until this program ends
 
 
+def stay_awake(agent):
+    """The same for the assistant that runs with the game, but only while the car is driving itself."""
+    while not agent._stop.wait(30):
+        client = agent.client
+        state = client and client.last_state or {}
+        if state.get("nav") == "driving" and state.get("autopilot") and time.monotonic() - client.last_state_at < 5:
+            import ctypes
+            ctypes.windll.kernel32.SetThreadExecutionState(1 | 2)       # starts the countdown to sleep again
+
+
 def credentials():
     t = speaker(preferred())
     if not sys.stdin.isatty():

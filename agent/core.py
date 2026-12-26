@@ -49,10 +49,11 @@ class Agent:
     def __init__(self, gazetteer, llm, say, host="127.0.0.1", port=21556, log_path=None,
                  allow_unverified=False, confirm=True, auto_continue=True, dwell_s=3.0,
                  max_auto_retry=1, async_llm=True, reconnect=True, ack_timeout=3.0, game_input=False,
-                 preview_places=False, vision=None, roads=None, lang="zh", survey=None):
+                 preview_places=False, vision=None, roads=None, lang="zh", survey=None, about=None):
         self.lang = lang                # what the user reads; follows the language they write in
         self._lang_fixed = False        # they asked for a language by name, so stop following
         self.vision = vision
+        self.about = about or {}        # more to tell the Num6 window when registering, see background.py
         self.roads = roads or RoadMap()         # where a drive without a destination can stop
         self._roam_number = 0
         self._optional = set()          # stops the agent chose itself; one that cannot be reached is skipped
@@ -144,6 +145,11 @@ class Agent:
         except Exception:
             pass
 
+    def notice(self, sentence, **values):
+        """Something the user should know although they did not ask. For other threads."""
+        with self._lock:
+            self._say(self.t(sentence, **values), remember=False)
+
     def _remember(self, role, text):
         self._history.append((role, text))
         del self._history[:-10]
@@ -161,7 +167,8 @@ class Agent:
 
     def _register(self, client):
         """Receive what is typed into the Num6 window. The window shows its buttons in the given language."""
-        client.send_raw(json.dumps({"type": "register_agent", "id": "num6", "lang": self.lang}))
+        client.send_raw(json.dumps({"type": "register_agent", "id": "num6", "lang": self.lang, "vision": bool(self.vision),
+                                    **self.about}, ensure_ascii=False))
 
     def _connect_once(self, probe):
         # Keep probes private. Only a healthy session may consume game events.
@@ -492,7 +499,7 @@ class Agent:
         """Offer a trip to the places whose coordinates nobody has checked."""
         t = self.t
         if self.survey is None:
-            self._say(t("检查地点要拍画面，请用 Start-Vision.cmd 启动助手再说一次。行程没有改动。"))
+            self._say(t("检查地点要拍画面，要用 Start-Vision.cmd 启动助手再说一次（安装包里不带）。行程没有改动。"))
             return
         state, problem = self._game_state()
         if state is None:

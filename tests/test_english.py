@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from agent import collect, core, language, llm, nlu, perception, vision, windows
+from agent import background, collect, core, language, llm, nlu, perception, vision, windows
 from agent.core import Agent
 from agent.gazetteer import Gazetteer
 from agent.language import ENGLISH, speaker
@@ -61,6 +61,7 @@ class CatalogueTests(unittest.TestCase):
                         yield from ((path.name, s) for s in literals(node.args[0]))
         named = [*nlu.STYLES.values(), nlu.WILD_HINT, perception.UNCHANGED, vision.SEEN,
                  *core.ERROR_TEXT.values(), *core.BLOCK_TEXT.values(), *(reason for _, reason in windows.NETWORK_REASONS),
+                 core.NO_POSITION, background.NO_KEY, background.BAD_KEY, "密钥被拒绝", "账户余额不足",
                  "超时", "网络错误", "接口报错", "输出不合格式", "未配置 API key"]
         yield from (("constant", s) for s in named)
 

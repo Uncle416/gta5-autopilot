@@ -125,6 +125,7 @@ namespace GTA5AutoPilot.Networking
                 _listener = new TcpListener(IPAddress.Loopback, _port);
                 _listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
                 _listener.Start();
+                KeepFromChildren(_listener.Server);
                 _lastError = null;
 
                 while (_running)
@@ -153,6 +154,7 @@ namespace GTA5AutoPilot.Networking
 
                     try
                     {
+                        KeepFromChildren(tcp.Client);
                         tcp.NoDelay = true;
                         tcp.SendTimeout = 2000;
                         var conn = new ClientConn
@@ -185,6 +187,15 @@ namespace GTA5AutoPilot.Networking
                 try { _listener?.Stop(); } catch { }
             }
         }
+
+        /// <summary>The assistant is started by this process. Without this it would hold the port and the connections open.</summary>
+        private static void KeepFromChildren(Socket socket)
+        {
+            SetHandleInformation(socket.Handle, 1, 0);
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        private static extern bool SetHandleInformation(IntPtr handle, int mask, int flags);
 
         private void ReadLoop(ClientConn conn)
         {

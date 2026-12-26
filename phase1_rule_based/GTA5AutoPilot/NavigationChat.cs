@@ -23,6 +23,8 @@ namespace GTA5AutoPilot
         public volatile bool Failed;
         public volatile string Trip = "";      // one-line trip status, written by the script thread
         public volatile bool English;          // the language the assistant speaks at the moment, likewise
+        public volatile bool Sees = true;      // the assistant can look at the game
+        public volatile string Note;           // what the assistant wants to say before anything else, or null
         private Thread worker;
 
         internal string Text(string chinese, string english) => English ? english : chinese;
@@ -247,6 +249,10 @@ namespace GTA5AutoPilot
             { ("到哪了", "到哪了"), ("前面路况", "前面路况怎么样"), ("开慢点", "开慢点"), ("停下", "停下") };
         private static readonly (string, string)[] EnglishShortcuts =
             { ("Status", "Where are we?"), ("Road ahead", "How is the road ahead?"), ("Slower", "Slow down"), ("Stop", "Stop") };
+        private static readonly (string, string)[] ChineseBlind =
+            { ("到哪了", "到哪了"), ("跳过", "跳过这一站"), ("开慢点", "开慢点"), ("停下", "停下") };
+        private static readonly (string, string)[] EnglishBlind =
+            { ("Status", "Where are we?"), ("Skip", "Skip this stop"), ("Slower", "Slow down"), ("Stop", "Stop") };
         private readonly NavigationChat bridge;
         private readonly BubbleList bubbles;
         private readonly TextBox editor = new TextBox();
@@ -344,7 +350,9 @@ namespace GTA5AutoPilot
 
         private int S(int value) => (int)(value * scale);
         private string T(string chinese, string other) => english ? other : chinese;
-        private (string label, string line)[] Shortcuts => english ? EnglishShortcuts : ChineseShortcuts;
+        private (string label, string line)[] Shortcuts => english
+            ? bridge.Sees ? EnglishShortcuts : EnglishBlind
+            : bridge.Sees ? ChineseShortcuts : ChineseBlind;
 
         private void Relabel()
         {
@@ -475,9 +483,11 @@ namespace GTA5AutoPilot
             Hint("Enter 发送 · ↑ 上一条", "Enter: send · ↑: previous");
             Relabel();
             trip.Text = bridge.Trip;
-            if (bubbles.Count == 0)
-                bubbles.Add(Speaker.Agent, T("想去哪儿？也可以问我前面的路况。\n例如：先去机场，再去游乐园",
-                    "Where to? You can also ask me about the road ahead.\nFor example: go to the airport, then the amusement park"));
+            if (bubbles.Count > 0) return;
+            bubbles.Add(Speaker.Agent, T("想去哪儿？", "Where to? ") +
+                (bridge.Sees ? T("也可以问我前面的路况。", "You can also ask me about the road ahead.") : "") +
+                T("\n例如：先去机场，再去游乐园", "\nFor example: go to the airport, then the amusement park"));
+            if (bridge.Note != null) bubbles.Add(Speaker.Notice, bridge.Note);
         }
 
         private void SetConfirming(bool value)

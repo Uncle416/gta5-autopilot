@@ -61,19 +61,20 @@ All of this comes from the real game:
 **You need:**
 
 - A Windows PC with GTA V **Enhanced** (tested with the Epic Games version, not with Steam)
-- Python 3.9 or newer
-- A key for an AI service: [DeepSeek](https://platform.deepseek.com/) or Qwen on Alibaba Cloud Model Studio. Both charge by use. It also runs without a key, but then it only understands simple sentences such as "go to A then B"
+- A key for an AI service: [DeepSeek](https://platform.deepseek.com/api_keys) or Qwen on Alibaba Cloud Model Studio. Both charge by use. It also runs without a key, but then it only understands simple sentences such as "go to A then B"
+
+You do not have to install Python. It comes with the download.
 
 **Steps:**
 
-1. Install the two tools that let GTA V load plugins: [Script Hook V](https://www.dev-c.com/gtav/scripthookv/) and [Script Hook V .NET Enhanced v3](https://github.com/Chiheb-Bacha/ScriptHookVDotNetEnhanced/releases).
+1. Install the two tools that let GTA V load plugins: [Script Hook V](https://www.dev-c.com/gtav/scripthookv/) and [Script Hook V .NET Enhanced v3](https://github.com/Chiheb-Bacha/ScriptHookVDotNetEnhanced/releases). If you use other script mods, you probably have them already.
 2. Download `GTA5AutoPilot-v2.0.zip` from the [download page](https://github.com/Uncle416/gta5-autopilot/releases). Right-click it, tick "Unblock" under Properties if it is there, and unpack it. `GTA5AutoPilot_v1.0.zip` in this repository is a very old version, so please do not use it.
-3. Close the game, then copy the three files in `copy-to-scripts` into the game's `scripts` folder. Create the folder if it is not there.
-4. Start the game in Story Mode, and turn off pausing when the window loses focus in the settings.
-5. Double-click `Start-Navigation.cmd` and enter your key, or press Enter to go without one. It starts in Chinese and switches to English with your first English sentence.
+3. Close the game, then drag the two folders `scripts` and `GTA5AutoPilot` into your game folder.
+4. Open `scripts\GTA5AutoPilot.ini` in the game folder with Notepad, paste your key after `DeepSeekKey =`, and save. You do this only once.
+5. Start the game in Story Mode, and turn off pausing when the window loses focus in the settings. The assistant starts by itself in the background.
 6. Get into a car, press 6 on the number pad, type "go to the casino", then "ok".
 
-To let it look at the game screen, you need a few more components and start it with `Start-Vision-English.cmd`. See [docs/VISION.md](docs/VISION.md) (Chinese).
+The download cannot look at the game screen. For that you need the source code and a few more components, and start it with `Start-Vision-English.cmd`. See [docs/VISION.md](docs/VISION.md) (Chinese).
 
 ## Keys
 
@@ -93,7 +94,7 @@ You and the car can be hurt, and the police chase you as usual. For long test dr
 
 - What you type and the current trip are sent to the AI service you chose, so that it can understand you.
 - Game pictures are sent to Qwen only if you start picture mode and agree, and only when it needs to look at the screen.
-- Keys you type in are used for this session only and are not written to a file.
+- With the download, your key is stored as plain text in `GTA5AutoPilot.ini` on your computer, so do not pass that file on. If you run the source code with `Start-*.cmd`, the keys you type in are not stored.
 - Chat logs and saved pictures stay on your own computer.
 
 ## Read more

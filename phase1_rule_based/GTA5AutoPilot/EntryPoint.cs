@@ -24,6 +24,11 @@ namespace GTA5AutoPilot
         private bool _showQueue;
 
         private int _agentId;
+        private bool _agentStartedHere;             // the connected assistant is ours and gives way to one started by hand
+        private readonly Assistant _assistant;
+        private readonly bool _autoStart;           // from GTA5AutoPilot.ini, like the language
+        private readonly string _language;
+        private bool _assistantTried;
         private long _agentSubtitleUntil;
 
         // Script clock in milliseconds. Advances only while OnTick runs (so not while the
@@ -92,7 +97,13 @@ namespace GTA5AutoPilot
             // Not in the game folder: the running game keeps the files there locked against writing.
             _logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                                     "GTA5AutoPilot", "GTA5AutoPilot.log");
-            try { _protect = Settings.GetValue("Testing", "Protection", false); }
+            _assistant = new Assistant(Path.GetDirectoryName(BaseDirectory), Path.ChangeExtension(Filename, ".ini"));
+            try
+            {
+                _protect = Settings.GetValue("Testing", "Protection", false);
+                _autoStart = Settings.GetValue("Assistant", "AutoStart", true);
+                _language = Settings.GetValue("Assistant", "Language", "auto").Trim().ToLowerInvariant();
+            }
             catch (Exception ex) { WriteLog("settings: " + ex.Message); }
             Tick += OnTick;
             KeyDown += OnKeyDown;
@@ -115,6 +126,7 @@ namespace GTA5AutoPilot
         {
             // Free the port when SHVDN reloads scripts.
             _chat.Dispose();
+            _assistant.Stop();
             try { _tcpServer?.Stop(); } catch { }
             try { _protection.Release(); } catch { }
         }
@@ -131,6 +143,14 @@ namespace GTA5AutoPilot
             // ---- TCP: execute queued requests on the script thread ----
             DrainTcpRequests();
             _roads.Update(_clockMs);
+            if (!_assistantTried && _clockMs > 2000)
+            {
+                _assistantTried = true;
+                _chat.English = _language == "en" || _language != "zh" && !GameIsChinese();
+                if (!_autoStart) WriteLog("assistant: not started, AutoStart is off");
+                else if (!_assistant.Installed) WriteLog("assistant: not started, the folder GTA5AutoPilot is not in the game folder");
+                else if (!_tcpServer.IsConnected(_agentId)) StartAssistant();
+            }
             if (!_tcpErrorShown && _tcpServer.LastError != null)
             {
                 _tcpErrorShown = true;
@@ -1200,13 +1220,23 @@ namespace GTA5AutoPilot
             switch (type)
             {
                 case "register_agent":
+                    bool startedHere = obj["background"]?.Type == JTokenType.Boolean && obj["background"].Value<bool>();
                     if (_agentId != clientId && _tcpServer.IsConnected(_agentId))
                     {
-                        Reply(clientId, id, "agent_busy", "Num6 already connected");
-                        return;
+                        // One started by hand, such as the one that can see, takes over from the one started with the game.
+                        if (startedHere != _agentStartedHere) _assistant.Stop();
+                        if (!_agentStartedHere)
+                        {
+                            Reply(clientId, id, "agent_busy", "Num6 already connected");
+                            return;
+                        }
                     }
                     _agentId = clientId;
+                    _agentStartedHere = startedHere;
                     _chat.English = Str(obj["lang"]) == "en";       // older assistants do not say, and speak Chinese
+                    _chat.Sees = obj["vision"]?.Type != JTokenType.Boolean || obj["vision"].Value<bool>();
+                    _chat.Note = Str(obj["note"]);
+                    WriteLog("assistant: connected, " + (startedHere ? "started with the game" : "started by hand"));
                     ReplyOk(clientId, id, null);
                     AgentSubtitle("Num6: Agent connected");
                     return;
@@ -1730,12 +1760,35 @@ namespace GTA5AutoPilot
             return prefix + target.Name + " · " + distance + " · " + profile;
         }
 
+        private void StartAssistant()
+        {
+            WriteLog("assistant: starting");
+            _assistant.Start(_chat.English);
+        }
+
+        private static bool GameIsChinese()
+        {
+            return Game.Language == Language.Chinese || Game.Language == Language.ChineseSimplified;
+        }
+
         private void OpenChat()
         {
             if (_chat.Active) return;
             if (!_tcpServer.IsConnected(_agentId))
             {
-                AgentSubtitle("Num6: Start Navigation Agent first");
+                if (!_autoStart || !_assistant.Installed) AgentSubtitle("Num6: Start Navigation Agent first");
+                else if (_assistant.Problem() is string problem)
+                {
+                    WriteLog("assistant: " + problem);
+                    AgentSubtitle(_chat.Text("助手没能运行，正在重试。原因见 %LOCALAPPDATA%\\GTA5AutoPilot\\logs\\assistant.log",
+                                             "The assistant stopped, trying again. See %LOCALAPPDATA%\\GTA5AutoPilot\\logs\\assistant.log"));
+                    StartAssistant();
+                }
+                else
+                {
+                    AgentSubtitle(_chat.Text("助手正在启动，过几秒再按 Num6", "The assistant is starting. Press Num6 again in a few seconds"));
+                    if (!_assistant.Running) StartAssistant();
+                }
                 return;
             }
             if (_chat.Failed)

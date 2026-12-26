@@ -61,19 +61,20 @@ flowchart LR
 **你需要：**
 
 - 一台 Windows 电脑，装好 GTA V **增强版**（在 Epic 版上测试过，Steam 版没测过）
-- Python 3.9 或更新的版本
-- 一个 AI 服务的密钥：[DeepSeek](https://platform.deepseek.com/) 或阿里云百炼的千问，按用量收费。没有密钥也能用，但只听得懂“去 A 再去 B”这类简单的话
+- 一个 AI 服务的密钥：[DeepSeek](https://platform.deepseek.com/api_keys) 或阿里云百炼的千问，按用量收费。没有密钥也能用，但只听得懂“去 A 再去 B”这类简单的话
+
+不用另外装 Python，下载包里自带。
 
 **步骤：**
 
-1. 安装让 GTA V 能加载插件的两个工具：[Script Hook V](https://www.dev-c.com/gtav/scripthookv/) 和 [Script Hook V .NET Enhanced v3](https://github.com/Chiheb-Bacha/ScriptHookVDotNetEnhanced/releases)。
+1. 安装让 GTA V 能加载插件的两个工具：[Script Hook V](https://www.dev-c.com/gtav/scripthookv/) 和 [Script Hook V .NET Enhanced v3](https://github.com/Chiheb-Bacha/ScriptHookVDotNetEnhanced/releases)。装过别的脚本模组的话，多半已经有了。
 2. 从[下载页](https://github.com/Uncle416/gta5-autopilot/releases)下载 `GTA5AutoPilot-v2.0.zip`。右键点它，在“属性”里勾上“解除锁定”（有的话），再解压。仓库里的 `GTA5AutoPilot_v1.0.zip` 是很早的旧版，请不要用。
-3. 先退出游戏，再把 `copy-to-scripts` 里的三个文件复制到游戏的 `scripts` 文件夹，没有就新建一个。
-4. 打开游戏，进入故事模式，在设置里关掉“失去焦点时暂停”。
-5. 双击 `Start-Navigation.cmd`，按提示输入密钥，直接回车就是不用。
-6. 在游戏里上一辆车，按小键盘 6，输入“去赌场”，再输入“好”。
+3. 先退出游戏，再把 `scripts` 和 `GTA5AutoPilot` 两个文件夹一起拖进游戏文件夹。
+4. 用记事本打开游戏文件夹里的 `scripts\GTA5AutoPilot.ini`，把密钥粘贴在 `DeepSeekKey =` 后面并保存。只用填这一次。
+5. 打开游戏，进入故事模式，在设置里关掉“失去焦点时暂停”。助手会在后台自动启动。
+6. 上一辆车，按小键盘 6，输入“去赌场”，再输入“好”。
 
-想让它看游戏画面，要多装几个组件，并改用 `Start-Vision.cmd` 启动，见[看图说明](docs/VISION.md)。
+下载包不带看图功能。想让它看游戏画面，要下载源代码、多装几个组件，并用 `Start-Vision.cmd` 启动，见[看图说明](docs/VISION.md)。
 
 ## 常用按键
 
@@ -93,7 +94,7 @@ flowchart LR
 
 - 你打的字和当前行程会发给你选的 AI 服务，用来听懂你的意思。
 - 只有用看图模式启动并同意后，它才会在需要看画面时，把游戏截图发给千问。
-- 手动输入的密钥只在这次运行中使用，不会写进文件。
+- 用下载包时，密钥原样存在你电脑上的 `GTA5AutoPilot.ini` 里，不要把这个文件发给别人。从源代码用 `Start-*.cmd` 启动时，手动输入的密钥不会保存。
 - 对话记录和存下的截图只留在你自己的电脑上。
 
 ## 想了解更多

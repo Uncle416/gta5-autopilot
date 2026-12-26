@@ -36,6 +36,15 @@ def speaker(lang):
 ENGLISH = {
     "、": ", ",
     "；": "; ",
+    # background.py
+    "还没有可用的密钥，现在只听得懂“先去机场，再去赌场”这类简单的话。\n要用大模型：退出游戏，用记事本打开游戏文件夹里的 "
+    "scripts\\GTA5AutoPilot.ini，把密钥粘贴在等号后面，保存后再开游戏。":
+        'There is no usable key yet, so I only understand simple sentences like "go to the airport, then the casino".\n'
+        "To use a language model, close the game, open scripts\\GTA5AutoPilot.ini in the game folder with Notepad, paste your "
+        "key after the equals sign, save, and start the game again.",
+    "{service} 不认这个密钥。请退出游戏，检查 scripts\\GTA5AutoPilot.ini 里的密钥，千问还要看区域对不对，再开游戏。":
+        "{service} rejected the key. Close the game, check the key in scripts\\GTA5AutoPilot.ini (for Qwen the region too), "
+        "and start the game again.",
     # nlu.py
     "舒适 50 km/h": "Comfort (50 km/h)",
     "标准 80 km/h": "Standard (80 km/h)",
@@ -70,6 +79,8 @@ ENGLISH = {
     "超时": "timeout",
     "网络错误": "network error",
     "接口报错": "the service returned an error",
+    "密钥被拒绝": "the key was rejected",
+    "账户余额不足": "the account has no credit left",
     "输出不合格式": "unusable answer",
     "未配置 API key": "no API key set",
     "内部错误 {name}": "internal error {name}",
@@ -222,8 +233,9 @@ ENGLISH = {
         'The autopilot was switched off with a key in the game. The trip is kept. Press numpad 0 or say "continue" to go on.',
     "自动驾驶已恢复。": "The autopilot is on again.",
     "继续前往{stop}。": "Going on to {stop}.",
-    "检查地点要拍画面，请用 Start-Vision.cmd 启动助手再说一次。行程没有改动。":
-        "Checking places needs pictures. Please start the assistant with Start-Vision.cmd and ask again. The trip has not changed.",
+    "检查地点要拍画面，要用 Start-Vision.cmd 启动助手再说一次（安装包里不带）。行程没有改动。":
+        "Checking places needs pictures. Start the assistant with Start-Vision.cmd (not in the installed package) and ask again. "
+        "The trip has not changed.",
     "没有剩下要检查的地点了：都验证过，或者已经拍过图。行程没有改动。":
         "No places are left to check: all are verified or already photographed. The trip has not changed.",
     "还有 {count} 个地点的坐标没人检查过，我从近的开始去，到点后镜头转一圈拍四张图，只存本地。"
@@ -272,8 +284,9 @@ ENGLISH = {
     # perception.py and vision.py
     "驾驶档位没有改变。": "The driving style has not changed.",
     "本轮已取消。": "Cancelled.",
-    "需要观察游戏画面，请用 Start-Vision.cmd 开启视觉。原行程不变。":
-        "I would have to look at the game for that. Start the assistant with Start-Vision.cmd to turn vision on. The trip stays as it is.",
+    "这要看游戏画面才知道，但这次没有开看图功能（要用 Start-Vision.cmd 启动，安装包里不带）。原行程不变。":
+        "I would have to look at the game for that, but vision is off. It needs Start-Vision.cmd, which is not in the installed "
+        "package. The trip stays as it is.",
     "画面分析失败，原行程不变。": "I could not analyse the picture. The trip stays as it is.",
     "没有获得画面。": "I got no picture.",
     "画面答复：": "What I see: ",

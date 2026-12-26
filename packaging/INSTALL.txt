@@ -7,38 +7,48 @@ More about it: https://github.com/Uncle416/gta5-autopilot
 You need
   - Windows, and GTA V Enhanced in Story Mode (tested with the Epic Games version).
     GTA Online and FiveM are not supported. Do not go online with mods installed.
-  - Python 3.9 or newer: https://www.python.org/downloads/windows/
-    Tick "Add python.exe to PATH" while installing.
-  - A key for DeepSeek or for Qwen (Alibaba Cloud Model Studio). Both charge by use.
+  - A key for DeepSeek or for Qwen (Alibaba Cloud Model Studio). One is enough. Both charge by use.
+    Make one for DeepSeek here: https://platform.deepseek.com/api_keys
     It also runs without a key, but then it only understands simple sentences.
+  You do not have to install Python. It is in the package.
 
 Install
   0. Before you unpack the zip: right-click it, Properties, tick "Unblock" if it is there, OK.
      Otherwise Windows may keep the game from loading the plugin.
   1. Close the game.
-  2. Install the two tools that let the game load plugins:
+  2. Install the two tools that let the game load plugins. If you use other script mods, you probably have them:
        Script Hook V                        https://www.dev-c.com/gtav/scripthookv/
        Script Hook V .NET Enhanced v3       https://github.com/Chiheb-Bacha/ScriptHookVDotNetEnhanced/releases
-  3. Copy the three files in the folder "copy-to-scripts" into the folder "scripts" in your game folder.
-     Create "scripts" if it is not there.
-  4. Keep the rest of this folder anywhere you like, for example in Documents.
+  3. Drag the two folders "scripts" and "GTA5AutoPilot" into your game folder, the one with GTA5_Enhanced.exe.
+     If there is a "scripts" folder already, Windows merges them and keeps your other mods.
+  4. Open scripts\GTA5AutoPilot.ini in the game folder with Notepad, paste your key after "DeepSeekKey =", and save.
+     You do this only once. For Qwen, use QwenKey and set QwenRegion to where the key was made.
 
 Use
-  1. Start the game in Story Mode. In the settings, turn off pausing when the window loses focus.
-  2. Double-click Start-Navigation.cmd. Enter your key, or press Enter to go without one.
-     It starts in Chinese and changes to English with your first English sentence.
-  3. Get into a car, press 6 on the number pad, type "go to the casino", then "ok".
+  1. Start the game in Story Mode. The assistant starts by itself in the background and ends with the game.
+     The first time, turn off pausing when the window loses focus in the game's settings.
+  2. Get into a car, press 6 on the number pad, type "go to the casino", then "ok".
 
 Keys, all on the number pad
   6 chat    0 autopilot on or off    2 stop and end the trip    4 / 5 calmer / bolder    . emergency stop
 
 Good to know
   - You and the car can be hurt, and the police will chase you as usual.
-    For long test drives you can change that in GTA5AutoPilot.ini in the "scripts" folder.
+    For long test drives you can change that in GTA5AutoPilot.ini.
   - After each stop the car is repaired. If it is stuck for long, it is put back on the road.
   - What you type is sent to the AI service whose key you entered.
-    Keys are not saved. Chat logs stay in the folder tools\logs.
+  - Your key is stored in GTA5AutoPilot.ini as plain text. Do not pass that file on.
+  - Chats and drives are logged on your computer only, the last 30 sessions: %LOCALAPPDATA%\GTA5AutoPilot\logs
+  - This package cannot look at the game, so it has no answer to "is there a car ahead?". See the project page for that.
+
+If nothing happens
+  - No message at all when you press 6: the plugin is not loaded. Check steps 0 and 2.
+  - "The assistant stopped": see the last lines of %LOCALAPPDATA%\GTA5AutoPilot\logs\assistant.log
+  - An answer says that the key was rejected or that there is no credit left: check the key in GTA5AutoPilot.ini, or top up.
+
+Update
+  Drag the two new folders in. When Windows asks about GTA5AutoPilot.ini, skip it, or you have to enter your key again.
 
 Remove
-  Delete GTA5AutoPilot.dll and GTA5AutoPilot.ini from "scripts", then delete this folder.
+  Delete the folder GTA5AutoPilot in the game folder, then GTA5AutoPilot.dll and GTA5AutoPilot.ini in "scripts".
   Leave Newtonsoft.Json.dll if other mods use it.

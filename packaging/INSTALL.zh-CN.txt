@@ -7,36 +7,48 @@ GTA5 AutoPilot 2.0 安装说明
 需要准备
   - Windows 电脑和 GTA V 增强版，只用单人故事模式（在 Epic 版上测试过）。
     不支持 GTA Online 和 FiveM。装着模组时不要上线。
-  - Python 3.9 或更新的版本：https://www.python.org/downloads/windows/
-    安装时勾选 “Add python.exe to PATH”。
-  - DeepSeek 或阿里云百炼千问的密钥，按用量收费。
+  - DeepSeek 或阿里云百炼千问的密钥，填一家就行，按用量收费。
+    DeepSeek 的密钥在这里创建：https://platform.deepseek.com/api_keys
     没有密钥也能用，但只听得懂简单的话。
+  不用另外装 Python，包里自带。
 
 安装
   0. 解压之前：右键点压缩包，选“属性”，有“解除锁定”就勾上，再点确定。
      不然 Windows 可能不让游戏加载插件。
   1. 退出游戏。
-  2. 安装让游戏能加载插件的两个工具：
+  2. 安装让游戏能加载插件的两个工具。以前装过别的脚本模组的话，多半已经有了：
        Script Hook V                    https://www.dev-c.com/gtav/scripthookv/
        Script Hook V .NET Enhanced v3   https://github.com/Chiheb-Bacha/ScriptHookVDotNetEnhanced/releases
-  3. 把 copy-to-scripts 文件夹里的三个文件，复制到游戏文件夹下的 scripts 文件夹。
-     没有 scripts 就新建一个。
-  4. 这个文件夹的其余内容放在哪里都行，比如“文档”。
+  3. 把 scripts 和 GTA5AutoPilot 两个文件夹，一起拖进游戏文件夹，也就是 GTA5_Enhanced.exe 所在的地方。
+     已经有 scripts 时，Windows 会把它们合并，不会删掉里面别的模组。
+  4. 用记事本打开游戏文件夹里的 scripts\GTA5AutoPilot.ini，把密钥粘贴在 DeepSeekKey = 后面，保存。
+     只用填这一次。用千问就填 QwenKey，并把 QwenRegion 改成创建密钥的区域。
 
 使用
-  1. 打开游戏，进入故事模式。在设置里关掉“失去焦点时暂停”。
-  2. 双击 Start-Navigation.cmd，按提示输入密钥，直接回车就是不用。
-  3. 在游戏里上一辆车，按小键盘 6，输入“去赌场”，再输入“好”。
+  1. 打开游戏，进入故事模式。助手会在后台自动启动，退出游戏时一起关掉。
+     第一次先在游戏设置里关掉“失去焦点时暂停”。
+  2. 上一辆车，按小键盘 6，输入“去赌场”，再输入“好”。
 
 按键，都在小键盘上
   6 对话    0 开关自动驾驶    2 停车并结束行程    4 / 5 稳一点 / 猛一点    小数点 紧急停止
 
 需要知道
   - 人和车都会受伤，也照常会被警察追。
-    想长时间无人看管地测试，可以改 scripts 文件夹里的 GTA5AutoPilot.ini。
+    想长时间无人看管地测试，可以在 GTA5AutoPilot.ini 里打开保护。
   - 每到一站会把车修好。长时间卡住时，会把车挪回路上。
-  - 你打的字会发给你填了密钥的那家 AI 服务。密钥不会保存，对话记录只留在 tools\logs 文件夹。
+  - 你打的字会发给你填了密钥的那家 AI 服务。
+  - 密钥原样存在 GTA5AutoPilot.ini 里，不要把这个文件发给别人。
+  - 对话和行驶记录只存在你的电脑上，留最近 30 次：%LOCALAPPDATA%\GTA5AutoPilot\logs
+  - 这个包不带看图功能，所以“前面有车吗”这类问题答不了。需要的话看项目介绍。
+
+没反应时
+  - 按小键盘 6 没有任何提示：插件没有加载，检查第 0 步和第 2 步。
+  - 提示助手没能运行：看 %LOCALAPPDATA%\GTA5AutoPilot\logs\assistant.log 的最后几行。
+  - 回答里说“密钥被拒绝”或“账户余额不足”：检查 GTA5AutoPilot.ini 里的密钥，或去充值。
+
+更新
+  把新的两个文件夹拖进去。问要不要替换 GTA5AutoPilot.ini 时选“跳过”，不然密钥要重填。
 
 卸载
-  从 scripts 里删掉 GTA5AutoPilot.dll 和 GTA5AutoPilot.ini，再删掉这个文件夹。
+  删掉游戏文件夹里的 GTA5AutoPilot 文件夹，再从 scripts 里删掉 GTA5AutoPilot.dll 和 GTA5AutoPilot.ini。
   如果别的模组也用 Newtonsoft.Json.dll，就把它留着。
