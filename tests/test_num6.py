@@ -28,7 +28,7 @@ class KeyboardTests(unittest.TestCase):
         conn.settimeout(3)
         self.io = conn.makefile('rwb', buffering=0)
         self.addCleanup(self.io.close)
-        self.assertEqual(self.read(), {'id':'num6','type':'register_agent'})
+        self.assertEqual(self.read(), {'id':'num6','type':'register_agent','lang':'zh'})
 
     def read(self):
         return json.loads(self.io.readline())
@@ -119,7 +119,7 @@ class KeyboardTests(unittest.TestCase):
             time.sleep(.02)
         self.assertIsNotNone(self.agent._num6_retry_at)
         self.agent._num6_retry_at = 0
-        self.assertEqual(self.read(), {'id':'num6','type':'register_agent'})
+        self.assertEqual(self.read(), {'id':'num6','type':'register_agent','lang':'zh'})
         self.send(type='ack', id='num6', ok=True)
         self.keyboard("状态")
         self.assertEqual(self.next_action()['type'], 'agent_reply')

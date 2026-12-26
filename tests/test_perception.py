@@ -190,7 +190,7 @@ class PlannerTests(unittest.TestCase):
     def test_offers_without_an_action_are_removed(self):
         self.nav.chat.side_effect = [call("inspect_scene", focus="路边"),
                                      call("say", text="右侧没有路肩。需要的话我可以帮你留意右侧。")]
-        out = self.run_turn("在路边停一下")
+        out = self.run_turn("在路边那棵树旁停一下")
         self.assertIn("右侧没有路肩。", out.question)
         self.assertNotIn("留意", out.question)
 

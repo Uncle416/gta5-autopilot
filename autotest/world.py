@@ -5,11 +5,27 @@ There are no pixels here: "view" stands in for the vision model's answer.
 """
 import queue
 
+from agent.gazetteer import Gazetteer
+from agent.vision import SEEN
 from tools.mock_game import MockGame
 
-PROFILES = {"comfort": (50, .05), "standard": (80, .20), "sport": (120, .55), "wild": (180, .95)}
+PROFILES = {"comfort": (50, .05), "standard": (80, .20), "sport": (120, .40), "wild": (180, .95)}
 HEADINGS = {"same": (0, 1), "opposite": (0, -1), "cross": (1, 0)}
-OPEN_ROAD = {"speed_mps": 14, "at_light": False, "vehicles": [], "peds": [], "view": "道路畅通，前方没有车。"}
+OPEN_ROAD = {"speed_mps": 14, "at_light": False, "vehicles": [], "peds": [], "view": "道路畅通，前方没有车。",
+             "view_en": "The road is clear, no car ahead."}
+
+
+VERIFIED = ("lsia", "del_perro_pier")
+SHOPS = ("加油站", "便利店", "服装店", "理发店", "武器店")
+
+
+def fixed_places():
+    """The real places, but always the same few verified: offline tests must not change with every place that gets checked."""
+    gaz = Gazetteer()
+    for pid, p in gaz.places.items():
+        done = pid in VERIFIED
+        gaz.places[pid] = dict(p, verified=done, approximate=not done and p["category"] in SHOPS)
+    return gaz
 
 
 class SimGame(MockGame):
@@ -19,6 +35,7 @@ class SimGame(MockGame):
         self.profile = "standard"
         self.num6 = None
         self.replies = queue.Queue()        # (phase, text) shown in the Num6 window
+        self.lang = None                    # of the window's own labels
 
     def type_num6(self, text):
         self._send(self.num6, {"type": "event", "event": "user_input", "text": text})
@@ -32,11 +49,14 @@ class SimGame(MockGame):
         if not isinstance(obj, dict):
             return super()._handle_line(cid, line)
         kind, rid, style = obj.get("type"), obj.get("id"), obj.get("drive_style")
+        if kind in ("register_agent", "agent_reply"):
+            self.lang = obj.get("lang", "zh")
         if kind == "register_agent":
             self.num6 = cid
             return self._ack(cid, rid)
         if kind == "agent_reply":
-            self.replies.put((obj.get("phase"), obj.get("text", "")))
+            if obj.get("text"):     # without one, only the language changed
+                self.replies.put((obj.get("phase"), obj["text"]))
             return None
         if kind == "get_spatial":
             return self._ack(cid, rid, spatial=self.spatial())
@@ -82,5 +102,5 @@ class SceneCamera:
     def __init__(self, game):
         self.game = game
 
-    def answer(self, question):
-        return "画面答复：" + self.game.scene["view"]
+    def answer(self, question, lang="zh"):
+        return SEEN + self.game.scene["view" if lang == "zh" else "view_en"]

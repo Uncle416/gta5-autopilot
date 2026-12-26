@@ -36,6 +36,7 @@ GTA.sln
 
 # Agent run logs
 tools/logs/
+tools/scenes/
 .vision-deps/
 
 # Local navigation captures and API configuration

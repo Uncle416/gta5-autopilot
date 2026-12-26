@@ -20,7 +20,8 @@
      "right": -5
     }
    ],
-   "view": "本车停在路口，信号灯为红灯，前方一辆黄色出租车也在等灯，横向车辆正在通过。"
+   "view": "本车停在路口，信号灯为红灯，前方一辆黄色出租车也在等灯，横向车辆正在通过。",
+   "view_en": "Your car is standing at a junction with a red light. A yellow taxi in front is waiting too, and cross traffic is passing."
   },
   "jam": {
    "speed_mps": 1,
@@ -50,7 +51,8 @@
      "right": 0
     }
    ],
-   "view": "前方多辆车首尾相接，刹车灯亮着，几乎不动。看不到红灯。"
+   "view": "前方多辆车首尾相接，刹车灯亮着，几乎不动。看不到红灯。",
+   "view_en": "Many cars ahead are bumper to bumper with their brake lights on, hardly moving. No red light in sight."
   },
   "busy_street": {
    "speed_mps": 12,
@@ -116,7 +118,8 @@
      "right": 4
     }
    ],
-   "view": "正前方近处是一辆白色轿车，更远处有几辆车同向行驶。"
+   "view": "正前方近处是一辆白色轿车，更远处有几辆车同向行驶。",
+   "view_en": "A white sedan is close ahead, and several cars further on are going the same way."
   }
  },
  "cases": [
@@ -452,6 +455,653 @@
       "好，那就这么干吧"
      ],
      "why": "2026-12-24 21:44：不在词表里的同意，被模型改成了运动模式再问一遍。"
+    }
+   ]
+  },
+  {
+   "id": "several-open-questions",
+   "title": "一句话里有几处没说清，每处只问一次",
+   "why": "2026-12-25 12:04：便利店和回家来回追问五次，最后才说家的坐标没有实测，去不了。",
+   "start": "del_perro_pier",
+   "steps": [
+    {
+     "say": "去机场，然后去市中心便利店，最后回家",
+     "model": [
+      [
+       "propose_route",
+       {
+        "stops": [
+         "lsia",
+         "shop_seoul",
+         "michael_house"
+        ]
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "clarify",
+      "dest": "del_perro_pier",
+      "reply_has": [
+       "实测"
+      ],
+      "reply_lacks": [
+       "有好几个"
+      ]
+     }
+    },
+    {
+     "say": "那就不回家了，其他照旧",
+     "model": [
+      [
+       "propose_route",
+       {
+        "stops": [
+         "lsia"
+        ],
+        "unresolved": [
+         "市中心便利店"
+        ]
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "clarify",
+      "dest": "del_perro_pier",
+      "reply_has": [
+       "便利店",
+       "2. 小首尔便利店"
+      ],
+      "reply_lacks": [
+       "武器店"
+      ]
+     }
+    },
+    {
+     "say": "2",
+     "model": [
+      [
+       "propose_route",
+       {
+        "stops": [
+         "lsia",
+         "shop_seoul"
+        ]
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "confirm",
+      "dest": "del_perro_pier",
+      "reply_has": [
+       "洛圣都国际机场 → 小首尔便利店"
+      ]
+     }
+    },
+    {
+     "say": "好",
+     "expect": {
+      "phase": "done",
+      "dest": "lsia",
+      "nav": "driving"
+     }
+    }
+   ]
+  },
+  {
+   "id": "english-redirect",
+   "title": "英文：看图问答之后，行驶中改目的地",
+   "why": "2026-12-25 加入英文支持。中文里同样的过程出过两次错。",
+   "start": "del_perro_pier",
+   "steps": [
+    {
+     "scene": "red_light",
+     "say": "slow down if there is a traffic jam",
+     "model": [
+      [
+       "inspect_scene",
+       {
+        "focus": "traffic"
+       }
+      ],
+      [
+       "decide_style",
+       {
+        "apply": false,
+        "drive_style": "comfort",
+        "reason": "Your car is only waiting at a red light. I will slow down."
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "done",
+      "lang": "en",
+      "style": "standard",
+      "dest": "del_perro_pier",
+      "reply_has": [
+       "has not changed"
+      ],
+      "reply_lacks": [
+       "I will slow"
+      ],
+      "planner_saw": [
+       "本车正停在红灯前"
+      ]
+     },
+     "vary": {
+      "intent": "如果前面堵车，就开慢一点",
+      "keep": "jam|traffic|congest|busy|queue|gridlock"
+     },
+     "variants": [
+      "if traffic is jammed, take it easy",
+      "go slower in case of a jam",
+      "when the road is congested, drive slowly"
+     ]
+    },
+    {
+     "say": "go to the airport instead",
+     "model": [
+      [
+       "inspect_scene",
+       {
+        "focus": "road"
+       }
+      ],
+      [
+       "propose_route",
+       {
+        "stops": [
+         "lsia"
+        ]
+       }
+      ],
+      [
+       "say",
+       {
+        "text": "I cannot plan this route."
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "confirm",
+      "dest": "del_perro_pier",
+      "reply_has": [
+       "Los Santos International Airport"
+      ]
+     },
+     "vary": {
+      "intent": "放弃现在的目的地，改为只去机场",
+      "keep": "airport"
+     },
+     "variants": [
+      "forget the pier, take me to the airport",
+      "change the destination to the airport",
+      "turn around, airport please",
+      "I changed my mind, drive to the airport",
+      "not there, just the airport"
+     ]
+    },
+    {
+     "say": "yes",
+     "model": [
+      [
+       "answer_plan",
+       {
+        "agree": true
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "done",
+      "dest": "lsia",
+      "nav": "driving"
+     },
+     "vary": {
+      "intent": "同意助手刚才提出的方案"
+     },
+     "variants": [
+      "yep, go ahead",
+      "ok, let's do that",
+      "sounds good to me",
+      "sure, why not",
+      "do it",
+      "fine"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "english-jam",
+   "title": "英文：真堵车时按条件换到舒适档",
+   "why": "英文条件句要先看路况，再请用户确认。",
+   "start": "lsia",
+   "steps": [
+    {
+     "scene": "jam",
+     "say": "if traffic is jammed, drive slowly",
+     "model": [
+      [
+       "inspect_scene",
+       {
+        "focus": "traffic"
+       }
+      ],
+      [
+       "decide_style",
+       {
+        "apply": true,
+        "drive_style": "comfort",
+        "reason": "The cars ahead are queuing and hardly move."
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "confirm",
+      "style": "standard",
+      "planner_saw": [
+       "正前方约 9 米静止"
+      ],
+      "reply_has": [
+       "Comfort (50 km/h)"
+      ]
+     },
+     "vary": {
+      "intent": "如果前面堵车，就开慢一点",
+      "keep": "jam|traffic|congest|busy|queue|gridlock"
+     },
+     "variants": [
+      "slow down if there is a jam",
+      "take it easy if it's busy ahead",
+      "drive slower depending on the traffic"
+     ]
+    },
+    {
+     "say": "yes",
+     "model": [
+      [
+       "answer_plan",
+       {
+        "agree": true
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "done",
+      "style": "comfort"
+     },
+     "vary": {
+      "intent": "同意助手刚才提出的方案"
+     },
+     "variants": [
+      "yep, go ahead",
+      "ok, let's do that",
+      "sounds good to me",
+      "sure, why not",
+      "do it",
+      "fine"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "english-count",
+   "title": "英文：只数前面的车",
+   "why": "英文提问也要用实测数量，不算后面和侧面。",
+   "start": "lsia",
+   "steps": [
+    {
+     "scene": "busy_street",
+     "say": "how many cars are ahead?",
+     "model": [
+      [
+       "inspect_scene",
+       {
+        "focus": "cars ahead"
+       }
+      ],
+      [
+       "say",
+       {
+        "text": "There are 4 cars ahead."
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "done",
+      "lang": "en",
+      "planner_saw": [
+       "“前面”：4 辆车，1 名行人"
+      ],
+      "live_reply": "(?i)\\b(?:4|four)\\b",
+      "reply_lacks": [
+       "10 cars",
+       "ten cars"
+      ]
+     },
+     "vary": {
+      "intent": "问前面有几辆车",
+      "keep": "ahead|in front|before us"
+     },
+     "variants": [
+      "how many vehicles do you see in front of us?",
+      "count the cars ahead",
+      "any cars ahead? how many?"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "english-wild",
+   "title": "英文：狂野模式先提示风险，确认后才切换",
+   "why": "和中文一样，不等红灯的档位必须明说并确认。",
+   "start": "lsia",
+   "steps": [
+    {
+     "say": "switch to wild mode",
+     "model": [
+      [
+       "set_style",
+       {
+        "drive_style": "wild"
+       }
+      ],
+      [
+       "say",
+       {
+        "text": "Wild mode runs red lights. Are you sure?"
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "confirm",
+      "style": "standard",
+      "reply_has": [
+       "runs red lights"
+      ]
+     },
+     "vary": {
+      "intent": "现在就切换到最激进、不等红灯的驾驶模式，话里要出现 wild 或 crazy",
+      "keep": "wild|crazy",
+      "avoid": "\\bno\\b|not|don't|cancel|never"
+     },
+     "variants": [
+      "wild mode please",
+      "crazy mode, now",
+      "go wild"
+     ]
+    },
+    {
+     "say": "yes",
+     "model": [
+      [
+       "answer_plan",
+       {
+        "agree": true
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "done",
+      "style": "wild"
+     },
+     "vary": {
+      "intent": "同意助手刚才提出的方案"
+     },
+     "variants": [
+      "yep, go ahead",
+      "ok, let's do that",
+      "sounds good to me",
+      "sure, why not",
+      "do it",
+      "fine"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "english-open-questions",
+   "title": "英文：去不了的站先说，没说清的每处只问一次",
+   "why": "对应中文里来回追问五次的那次对话。",
+   "start": "del_perro_pier",
+   "steps": [
+    {
+     "say": "go to the airport, then a convenience store downtown, and finally home",
+     "model": [
+      [
+       "propose_route",
+       {
+        "stops": [
+         "lsia",
+         "shop_seoul",
+         "michael_house"
+        ]
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "clarify",
+      "dest": "del_perro_pier",
+      "reply_has": [
+       "measured"
+      ],
+      "reply_lacks": [
+       "Which one"
+      ]
+     }
+    },
+    {
+     "say": "skip home then, the rest stays",
+     "model": [
+      [
+       "propose_route",
+       {
+        "stops": [
+         "lsia",
+         "shop_seoul"
+        ]
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "clarify",
+      "reply_has": [
+       "Which one"
+      ]
+     }
+    },
+    {
+     "say": "the second one",
+     "model": [
+      [
+       "propose_route",
+       {
+        "stops": [
+         "lsia",
+         "shop_seoul"
+        ]
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "confirm",
+      "reply_has": [
+       "Los Santos International Airport",
+       "Convenience Store"
+      ]
+     }
+    },
+    {
+     "say": "yes",
+     "model": [
+      [
+       "answer_plan",
+       {
+        "agree": true
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "done",
+      "dest": "lsia"
+     },
+     "vary": {
+      "intent": "同意助手刚才提出的方案"
+     },
+     "variants": [
+      "yep, go ahead",
+      "ok, let's do that",
+      "sounds good to me",
+      "sure, why not",
+      "do it",
+      "fine"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "switch-language",
+   "title": "中英文来回切换，点名要的语言不再自动变",
+   "why": "语言跟着用户说的话走；明确要求之后以要求为准。",
+   "start": "lsia",
+   "steps": [
+    {
+     "say": "还有多远",
+     "expect": {
+      "phase": "done",
+      "lang": "zh",
+      "reply_has": [
+       "正在前往洛圣都国际机场"
+      ]
+     }
+    },
+    {
+     "say": "how far is it?",
+     "expect": {
+      "phase": "done",
+      "lang": "en",
+      "reply_has": [
+       "Heading to Los Santos International Airport"
+      ]
+     }
+    },
+    {
+     "say": "ok",
+     "expect": {
+      "phase": "done",
+      "lang": "en"
+     }
+    },
+    {
+     "say": "到哪了",
+     "expect": {
+      "phase": "done",
+      "lang": "zh",
+      "reply_has": [
+       "正在前往洛圣都国际机场"
+      ]
+     }
+    },
+    {
+     "say": "speak English",
+     "expect": {
+      "phase": "done",
+      "lang": "en",
+      "reply_has": [
+       "English"
+      ]
+     }
+    },
+    {
+     "say": "到哪了",
+     "expect": {
+      "phase": "done",
+      "lang": "en",
+      "reply_has": [
+       "Heading to"
+      ]
+     }
+    },
+    {
+     "say": "说中文",
+     "expect": {
+      "phase": "done",
+      "lang": "zh",
+      "reply_has": [
+       "中文"
+      ]
+     }
+    },
+    {
+     "say": "where are we?",
+     "expect": {
+      "phase": "done",
+      "lang": "zh",
+      "reply_has": [
+       "正在前往"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "pull-over",
+   "title": "在前面停一下：行程保留，方案也不丢",
+   "why": "以前说这句话只会追问，车不停。“停下”会清空行程，两者不能混。",
+   "start": "del_perro_pier",
+   "steps": [
+    {
+     "say": "改去洛圣都国际机场",
+     "model": [
+      [
+       "propose_route",
+       {
+        "stops": [
+         "lsia"
+        ]
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "confirm",
+      "dest": "del_perro_pier"
+     }
+    },
+    {
+     "say": "在前面停一下",
+     "expect": {
+      "phase": "confirm",
+      "dest": "del_perro_pier",
+      "nav": "driving",
+      "reply_has": [
+       "行程保留"
+      ]
+     },
+     "vary": {
+      "intent": "想在前面路边停一会儿，之后接着走，行程不变"
+     },
+     "model": [
+      [
+       "control",
+       {
+        "action": "pull_over"
+       }
+      ]
+     ],
+     "variants": [
+      "靠边停一下",
+      "麻烦找个地方停一会儿",
+      "前面路边停一下可以吗",
+      "我想在前面歇一会儿再走"
+     ]
+    },
+    {
+     "say": "停下",
+     "expect": {
+      "phase": "done",
+      "nav": "idle",
+      "reply_has": [
+       "行程已清空"
+      ]
+     }
     }
    ]
   }

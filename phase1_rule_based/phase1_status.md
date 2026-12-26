@@ -1,6 +1,6 @@
 # Phase 1 Status — 2026-05-06
 
-> 历史文档：其中的 LlamaSharp、`Modules/`、`Debug/`、`NativeWrappers/` 等旧模块已于 2026-12-24 删除，现状以 README 为准。
+> 历史文档：其中的 LlamaSharp、`Modules/`、`Debug/`、`NativeWrappers/` 等旧模块已于 2026-12-24 删除，现状以 docs/TECHNICAL.zh-CN.md 为准。
 
 ## 当前状态：AI 原生驾驶 API 可用 ✅
 

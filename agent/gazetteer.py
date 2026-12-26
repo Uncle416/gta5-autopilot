@@ -6,13 +6,39 @@ import difflib
 import json
 import os
 import re
+from functools import lru_cache
 
 DEFAULT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "places.json")
 
 
+@lru_cache(4096)
 def norm(text):
-    """Lowercase and drop whitespace/punctuation so 'Maze Bank' matches 'mazebank'."""
-    return re.sub(r"[\s\W_]+", "", str(text).lower())
+    """Drop whitespace, punctuation and case. Each Latin word gets a capital, so 'Port' is not found in 'Airport'."""
+    words = re.findall(r"[a-z0-9]+|[^\W_a-z0-9]+", re.sub("['’]", "", str(text).lower()))
+    return "".join(w.capitalize() if w.isascii() else w for w in words)
+
+
+@lru_cache(4096)
+def clauses(text):
+    """norm() for whole sentences. Commas and new lines stay as '|': '市中心、服装店' is not the place '市中心服装店'."""
+    return "|".join(filter(None, map(norm, re.split(r"[,，、;；:：。!！?？\n]+", text))))
+
+
+@lru_cache(4096)
+def forms(name):
+    """Normalized spellings of a name: 'Maze Bank' may be typed as 'mazebank'."""
+    return frozenset((norm(name), norm(re.sub(r"[\W_]+", "", name))))
+
+
+GOES_ON = re.compile("(?!e?s(?![a-z]))[a-z]")       # the Latin word is longer, and not just a plural
+
+
+def find(word, text, start=0):
+    """Where a normalized word occurs in a normalized text, or -1. 'Fib' is not in 'Fiber', 'Beach' is in 'Beaches'."""
+    at = text.find(word, start)
+    while at >= 0 and word[-1].isascii() and GOES_ON.match(text, at + len(word)):
+        at = text.find(word, at + 1)
+    return at
 
 
 class Gazetteer:
@@ -22,65 +48,101 @@ class Gazetteer:
             data = json.load(f)
         self._raw = data
         self.places = {}
+        self._names = {}        # normalized name/alias -> set of ids
         for p in data["places"]:
-            if p["id"] in self.places:
-                raise ValueError(f"duplicate place id: {p['id']}")
-            self.places[p["id"]] = p
+            self.add(p)
         self.ambiguous = data.get("ambiguous", [])
         for group in self.ambiguous:
             for cid in group["candidates"] + ([group["default"]] if group.get("default") else []):
                 if cid not in self.places:
                     raise ValueError(f"ambiguous group refers to unknown place: {cid}")
-        # normalized name/alias -> set of ids
-        self._names = {}
-        for p in self.places.values():
-            for n in [p["name"]] + p.get("aliases", []):
-                self._names.setdefault(norm(n), set()).add(p["id"])
+
+    def add(self, place):
+        if place["id"] in self.places:
+            raise ValueError(f"duplicate place id: {place['id']}")
+        self.places[place["id"]] = place
+        for form in {f for n in self.names_of(place["id"]) for f in forms(n)}:
+            self._names.setdefault(form, set()).add(place["id"])
+
+    def is_name(self, text):
+        """True if the text is nothing but a place name."""
+        return norm(text) in self._names
 
     def get(self, place_id):
         return self.places.get(place_id)
 
-    def name(self, place_id):
+    def name(self, place_id, lang="zh"):
         p = self.places.get(place_id)
-        return p["name"] if p else str(place_id)
+        return (lang == "en" and p.get("en") or p["name"]) if p else str(place_id)
 
-    def stop(self, place_id):
+    def stop(self, place_id, lang="zh"):
         """Protocol 'stop' object for set_route."""
         p = self.places[place_id]
-        return {"id": p["id"], "name": p["name"], "x": float(p["x"]), "y": float(p["y"]), "z": float(p["z"])}
+        return {"id": p["id"], "name": self.name(place_id, lang), "x": float(p["x"]), "y": float(p["y"]), "z": float(p["z"])}
 
     def names_of(self, place_id):
         p = self.places[place_id]
-        return [p["name"]] + p.get("aliases", [])
+        return [n for n in (p["name"], p.get("en"), *p.get("aliases", [])) if n]
 
     def mentioned_literally(self, place_id, text):
         """True if the text contains this place's own name or one of its aliases."""
-        t = norm(text)
-        return any(norm(n) in t for n in self.names_of(place_id))
+        return bool(self._own_names_in(place_id, clauses(text)))
+
+    def _own_names_in(self, place_id, normalized_text):
+        """This place's names in the text. '丘马什服装店' does not name the beach called '丘马什'."""
+        names = {f for n in self.names_of(place_id) for f in forms(n)}
+        return [n for n in names if self._stands_alone(n, normalized_text)]
+
+    def _stands_alone(self, word, normalized_text):
+        """True if the word occurs outside longer place names."""
+        if find(word, normalized_text) < 0:
+            return False
+        for name in sorted((k for k in self._names if word in k and k != word), key=len, reverse=True):
+            normalized_text = normalized_text.replace(name, "|")
+        return find(word, normalized_text) >= 0
+
+    def pick(self, text, options):
+        """The one option singled out by the text ('小首尔那家'), or None."""
+        t = clauses(text)
+        terms = [w for g in self.ambiguous if set(options) & set(g["candidates"]) for w in g["terms"]]
+        group = {"candidates": options, "terms": terms}
+        named = [pid for pid in options if any(self._stands_alone(q, t) for q in self.qualifiers(pid, group))]
+        return named[0] if len(named) == 1 else None
 
     def ambiguity_for(self, place_id, text):
         """If the text only uses a generic word ('医院') that could mean several places
         including this one, return that group; otherwise None."""
-        t = norm(text)
-        if self.mentioned_literally(place_id, text):
-            # A specific alias was used ('桑迪海岸医院' contains '医院' but is not ambiguous).
-            specific = [n for n in self.names_of(place_id) if norm(n) in t]
-            generic = {norm(term) for g in self.ambiguous for term in g["terms"]}
-            if any(norm(n) not in generic for n in specific):
-                return None
+        t = clauses(text)
+        # A specific alias was used ('桑迪海岸医院' contains '医院' but is not ambiguous).
+        generic = {f for g in self.ambiguous for term in g["terms"] for f in forms(term)}
+        if any(n not in generic for n in self._own_names_in(place_id, t)):
+            return None
         for group in self.ambiguous:
             if place_id not in group["candidates"]:
                 continue
-            if any(norm(term) in t for term in group["terms"]):
+            if self.terms_in(group, t):
                 if self._qualified(place_id, group, t):
                     # '机场那家改车王': the generic word is narrowed down to this one place.
                     return None
                 return group
         return None
 
+    @staticmethod
+    def terms_in(group, normalized_text):
+        """The group's generic words that occur in the text."""
+        return [term for term in group["terms"] if any(find(f, normalized_text) >= 0 for f in forms(term))]
+
+    @staticmethod
+    def term(group, text, lang="zh"):
+        """The word the user used for this kind of place, or the usual one in that language."""
+        usual = next((w for w in group["terms"] if w.isascii() == (lang == "en")), group["terms"][0])
+        return next(iter(Gazetteer.terms_in(group, clauses(text))), usual)
+
     # Words allowed between a qualifier and the generic word: '机场改车王', '机场的改车王',
     # '机场那家改车王'. Anything else ('先去机场再去改车王') is two separate places, not one.
-    QUALIFIER_LINKS = ("", "的", "那家", "这家", "那个", "这个", "那边的", "旁边的", "附近的", "边上的")
+    QUALIFIER_LINKS = ("", "的", "那家", "这家", "那个", "这个", "那边的", "旁边的", "附近的", "边上的", "s")
+    # English also says it the other way round: 'the mod shop at the airport'.
+    REVERSED_LINK = "(?:e?s)?(?:Over|Up|Down|Out)?(?:In|At|Near|By|On|From|Of)?(?:The)?"
 
     def qualifiers(self, place_id, group):
         """Words that single this place out within an ambiguous group: the part in brackets
@@ -107,20 +169,30 @@ class Gazetteer:
         return mine - others
 
     def _qualified(self, place_id, group, normalized_text):
-        links = [norm(x) for x in self.QUALIFIER_LINKS]
         for q in self.qualifiers(place_id, group):
-            for term in group["terms"]:
-                nt = norm(term)
-                if nt and any(q + link + nt in normalized_text for link in links):
+            for word in {f for term in group["terms"] for f in forms(term)}:
+                if any(q + link + word in normalized_text for link in self.QUALIFIER_LINKS):
+                    return True
+                if q.isascii() and re.search(re.escape(word) + self.REVERSED_LINK + re.escape(q), normalized_text):
                     return True
         return False
 
+    def same_kind(self, phrase):
+        """'市中心便利店' is not a known place, but it is a convenience store: all of those, or []."""
+        t = norm(phrase)
+        for group in self.ambiguous:
+            if any(t.endswith(norm(term)) or term.isascii() for term in self.terms_in(group, t)):
+                return list(group["candidates"])
+        return []
+
     def search(self, query, limit=4):
         """Closest place ids for a free-text name the user used. Never invents a match."""
-        q = norm(query)
+        q = norm(re.sub("^(?:the|a|an) ", "", query.strip().lower()))
         if not q:
             return []
         scored = {}
+        # Unrelated English words share more letters than unrelated Chinese ones.
+        enough = .75 if q.isascii() else .6
         for key, ids in self._names.items():
             if q == key:
                 score = 1.0
@@ -131,26 +203,21 @@ class Gazetteer:
             for pid in ids:
                 scored[pid] = max(scored.get(pid, 0.0), score)
         ranked = sorted(scored.items(), key=lambda kv: -kv[1])
-        return [pid for pid, score in ranked if score >= 0.6][:limit]
+        return [pid for pid, score in ranked if score >= enough][:limit]
 
     def find_in_text(self, text):
         """Places whose name/alias literally occurs in the text, in order of appearance.
         Used only as the degraded mode when no LLM is available. Returns (place_ids, ambiguous_groups)."""
-        t = norm(text)
+        t = clauses(text)
         hits = []  # (position, -length, ids)
-        for key, ids in self._names.items():
-            start = t.find(key)
+        words = list(self._names.items())
+        words += [(form, group) for group in self.ambiguous for term in group["terms"] for form in forms(term)]
+        for word, target in words:
+            start = find(word, t)
             while start != -1:
-                hits.append((start, -len(key), start + len(key), ids))
-                start = t.find(key, start + 1)
+                hits.append((start, -len(word), start + len(word), target))
+                start = find(word, t, start + 1)
         generic_groups = []
-        for group in self.ambiguous:
-            for term in group["terms"]:
-                k = norm(term)
-                start = t.find(k)
-                while start != -1:
-                    hits.append((start, -len(k), start + len(k), group))
-                    start = t.find(k, start + 1)
         hits.sort(key=lambda h: (h[0], h[1]))
         out, covered_until = [], 0
         for start, _neg, end, target in hits:
@@ -165,7 +232,7 @@ class Gazetteer:
             elif len(target) == 1:
                 out.append(next(iter(target)))
             else:
-                generic_groups.append({"terms": ["该名称"], "candidates": sorted(target), "default": None})
+                generic_groups.append({"terms": ["该名称", "that name"], "candidates": sorted(target), "default": None})
         return out, generic_groups
 
     def prompt_table(self):
@@ -173,7 +240,7 @@ class Gazetteer:
         rows = []
         for p in self.places.values():
             aliases = "、".join(p.get("aliases", []))
-            rows.append(f"{p['id']} | {p['name']} | {aliases} | {p['category']}")
+            rows.append(f"{p['id']} | {p['name']} | {p.get('en', '')} | {aliases} | {p['category']}")
         return "\n".join(rows)
 
     def ambiguity_table(self):

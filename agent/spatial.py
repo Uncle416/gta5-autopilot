@@ -2,6 +2,30 @@
 import argparse
 import json
 import math
+import time
+
+
+def _model(name):
+    """The game's number for a model name (Jenkins hash, signed as the plugin sends it)."""
+    h = 0
+    for byte in name.encode():
+        h = (h + byte) * 1025 & 0xffffffff
+        h ^= h >> 6
+    h = h * 9 & 0xffffffff
+    h = (h ^ h >> 11) * 32769 & 0xffffffff
+    return h - (1 << 32) if h >> 31 else h
+
+
+ANIMALS = {_model("a_c_" + name) for name in (
+    "boar boar_02 cat_01 chickenhawk chimp chimp_02 chop chop_02 cormorant cow coyote coyote_02 crow deer deer_02 "
+    "dolphin fish hen humpback husky killerwhale mtlion mtlion_02 panther pig pigeon poodle pug pug_02 rabbit_01 "
+    "rabbit_02 rat retriever rhesus rottweiler seagull sharkhammer sharktiger shepherd stingray westy").split()}
+
+
+def people(data):
+    """Pedestrians only. The game also lists animals; older plugins list drivers, at their vehicle's position."""
+    return [p for p in data["peds"] if p.get("model") not in ANIMALS
+            and all(p["pos"] != v["pos"] for v in data["vehicles"])]
 
 
 def compare(snapshot, places, radius=300):
@@ -22,6 +46,11 @@ def _relative(ego, item):
     dx, dy = (item["pos"][k] - ego["pos"][k] for k in "xy")
     return (dx * ego["forward"]["x"] + dy * ego["forward"]["y"],
             dx * ego["right"]["x"] + dy * ego["right"]["y"], math.hypot(dx, dy))
+
+
+def _same_level(ego, item):
+    """False on a bridge above or in a garage below. Allows for a road that climbs."""
+    return abs(item["pos"]["z"] - ego["pos"]["z"]) <= 3 + .05 * _relative(ego, item)[2]
 
 
 def _place(ahead, right):
@@ -45,9 +74,9 @@ def _motion(ego, item):
 
 def describe(data):
     """Chinese summary of nearby traffic, relative to our own car. Occlusion is unknown."""
-    ego, vehicles = data["ego"], data["vehicles"]
-    # Older plugins also list drivers as pedestrians, at their vehicle's position.
-    walkers = [p for p in data["peds"] if all(p["pos"] != v["pos"] for v in vehicles)]
+    ego = data["ego"]
+    vehicles = [v for v in data["vehicles"] if _same_level(ego, v)]
+    walkers = [p for p in people(data) if _same_level(ego, p)]
     def in_front(items):
         return sum(bool(i["screen"]) and _relative(ego, i)[0] >= 4 for i in items)
 
@@ -60,13 +89,18 @@ def describe(data):
              f"镜头范围外 {len(unseen)} 辆车" + ("：" + "；".join(unseen) if unseen else "") + "。",
              f"50 米内车外行人{'至少' if len(data['peds']) >= 10 else ''} {len(walkers)} 名，其中镜头范围内 {sum(bool(p['screen']) for p in walkers)} 名。"]
     lines.append(f"“前面”：{in_front(vehicles)} 辆车，{in_front(walkers)} 名行人。")
-    if len(vehicles) >= 10:
+    if len(vehicles) < len(data["vehicles"]):
+        lines.append(f"另有 {len(data['vehicles']) - len(vehicles)} 辆在桥上或地下，没有计入。")
+    if len(data["vehicles"]) >= 10:
         lines.append("只列出 100 米内最近的 10 辆，可能还有更多。")
     return "\n".join(lines)
 
 
 def snapshot(client, timeout=4):
     ack = client.request("get_spatial", timeout=timeout)
+    if ack.get("error") == "rate_limit":        # someone else just asked; the plugin allows one per 500 ms
+        time.sleep(.55)
+        ack = client.request("get_spatial", timeout=timeout)
     if not ack.get("ok") or not isinstance(ack.get("spatial"), dict):
         raise ValueError("空间接口未就绪：" + str(ack.get("error", "missing snapshot")))
     return ack["spatial"]

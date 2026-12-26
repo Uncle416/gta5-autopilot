@@ -29,6 +29,7 @@ import urllib.parse
 import urllib.error
 import urllib.request
 
+from .language import preferred, speaker
 
 QWEN_SINGAPORE = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
 QWEN_BEIJING = "https://dashscope.aliyuncs.com/compatible-mode/v1"
@@ -38,13 +39,14 @@ def ask_qwen_url():
     """The one region question. Keys do not work across regions, so an unclear answer is asked again."""
     if os.getenv("QWEN_BASE_URL"):
         return os.environ["QWEN_BASE_URL"]
+    t = speaker(preferred())
     while True:
-        answer = input("千问（百炼）地域 [回车 新加坡 / B 北京] > ").strip().lower()
+        answer = input(t("千问（百炼）地域 [回车 新加坡 / B 北京] > ")).strip().lower()
         if answer in ("", "2", "i"):        # "2" and "I" meant Singapore in earlier versions
             return QWEN_SINGAPORE
         if answer == "b":
             return QWEN_BEIJING
-        print("请直接回车选新加坡，或输入 B 选北京。")
+        print(t("请直接回车选新加坡，或输入 B 选北京。"))
 
 
 class LLMError(Exception):
@@ -225,6 +227,7 @@ class LLMChain:
         self.providers = list(providers)
         self.last_used = None
         self.on_attempt = None
+        self.qwen = None        # for looking at pictures, also when it did not pass the test as a navigation model
 
     def _report(self, provider, error):
         if self.on_attempt is not None:

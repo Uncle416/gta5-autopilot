@@ -2,7 +2,7 @@
 import re
 
 from agent.gazetteer import norm
-from agent.nlu import parse_tool_call
+from agent.nlu import CHINESE, parse_tool_call
 
 
 def _tool(name, field, item):
@@ -21,11 +21,12 @@ def suggest(llm, step, count, attempts=2):
     """Returns (phrases, rejected). Tries again if too few survive. Raises LLMError if the model fails."""
     vary, kept, rejected = step["vary"], [], []
     known = [step["say"]] + step.get("variants", [])
+    language, limit = ("中文", "30 字") if CHINESE.search(step["say"]) else ("英文", "20 个词，全部用英文写")
     for _ in range(attempts):
         raw = _call(llm,
-                    "你在测试一个中文车载助手。玩家在游戏里打字，说法随意。请为给定的话写出意思完全相同的不同说法，"
+                    f"你在测试一个{language}车载助手。玩家在游戏里打字，说法随意。请为给定的话写出意思完全相同的不同说法，"
                     "彼此差别要大：口语、省略、倒装、带语气词、绕着说、常见错别字都可以。"
-                    "不要增加或去掉要求，不要改变条件，每句不超过 30 字。",
+                    f"不要增加或去掉要求，不要改变条件，每句不超过 {limit}。",
                     f"意思：{vary['intent']}\n原话：{step['say']}\n已有说法，不要重复：{'；'.join(known + kept + rejected)}\n"
                     f"需要 {count - len(kept) + 2} 句。", "write_phrasings", "phrasings", "string")
         seen, fresh = {norm(k) for k in known + kept + rejected}, []
@@ -34,8 +35,9 @@ def suggest(llm, step, count, attempts=2):
             if not text or norm(text) in seen:
                 continue
             seen.add(norm(text))
-            usable = (len(text) <= 40 and re.search(vary.get("keep", ""), text)
-                      and not ("avoid" in vary and re.search(vary["avoid"], text)))
+            usable = (len(text) <= (40 if language == "中文" else 120) and bool(CHINESE.search(text)) == (language == "中文")
+                      and re.search(vary.get("keep", ""), text, re.I)
+                      and not ("avoid" in vary and re.search(vary["avoid"], text, re.I)))
             (fresh if usable else rejected).append(text)
         if fresh:
             numbers = _call(llm,

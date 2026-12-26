@@ -1,119 +1,109 @@
 # GTA5 AutoPilot
 
+**Type "go to the airport, then the casino" in GTA V, and the car drives there by itself.**
+
 English | [简体中文](README.zh-CN.md)
 
-A natural-language navigation agent for **GTA V (Enhanced)**. You tell it where to go and how to change the trip, in plain language ("go to the airport, then the casino" / "skip the next stop"). An external Python agent turns that into a validated sequence of places, sends it to a C# mod over TCP, and the game's native NPC driving AI drives there stop by stop. The agent reports every failure back to the user explicitly instead of guessing.
+## What is this?
 
-The longer-term goal is a **multimodal game agent** that perceives the game screen with a vision-language model and decides what to do next. This repository is the language and control layer that such an agent needs.
+Normally in GTA V you read the map and drive yourself. With this project you press 6 on the number pad, and a small chat window opens in the corner of the screen. Tell it where you want to go, as if you were texting a friend. It repeats the route, you say "ok", and the car sets off. If you change your mind on the way, just say so.
 
-## Windows update · 2026-12-24
+Three parts work together:
 
-Build the current plugin for Story Mode using [the Windows instructions](README.zh-CN.md#构建-开发者). Disable pausing on focus loss. Run **Start-Navigation.cmd** or **python -m agent.windows** from this repository with Python 3.9+. Skip both keys for offline keyword mode. Configured providers run a potentially billable startup check. Keys entered at the prompts last for the session.
+- **An AI language model** understands what you say, like a co-driver who speaks your language.
+- **This project's program** checks the places, asks you to confirm, watches the trip, and helps when the car gets stuck.
+- **The game's own driver** holds the steering wheel.
 
-Press **Num6** to open the conversation. Confirm a proposed route or style before execution. Esc dismisses an unconfirmed change. For local test stops, park at two road locations and run `python tools/smoke_test.py capture A` and `python tools/smoke_test.py capture B` respectively, then restart the assistant. Local captures and logs are excluded from Git.
-
-| Capability | Code | Verification |
-| --- | --- | --- |
-| TCP v2, Windows chat and multi-stop navigation | C# and Python | Tested in Enhanced Story Mode with two captured stops, confirmation, four-second dwell, automatic continuation and final stop. |
-| DeepSeek and Qwen | Python | Both passed startup checks. DeepSeek handled appending a stop, replacing the destination and changing speed through Num6 in Enhanced Story Mode. |
-| Driving profiles and near-arrival timer | C# and Python | Observed comfort and sport changes, including a style-only request that kept the route. The car resumed after a red light. Num4/5 select comfort, standard, sport or wild (50/80/120/180 km/h targets). Only wild omits the traffic light flag. |
-| Recovery and reference destinations | C# and Python | Initial player smoke test reported no major issues. Reverse clearance and all 30 new locations still need individual verification. All 79 Python tests and the standalone C# rules test passed. |
-| Natural-language understanding accuracy | 60-case evaluation set | Measured 2026-12-01: DeepSeek (`deepseek-flash`) 59/60, median latency 0.96 s; Qwen (`qwen-plus`) 54/60, median 0.56 s, with 8 fallbacks after no valid tool call; keyword fallback (no model) 22/60. Raw results in `eval_results/`. The one case both models failed (new-13) was caused by an over-strict ambiguity check in the program; fixed, re-run pending |
-| Place database `agent/places.json` (81 places) | Yes | The Windows launcher offers [30 approximate destinations](docs/PLACES.md) after confirmation. Other unverified placeholders still require capture. |
-
-**What this project is not:** the driving itself is GTA V's built-in NPC AI (`TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE`), not a driving algorithm written here, and a list of places is not road-level path planning. An optional mode ([docs/VISION.md](docs/VISION.md), Chinese) lets a vision-language model describe the game window when asked. It can suggest a driving profile, which needs confirmation, but it does not steer or locate targets, so the project does not claim end-to-end visual navigation.
-
-## Architecture
-
-```text
-User (types in a terminal)
-  → agent/   external Python process, on the same Windows machine as the game
-       fixed phrases (stop / cancel / continue / skip / retry / where am I) are matched locally, no model call
-       everything else goes to a cloud LLM (DeepSeek / Qwen via OpenAI-compatible APIs, with fallback)
-       the model must pick exactly one of 4 tools and may only output place ids; coordinates come from places.json
-       every route change is read back to the user and needs confirmation
-  → TCP 127.0.0.1:21556 (protocol v2, one JSON object per line)
-  → C# mod: deterministic execution only; updates the queue and issues driving tasks on the game's script thread
-  → GTA V native AI driving
-  → events and heartbeats flow back to the agent, which reports them and decides what to do next
+```mermaid
+flowchart LR
+    A["You type<br/>'go to the airport, then the casino'"] --> B["AI language model<br/>understands where you want to go"]
+    B --> C["Assistant<br/>checks the places, asks you to confirm"]
+    C --> D["Game plugin<br/>hands the trip to the game"]
+    D --> E["The game's own driver<br/>drives"]
+    E -- "arrived, or stuck" --> C
 ```
 
-## Design decisions
+## What you can say
 
-- **Constrained tool calling.** The LLM chooses one of five tools: `set_style`, `propose_route`, `ask_user`, `control` or `say`. `propose_route` always returns the *complete remaining trip*, so creating, appending, removing, replacing and inserting stops share one representation; the program diffs it against the live queue in the game.
-- **The model never produces coordinates.** It outputs place ids only. Ids are validated against the place database; invented ids trigger one retry with the error message, then a fallback.
-- **Ambiguity is resolved by asking, not guessing.** Generic places with several candidates ("hospital", "police station", "home") always lead to a follow-up question, even if the model picked one.
-- **Graceful degradation.** If both LLM providers time out or fail, the agent falls back to a keyword mode that only accepts simple "go to A then B" sentences, labels itself clearly and always asks for confirmation. Sentences that look like edits ("not", "change", "add") are rejected rather than guessed.
-- **Three separate states.** A successful socket write, a received `ack` and a received `arrived` event are tracked separately; the agent never reports success it has not observed.
-- **Safety-first controls.** "Stop" is handled locally without waiting for the network, and a late model response arriving after "stop" is discarded so it cannot restart navigation.
+English and Chinese both work, and there are no fixed commands to learn.
 
-The full failure-handling table (unknown places, mid-sentence changes, model timeouts, disconnects, missing acks, getting stuck, leaving the vehicle) is in [docs/AGENT.md](docs/AGENT.md).
-
-## Quick start
-
-Requires Python 3.9+. No third-party dependencies.
-
-```bash
-# Tests (no game, no API keys needed)
-python -m unittest discover -s tests -v          # protocol, agent and Windows launcher tests
-
-# Measure real-model understanding accuracy (no game needed)
-export DEEPSEEK_API_KEY=...
-export DASHSCOPE_API_KEY=...
-python -m agent.eval --provider deepseek --out eval-deepseek.jsonl
-python -m agent.eval --provider qwen --out eval-qwen.jsonl
-
-# Chat with the mock game server
-python tools/mock_game.py --port 21777 --speedup 20             # terminal A
-python -m agent.cli --port 21777 --allow-unverified             # terminal B
-
-# Real game (Windows, mod loaded)
-python tools/smoke_test.py state                 # check the protocol end to end; see docs/WINDOWS_SMOKE_TEST.md
-python -m agent.capture --list                   # places whose coordinates are not yet captured
-python -m agent.capture casino                   # run while parked at the place
-python -m agent.cli
-```
-
-API keys are read from environment variables only. Never commit them.
-
-## Repository layout
-
-| Path | Contents |
+| You say | What happens |
 | --- | --- |
-| `phase1_rule_based/GTA5AutoPilot/` | C# mod (Script Hook V .NET v3): entry point, waypoint state machine, TCP server, driving modules |
-| `agent/` | Navigation agent: place database, LLM client, intent parsing, dialogue and execution, CLI, coordinate capture, evaluation |
-| `tools/` | Protocol client, Windows smoke test, mock game server |
-| `tests/` | Protocol and agent unit / integration tests |
-| `docs/` | Protocol spec, agent behaviour, Windows acceptance checklist (in Chinese) |
-| `nlu_sidecar/` | Legacy external NLU, to be removed once `agent/` is verified |
+| go to the airport, then the casino | It repeats the route and leaves once you confirm. It waits a few seconds at each stop, then goes on |
+| add the observatory at the end | It changes the trip and asks you to confirm again |
+| skip this stop | It goes straight to the next one |
+| drive faster / take it easy | It changes the driving style |
+| stop up ahead | It pulls over and keeps the trip. Say "continue" to go on |
+| drive the whole map | It explores stop after stop, new places first |
+| is there a car in front of us? | It looks at the game screen, then answers (needs picture mode) |
+| stop | It ends the trip |
 
-## Roadmap
+If a place is unclear, such as "go to the hospital", it asks which one you mean instead of guessing.
 
-1. Re-run `agent.eval` to confirm the new-13 fix; tune the prompt for Qwen's failure modes (unstable tool-call format, picking a place instead of asking, dropping existing stops when editing).
-2. Finish the 12-step Windows acceptance test; capture coordinates for common places.
-3. Replace the mock game with replayed real logs so tests reflect real game behaviour.
-4. Verify reverse clearance in obstructed scenarios. Outside the 40 m arrival zone, reissue after 12 s without movement. At 24 s check for a wall, nearby traffic and rear clearance before a brief reverse (up to 600 ms). Otherwise reissue only. Red lights reset the timer, and a queue behind a stopped driver delays these steps for up to 60 s. The 90 s stuck fallback remains.
-5. **Perception:** on-demand scene questions and conditional profile changes work in a first in-game run. Next, test follow-ups, multi-frame questions and `get_spatial` in game, then evaluate task success rate, latency and decision consistency.
+## How well does it work?
 
-## Known issues
+All of this comes from the real game:
 
-- While the agent holds its lock waiting for an ack, "stop" can be delayed by up to 3 seconds.
-- When the queue contains map-selected stops (no place id), the trip can only be appended to or replaced, not reordered.
-- **Reconnect** (2026-12-24). The CLI and Windows launcher now use a single retry loop. A failed state probe closes its socket before retrying. A restored connection checks the current trip and registers Num6 again on Windows. Unconfirmed plans and old automatic continuation timers are discarded. If disconnected at a stop, check status and continue manually.
+- **It can drive for hours.** The longest drive lasted 3 hours 19 minutes, covered about 110 km and reached 19 places. On that drive the car went in circles for more than half an hour until a person skipped the stop. It now notices this and moves on by itself.
+- **It knows 81 places.** The car has been to every one of them, and their positions were checked.
+- **It can tell a red light or a queue from being stuck.** When it really is stuck, it tries again. If that fails, it puts the car back on the road and goes to the next stop.
+- **It understands part of what is on the screen.** On 120 game pictures it had never seen, it scored 97% on "is there a car within 30 metres ahead?". Guessing would score 50%.
 
-## Requirements and in-game controls
+## What it cannot do
 
-- GTA V Enhanced (Epic Games) v1.0.1158.16, [Script Hook V](https://www.dev-c.com/gtav/scripthookv/) (Enhanced), [Script Hook V .NET Enhanced v3](https://github.com/Chiheb-Bacha/ScriptHookVDotNetEnhanced/releases). Steam Enhanced should work but is untested; Legacy is untested. FiveM / GTA Online are not supported.
-- Build: .NET SDK 8.0 (x86) targeting .NET Framework 4.8, then copy `GTA5AutoPilot.dll` into the game's `scripts/` folder. See the Chinese README for exact commands.
+- **It does not steer.** The game's own driver does, so the car sometimes takes a long way round or drives in circles.
+- **It sometimes needs your help.** For example, it cannot always back away from a post it has driven against.
+- **Looking at the screen is only for answering questions and making suggestions,** not for driving.
+- **Story Mode only.** GTA Online and FiveM are not supported.
+- **There is no ready-made download yet.** You have to build the plugin once. `GTA5AutoPilot_v1.0.zip` in this repository is a very old version, so please do not use it.
 
-| Key | Action |
+## Installation
+
+**You need:**
+
+- A Windows PC with GTA V **Enhanced** (tested with the Epic Games version, not with Steam)
+- Python 3.9 or newer
+- A key for an AI service: [DeepSeek](https://platform.deepseek.com/) or Qwen on Alibaba Cloud Model Studio. Both charge by use. It also runs without a key, but then it only understands simple sentences such as "go to A then B"
+
+**Steps:**
+
+1. Install the two tools that let GTA V load plugins: [Script Hook V](https://www.dev-c.com/gtav/scripthookv/) and [Script Hook V .NET Enhanced v3](https://github.com/Chiheb-Bacha/ScriptHookVDotNetEnhanced/releases).
+2. Build the plugin with [these commands](docs/TECHNICAL.zh-CN.md#构建-开发者) (the page is in Chinese). Close the game, then copy `GTA5AutoPilot.dll` and `Newtonsoft.Json.dll` into the game's `scripts` folder.
+3. Start the game in Story Mode, and turn off pausing when the window loses focus in the settings.
+4. Double-click `Start-Navigation.cmd` and enter your key, or press Enter to go without one. It starts in Chinese and switches to English with your first English sentence.
+5. Get into a car, press 6 on the number pad, type "go to the casino", then "ok".
+
+To let it look at the game screen, you need a few more components and start it with `Start-Vision-English.cmd`. See [docs/VISION.md](docs/VISION.md) (Chinese).
+
+## Keys
+
+All on the number pad:
+
+| Key | What it does |
 | --- | --- |
-| Num0 | Toggle autopilot |
-| Num1 | Continue to the next stop |
-| Num2 | Stop navigation |
-| Num3 | Hold to show the waypoint queue |
-| Num4 / Num5 | Driving style down / up (comfort → standard → sport → wild) |
-| Num6 | Navigation chat with the Windows agent |
-| Decimal (.) | Emergency stop |
+| 6 | Open the chat window |
+| 0 | Turn the autopilot on or off, for example to drive yourself for a while |
+| 2 | Stop at once and end the trip |
+| 4 / 5 | Drive more calmly / more boldly, four levels |
+| Decimal point | Emergency stop |
 
-Known limitations: GTA V keeps only one map marker at a time, so waypoints are added one by one; lane choice and detours are decided by the game's AI and cannot be controlled precisely.
+While the autopilot is on, you and the car cannot be harmed, and the police leave you alone.
+
+## Where your data goes
+
+- What you type and the current trip are sent to the AI service you chose, so that it can understand you.
+- Game pictures are sent to Qwen only if you start picture mode and agree, and only when it needs to look at the screen.
+- Keys you type in are used for this session only and are not written to a file.
+- Chat logs and saved pictures stay on your own computer.
+
+## Read more
+
+| Document | For whom |
+| --- | --- |
+| [Technical overview](docs/TECHNICAL.md) | How it is built and tested, with all the measurements |
+| [Picture mode and its evaluation](docs/VISION.md) (Chinese) | How the game's own data is used to mark the AI's answers |
+| [Automatic tests and long drives](docs/AUTOTEST.md) (Chinese) | How a program does the repetitive testing instead of a person |
+| [Checking the places](docs/PLACES.md) (Chinese) | How the 81 places were verified |
+| [Developer handoff](docs/HANDOFF.md) (Chinese) | People or AI assistants who continue the work |
+
+This is a personal project and is not affiliated with Rockstar Games.

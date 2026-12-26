@@ -1,10 +1,12 @@
 # GTA5AutoPilot TCP 协议 v2
 
-Windows 扩展更新于 2026-12-24。
+Windows 扩展更新于 2026-12-25。
 
 - register_agent 注册唯一 Num6 客户端，接收 user_input 和 chat_closed。agent_reply 的 phase 可为 confirm、clarify、done 或 notice。
+- register_agent 和 agent_reply 可带 lang（zh 或 en），决定 Num6 窗口和驾驶风格字幕的语言，不带则为 zh。agent_reply 的 text 为空时只切换语言，不显示消息。stop 的 name 原样显示，由助手按用户的语言填写。
 - set_style 或 set_route 的 drive_style 可选 comfort、standard、sport、wild。单独切换风格不替换队列。非法值返回 invalid_style。
-- 状态新增 drive_style、target_kmh、drive_flags、at_light 和 near_parked_ms，保留旧 style 数值。queuing 为 true 表示正排在停驶车辆后面，暂缓脱困步骤（最多 60 秒，90 秒卡住判定不变）。40 米内连续停稳 18 秒才触发就近到达，等红灯、起步或离开范围会重置计时。
+- 状态里的 protected 为 true 表示本车和玩家此刻无敌、不会被拉下车，通缉也会被清掉。它跟随 autopilot 开关，关闭后恢复游戏默认值，会覆盖其他修改器设的无敌。
+- 状态新增 drive_style、target_kmh、drive_flags、at_light 和 near_parked_ms，保留旧 style 数值。gps_follow 为 true 表示正沿地图上的导航线开。queuing 为 true 表示正排在停驶车辆后面，暂缓脱困步骤（最多 120 秒；排队时 180 秒没有位移才算卡住，其他情况是 90 秒，从排队结束时重新计）。同向停驶、有司机、横向偏差 3 米以内的前车才算排队。40 米内连续停稳 18 秒才触发就近到达，等红灯、起步或离开范围会重置计时。如果游戏的司机已经自己结束这一程，停稳 1 秒就算到达。
 
 ## 传输
 
@@ -56,14 +58,40 @@ Windows 扩展更新于 2026-12-24。
 - `autostart`：默认 `false`，只装载不出发。
 - `stops`：1 到 20 个。每个必须有数值型 `x`、`y`、`z`，且在地图范围内（x ∈ [-4500, 5000]，y ∈ [-4500, 8500]，z ∈ [-200, 1500]）。任何一个不合格则整条请求被拒绝，队列不变。
 
+### `find_roads`
+
+```json
+{"id": "3", "type": "find_roads", "places": [{"x": 2000, "y": 3500}, {"x": -3500, "y": -3500}]}
+{"type": "ack", "id": "3", "ok": true, "roads": [
+  {"place": {"x": 2000.0, "y": 3500.0}, "road": {"x": 1981.2, "y": 3512.8, "z": 40.1}},
+  {"place": {"x": -3500.0, "y": -3500.0}, "road": null}
+]}
+```
+
+给每个位置找一处 250 米以内、适合停车的普通道路，一次 1 到 20 个。快速路、路口、隧道、断头路、土路和没有车流的路不算。
+
+- **离车 1.5 公里以内的 null 才可信**：表示附近没有合适的路。实机里游戏只加载约 2 公里内的路网，更远处也会立刻声称已加载，然后答 null。
+- 游戏说还没加载好的位置最多等 1 秒，仍没有就不出现在回执里。实测 20 个位置约 0.3 秒答完。
+- 新的查询会取代没做完的旧查询，旧的不再有回执。查询不影响正在进行的导航。
+
+### `look_at`
+
+```json
+{"id": "4", "type": "look_at", "x": 1181, "y": -331, "z": 69, "turn": 90}
+```
+
+镜头转向这个位置，再向左偏 `turn` 度，保持约 2.5 秒，不影响驾驶。回执带 `street`、`zone` 和 `markers`：这个位置 150 米内的游戏地图图标，每个有 `sprite`、`name`、`x`、`y`、`z`，最多 20 个。
+
 ### 控制指令
 
 | `type` | 前置状态 | 作用 |
 | --- | --- | --- |
 | `start` | 队列非空，玩家在车内 | 从第一站出发；若任务被热键暂停（Num0 关闭），则恢复 |
-| `continue` | `waiting` | 中途站停靠后前往下一站 |
+| `continue` | `waiting`、`parked` 或正在靠边 | 中途站停靠后前往下一站；靠边停着时接着开往原来那一站；正在找地方靠边时取消靠边，继续开 |
 | `retry` | `stuck` | 对当前站重新下发驾驶任务 |
-| `skip` | 队列非空 | 放弃当前目标站，前往下一站；没有下一站则任务结束 |
+| `skip` | 队列非空 | 放弃当前目标站，前往下一站；没有下一站则任务结束。带 `"rescue": true` 且当前是 stuck 时，先把车挪到附近空着的路面并修好，发出 `rescued` |
+| `follow_gps` | `driving` 且自动驾驶开着 | 这一站剩下的路沿地图上的紫色导航线开：每次只让司机去线上约 350 米外的一点，每开 150 米换下一点。换站后恢复平常开法，`retry` 不影响。找不到线超过 5 秒会自动关掉。不在行驶时返回 `invalid_state` |
+| `pull_over` | `driving` 且自动驾驶开着，或 `waiting` | 在前方找一处路边停下，行程不变，等 `continue`。先降到 40 km/h 以内，每 0.5 秒在本车所在的路上往前找一次，不越过路口，不停在隧道里、已有车或行人的地方。停好后发 `parked`；1.5 公里或 3 分钟内找不到就照常开，发 `pull_over_failed`。先到了站就停在站上。`waiting` 时立即算停好 |
 | `stop` | 任意 | 停车并清空队列，幂等 |
 
 ### 旧版兼容
@@ -84,6 +112,7 @@ Windows 扩展更新于 2026-12-24。
 | `unknown_type` | `type` 缺失或不认识 |
 | `invalid_route` | `stops` 缺失、为空或超过 20 个，或 `mode` 不合法 |
 | `invalid_stop` | 某一站坐标缺失、非数值或越界 |
+| `invalid_places` | `find_roads` 的 `places` 缺失、为空、超过 20 个，或坐标不是数值 |
 | `stale_mission` | `mission_id` 与当前任务不一致 |
 | `invalid_state` | 当前导航状态下不能执行该指令 |
 | `empty_queue` | 队列为空 |
@@ -103,11 +132,17 @@ Windows 扩展更新于 2026-12-24。
 | `leg_started` | `stop`, `retry`（第几次重试，0 表示首次）, `remaining` | 开始驶向某一站 |
 | `arrived` | `stop`, `near`, `dist_m`, `final`, `next` | 车已停稳。`near: true` 表示没进入到达半径，但已在目标 40 米内停住无法更近 |
 | `stuck` | `stop`, `dist_m`, `stationary_ms`, `retries` | 远离目标且长时间没有位移，mod 已停止驾驶任务，等待 `retry` / `skip` / `stop` |
+| `rescued` | `ok` | 跳过卡住的一站前挪过车；`ok` 为 false 表示附近没有空路面，车没动 |
+| `repaired` | `reason`, `engine_health`, `body_health` | 车修好了，数值是修之前的；`reason` 为 `slow`（没有等灯排队却一直开不快）或 `arrived`（到站时车有损伤） |
+| `gps_follow` | `on`, `stop` | 开始沿导航线开；`on` 为 false 表示没有线可跟，已改回平常开法 |
+| `drive_order` | `reason`, `x`, `y` | 给司机发了一次驾驶指令。`reason`：`start`（出发、换档或恢复）、`gps_line`（线上的下一点）、`driver_done`（司机自己停了）、`standing`（停了 30 秒以上）、`replan`、`reversed`、`gate`（刚穿过栏杆）、`pull_over`（去选好的路边）、`park`（靠边停进去，带 `edge`：路沿位置来自 `boundary`、`side` 还是按车道数估算的 `lanes`；`edge_m`：路沿在本车道右侧多少米；`shoulder`：`free` 表示停到边线外的路肩上，否则是不能停的原因，如 `uneven`、`blocked`、`no ground` 或地面材质名） |
+| `parked` | `stop`（接下来去哪一站）, `at_stop`, `at_side`, `off_m`, `aside_m` | 应 `pull_over` 停好了。`at_stop` 为 true 表示停在站上；`at_side` 为 false 表示停下了，但沿路差了 5 米以上，或横向差了 1.5 米以上；`off_m` 是相差的距离，`aside_m` 是横向偏差，负数表示偏左 |
+| `pull_over_failed` | `stop` | 一直没找到能靠边的地方，车继续开 |
 | `skipped` | `stop`, `remaining` | 某一站被跳过 |
 | `blocked` | `reason`（`no_vehicle` / `vehicle_destroyed` / `player_dead`） | 行驶中前置条件丢失，任务保留并暂停 |
 | `unblocked` | 无 | 前置条件恢复，mod 会重新下发驾驶任务 |
 | `style_changed` | `from`, `to`, `source`（`agent` / `hotkey`） | 档位确实改变时；`hotkey` 指小键盘 4 / 5 |
-| `paused` / `resumed` | 无 | 玩家用热键关闭 / 重新打开自动驾驶，队列保留 |
+| `paused` / `resumed` | `resumed` 在靠边后继续时带 `stop` | 玩家用热键关闭 / 重新打开自动驾驶，队列保留；靠边停过之后继续开 |
 | `mission_completed` | `skipped`（被跳过的站数） | 最后一站到达或被跳过 |
 | `cancelled` | `reason`（`stop` / `replaced` / `hotkey`） | 任务被取消 |
 
@@ -129,7 +164,7 @@ Windows 扩展更新于 2026-12-24。
 }
 ```
 
-`nav` 取值：`idle`、`driving`、`waiting`（已到中途站，等 `continue`）、`stuck`。距离均为水平（2D）距离。
+`nav` 取值：`idle`、`driving`、`waiting`（已到中途站，等 `continue`）、`parked`（在路上靠边停着，等 `continue`）、`stuck`。`pulling_over` 为 true 表示正在找地方或正在靠边。距离均为水平（2D）距离。
 
 ## 需要在 Windows 上标定的参数
 

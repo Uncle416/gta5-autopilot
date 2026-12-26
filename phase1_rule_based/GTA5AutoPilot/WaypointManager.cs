@@ -30,6 +30,7 @@ namespace GTA5AutoPilot
         Driving,   // Driving to current waypoint
         Arrived,   // Reached current waypoint (unused, kept for compatibility)
         Waiting,   // Stopped at an intermediate waypoint, waiting for "continue"
+        Parked,    // Stopped at the roadside on the way, waiting for "continue"
         Stuck,     // Gave up driving to the current waypoint; waiting for retry / skip / stop
     }
 
@@ -128,10 +129,16 @@ namespace GTA5AutoPilot
             return true;
         }
 
-        /// <summary>Stuck -> Driving, same waypoint.</summary>
+        /// <summary>Driving -> Parked. The waypoint stays in the queue.</summary>
+        public void Park()
+        {
+            if (State == NavigateState.Driving) State = NavigateState.Parked;
+        }
+
+        /// <summary>Stuck or Parked -> Driving, same waypoint.</summary>
         public bool Retry()
         {
-            if (State != NavigateState.Stuck || Current == null) return false;
+            if (State != NavigateState.Stuck && State != NavigateState.Parked || Current == null) return false;
             State = NavigateState.Driving;
             return true;
         }
@@ -206,11 +213,10 @@ namespace GTA5AutoPilot
 
         public string GetStatusString(Vehicle vehicle)
         {
-            if (State != NavigateState.Driving && State != NavigateState.Waiting && State != NavigateState.Stuck)
-                return "";
+            if (State == NavigateState.Idle) return "";
 
             float dist = Distance2D(vehicle.Position, GetCurrentDestination());
-            string prefix = State == NavigateState.Stuck ? "STUCK " : "";
+            string prefix = State == NavigateState.Stuck ? "STUCK " : State == NavigateState.Parked ? "PARKED " : "";
             return $"{prefix}-> {CurrentWaypointName} | {dist:F0}m | {TotalCount} left";
         }
 

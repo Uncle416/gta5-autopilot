@@ -14,13 +14,18 @@ namespace GTA5AutoPilot
     {
         internal readonly ConcurrentQueue<(int owner, string text)> Inputs =
             new ConcurrentQueue<(int, string)>();
+        /// <summary>Where the window opened and why, for the plugin's log.</summary>
+        internal readonly ConcurrentQueue<string> Notes = new ConcurrentQueue<string>();
         private readonly ConcurrentQueue<Action<ChatWindow>> jobs =
             new ConcurrentQueue<Action<ChatWindow>>();
         private volatile bool stopping;
         public volatile bool Active;
         public volatile bool Failed;
         public volatile string Trip = "";      // one-line trip status, written by the script thread
+        public volatile bool English;          // the language the assistant speaks at the moment, likewise
         private Thread worker;
+
+        internal string Text(string chinese, string english) => English ? english : chinese;
 
         public void Open(int owner)
         {
@@ -237,26 +242,33 @@ namespace GTA5AutoPilot
     internal class ChatWindow : Form
     {
         private const int ConfirmGuardMs = 600;     // a second Enter typed before the plan was visible is ignored
+        // Label on the button, line it sends.
+        private static readonly (string, string)[] ChineseShortcuts =
+            { ("到哪了", "到哪了"), ("前面路况", "前面路况怎么样"), ("开慢点", "开慢点"), ("停下", "停下") };
+        private static readonly (string, string)[] EnglishShortcuts =
+            { ("Status", "Where are we?"), ("Road ahead", "How is the road ahead?"), ("Slower", "Slow down"), ("Stop", "Stop") };
         private readonly NavigationChat bridge;
         private readonly BubbleList bubbles;
         private readonly TextBox editor = new TextBox();
-        private readonly Label hint = new Label(), trip = new Label();
+        private readonly Label title = new Label(), hint = new Label(), trip = new Label(), close = new Label();
         private readonly PillButton yes, no;
         private readonly List<PillButton> shortcuts = new List<PillButton>();
         private readonly List<string> sent = new List<string>();
         private readonly float scale;
         private int owner, recall;
-        private bool confirming;
+        private bool confirming, english;
+        private (string chinese, string english) hinted;
         private IntPtr game;
-        private DateTime confirmFrom;
+        private DateTime confirmFrom, placeUntil;
+        private int moved;
         private DateTime hideAt = DateTime.MaxValue;
         private DateTime timeout = DateTime.MaxValue;
 
         internal ChatWindow(NavigationChat bridge)
         {
             this.bridge = bridge;
-            using (var graphics = CreateGraphics()) scale = Math.Max(1f, graphics.DpiX / 96f);
-            Text = "GTA5 导航助手";
+            // Not CreateGraphics(): that makes the window right now, where Windows likes it, and it shows up there first.
+            using (var graphics = Graphics.FromHwnd(IntPtr.Zero)) scale = Math.Max(1f, graphics.DpiX / 96f);
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
             AutoScaleMode = AutoScaleMode.None;
@@ -270,7 +282,9 @@ namespace GTA5AutoPilot
             var small = new Font(Font.FontFamily, 8.5f);
             ClientSize = new Size(S(420), S(448));
 
-            Place(new Label { Text = "导航助手", ForeColor = Theme.Accent, Font = new Font(Font, FontStyle.Bold) }, 18, 13, 90, 24);
+            title.ForeColor = Theme.Accent;
+            title.Font = new Font(Font, FontStyle.Bold);
+            Place(title, 18, 13, 90, 24);
             trip.Font = small;
             trip.ForeColor = Theme.Muted;
             trip.AutoEllipsis = true;
@@ -281,18 +295,16 @@ namespace GTA5AutoPilot
             bubbles = new BubbleList(scale) { BackColor = Theme.Back };
             Place(bubbles, 18, 46, 390, 270);
 
-            int x = 18;
-            foreach (var (label, line, width) in new[] { ("到哪了", "到哪了", 72), ("前面路况", "前面路况怎么样", 84),
-                                                         ("开慢点", "开慢点", 72), ("停下", "停下", 60) })
+            for (int i = 0; i < ChineseShortcuts.Length; i++)
             {
-                var chip = new PillButton(label, Theme.Surface, line == "停下" ? Theme.Danger : Theme.Text,
-                                          () => SendLine(line)) { Font = small };
-                Place(chip, x, 326, width, 30);
+                int index = i;
+                var chip = new PillButton("", Theme.Surface, i == ChineseShortcuts.Length - 1 ? Theme.Danger : Theme.Text,
+                                          () => SendLine(Shortcuts[index].line)) { Font = small };
+                Controls.Add(chip);
                 shortcuts.Add(chip);
-                x += width + 8;
             }
-            yes = new PillButton("确认  Enter", Theme.Accent, Theme.Back, () => SendLine("好")) { Font = new Font(Font, FontStyle.Bold) };
-            no = new PillButton("放弃", Theme.Surface, Theme.Text, () => SendLine("不"));
+            yes = new PillButton("", Theme.Accent, Theme.Back, Agree) { Font = new Font(Font, FontStyle.Bold) };
+            no = new PillButton("", Theme.Surface, Theme.Text, () => SendLine(T("不", "no")));
             Place(yes, 18, 324, 268, 34);
             Place(no, 294, 324, 108, 34);
 
@@ -300,7 +312,7 @@ namespace GTA5AutoPilot
             box.Paint += (s, e) => Theme.FillRound(e.Graphics, Theme.Surface, new Rectangle(0, 0, box.Width - 1, box.Height - 1), S(14));
             box.Click += (s, e) => editor.Focus();
             Place(box, 18, 368, 384, 42);
-            editor.MaxLength = 200;
+            editor.MaxLength = 400;
             editor.ForeColor = Theme.Text;
             editor.BackColor = Theme.Surface;
             editor.BorderStyle = BorderStyle.None;
@@ -314,10 +326,13 @@ namespace GTA5AutoPilot
             hint.ForeColor = Theme.Muted;
             hint.TextAlign = ContentAlignment.MiddleLeft;
             Place(hint, 18, 416, 300, 22);
-            var close = new Label { Text = "Esc 收起", Font = small, ForeColor = Theme.Muted, Cursor = Cursors.Hand,
-                                    TextAlign = ContentAlignment.MiddleRight };
+            close.Font = small;
+            close.ForeColor = Theme.Muted;
+            close.Cursor = Cursors.Hand;
+            close.TextAlign = ContentAlignment.MiddleRight;
             close.Click += (s, e) => Dismiss();
             Place(close, 322, 416, 80, 22);
+            Relabel();
 
             KeyDown += OnKey;
             MouseWheel += (s, e) => { hideAt = DateTime.MaxValue; bubbles.ScrollBy(-e.Delta * S(48) / 120); };
@@ -328,6 +343,34 @@ namespace GTA5AutoPilot
         }
 
         private int S(int value) => (int)(value * scale);
+        private string T(string chinese, string other) => english ? other : chinese;
+        private (string label, string line)[] Shortcuts => english ? EnglishShortcuts : ChineseShortcuts;
+
+        private void Relabel()
+        {
+            english = bridge.English;
+            Text = T("GTA5 导航助手", "GTA5 Navigation");
+            title.Text = T("导航助手", "Navigator");
+            close.Text = T("Esc 收起", "Esc to close");
+            yes.Text = T("确认  Enter", "Confirm  Enter");
+            no.Text = T("放弃", "Cancel");
+            Hint(hinted.chinese, hinted.english);
+            int x = S(18);
+            for (int i = 0; i < shortcuts.Count; i++)
+            {
+                shortcuts[i].Text = Shortcuts[i].label;
+                int width = TextRenderer.MeasureText(shortcuts[i].Text, shortcuts[i].Font).Width + S(28);
+                shortcuts[i].SetBounds(x, S(326), width, S(30));
+                x += width + S(8);
+            }
+            Invalidate(true);
+        }
+
+        private void Hint(string chinese, string other)
+        {
+            hinted = (chinese, other);
+            hint.Text = T(chinese, other);
+        }
 
         private void Place(Control control, int x, int y, int width, int height)
         {
@@ -342,6 +385,8 @@ namespace GTA5AutoPilot
             {
                 int round = 2;      // Windows 11 only. Older systems keep square corners.
                 DwmSetWindowAttribute(Handle, 33, ref round, sizeof(int));
+                int still = 1;      // no flying in or out
+                DwmSetWindowAttribute(Handle, 3, ref still, sizeof(int));
             }
             catch (Exception ex) when (ex is DllNotFoundException || ex is EntryPointNotFoundException) { }
         }
@@ -355,7 +400,7 @@ namespace GTA5AutoPilot
                     break;
                 case Keys.Enter:
                     if (editor.Text.Trim().Length > 0) SendLine(editor.Text);
-                    else if (confirming && DateTime.UtcNow >= confirmFrom) SendLine("好");
+                    else if (confirming && DateTime.UtcNow >= confirmFrom) Agree();
                     break;
                 case Keys.Up:
                 case Keys.Down:
@@ -379,14 +424,44 @@ namespace GTA5AutoPilot
         {
             game = GetForegroundWindow();
             Prepare(id);
-            var area = Screen.FromPoint(Cursor.Position).WorkingArea;
-            if (GetWindowRect(game, out var r) && r.Right - r.Left >= Width && r.Bottom - r.Top >= Height)
-                area = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
-            // Lower right: clear of the road ahead, the minimap and the subtitles.
-            Location = new Point(area.Right - Width - S(28), area.Bottom - Height - S(48));
+            Location = Corner(out string why);
+            if (!IsHandleCreated) CreateHandle();       // in its place, but not to be seen before the controls are there
             Show();
             Activate();
             editor.Focus();
+            // Seen in the game, not outside of it: the first time the window stood left of the middle, near the top.
+            placeUntil = DateTime.UtcNow.AddSeconds(3);
+            moved = 0;
+            bridge.Notes.Enqueue($"{why}, shown at {Standing().Location}, size {Size}, scale {scale:0.##}");
+        }
+
+        // Lower right of the game: clear of the road ahead, the minimap and the subtitles.
+        private Point Corner(out string why)
+        {
+            var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+            GetWindowThreadProcessId(game, out int process);
+            bool ours = process == System.Diagnostics.Process.GetCurrentProcess().Id && !(IsHandleCreated && game == Handle);
+            bool known = GetWindowRect(game, out var r);
+            var window = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+            bool use = ours && known && window.Width >= Width && window.Height >= Height;
+            why = $"screen {area}, window in front {window}{(ours ? "" : " of another program")}{(use ? "" : ", not used")}";
+            if (use) area = window;
+            return new Point(area.Right - Width - S(28), area.Bottom - Height - S(48));
+        }
+
+        private Rectangle Standing()
+        {
+            GetWindowRect(Handle, out var r);
+            return Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+        }
+
+        private void KeepPlace()
+        {
+            if (DateTime.UtcNow >= placeUntil) return;
+            Point corner = Corner(out string why), at = Standing().Location;
+            if (Math.Abs(at.X - corner.X) <= 2 && Math.Abs(at.Y - corner.Y) <= 2) return;
+            SetWindowPos(Handle, IntPtr.Zero, corner.X, corner.Y, 0, 0, 0x15);     // no size, order or activation
+            if (moved++ < 3) bridge.Notes.Enqueue($"stood at {at}, moved to {Standing().Location}; {why}");
         }
 
         internal void Prepare(int id)
@@ -397,9 +472,12 @@ namespace GTA5AutoPilot
             recall = sent.Count;
             bubbles.Busy = false;
             SetConfirming(false);
-            hint.Text = "Enter 发送 · ↑ 上一条";
+            Hint("Enter 发送 · ↑ 上一条", "Enter: send · ↑: previous");
+            Relabel();
             trip.Text = bridge.Trip;
-            if (bubbles.Count == 0) bubbles.Add(Speaker.Agent, "想去哪儿？也可以问我前面的路况。\n例如：先去机场，再去游乐园");
+            if (bubbles.Count == 0)
+                bubbles.Add(Speaker.Agent, T("想去哪儿？也可以问我前面的路况。\n例如：先去机场，再去游乐园",
+                    "Where to? You can also ask me about the road ahead.\nFor example: go to the airport, then the amusement park"));
         }
 
         private void SetConfirming(bool value)
@@ -409,6 +487,8 @@ namespace GTA5AutoPilot
             yes.Visible = no.Visible = value;
             foreach (var chip in shortcuts) chip.Visible = !value;
         }
+
+        private void Agree() => SendLine(T("好", "yes"));
 
         internal void SendLine(string line)
         {
@@ -421,7 +501,7 @@ namespace GTA5AutoPilot
             SetConfirming(false);
             bubbles.Add(Speaker.User, line);
             bubbles.Busy = true;
-            hint.Text = "正在处理…";
+            Hint("正在处理…", "Working on it…");
             hideAt = DateTime.MaxValue;
             timeout = DateTime.UtcNow.AddSeconds(65);
             bridge.Inputs.Enqueue((owner, line));
@@ -436,11 +516,11 @@ namespace GTA5AutoPilot
             timeout = hideAt = DateTime.MaxValue;
             bubbles.Busy = false;
             SetConfirming(phase == "confirm");
-            if (phase == "confirm") hint.Text = "也可以直接输入新的要求";
-            else if (phase == "clarify") hint.Text = "请补充信息，Enter 发送";
+            if (phase == "confirm") Hint("也可以直接输入新的要求", "Or type what you want instead");
+            else if (phase == "clarify") Hint("请补充信息，Enter 发送", "Type your answer, Enter to send");
             else
             {
-                hint.Text = "可继续输入，稍后自动收起";
+                Hint("可继续输入，稍后自动收起", "Keep typing, or this closes soon");
                 if (editor.TextLength == 0)
                     hideAt = DateTime.UtcNow.AddSeconds(Math.Min(12, 4 + text.Length / 18));
             }
@@ -449,13 +529,15 @@ namespace GTA5AutoPilot
         internal void CheckDeadline()
         {
             if (!Visible) return;
+            KeepPlace();
             bubbles.Animate();
+            if (english != bridge.English) Relabel();
             if (trip.Text != bridge.Trip) trip.Text = bridge.Trip;
             if (DateTime.UtcNow >= timeout)
             {
                 timeout = DateTime.MaxValue;
                 bubbles.Busy = false;
-                hint.Text = "未收到回复，请检查助手连接";
+                Hint("未收到回复，请检查助手连接", "No reply. Is the assistant running?");
             }
             if (DateTime.UtcNow >= hideAt && editor.TextLength == 0 && !Bounds.Contains(Cursor.Position)) Dismiss();
         }
@@ -477,6 +559,8 @@ namespace GTA5AutoPilot
         [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
+        [DllImport("user32.dll")] private static extern int GetWindowThreadProcessId(IntPtr window, out int process);
+        [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, int flags);
         [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
     }
 }

@@ -4,7 +4,7 @@
     python -m agent.cli --port 21777 --allow-unverified     # against tools/mock_game.py
 
 Set DEEPSEEK_API_KEY and/or DASHSCOPE_API_KEY first (see agent/llm.py). Without a key the
-agent still runs in keyword mode and says so.
+agent still runs in keyword mode and says so. Set GTA_LANG=en to start in English.
 """
 import argparse
 import os
@@ -13,6 +13,7 @@ import time
 
 from .core import Agent
 from .gazetteer import Gazetteer
+from .language import preferred, speaker
 from .llm import chain_from_env
 
 
@@ -33,32 +34,36 @@ def main():
 
     chain = chain_from_env()
     llm = chain if chain.providers else None
+    lang = preferred()
+    t = speaker(lang)
 
     input_flag = False
 
     def say(text):
+        text = t("导航> ") + text.replace("\n", "\n      ")
         if input_flag:
-            print("\n导航> " + text.replace("\n", "\n      ") + "\n你> ", end="", flush=True)
+            print("\n" + text + "\n" + t("你> "), end="", flush=True)
         else:
-            print("导航> " + text.replace("\n", "\n      "), end="\n", flush=True)
+            print(text, flush=True)
 
     agent = Agent(Gazetteer(), llm, say, host=args.host, port=args.port, log_path=log_path,
                   allow_unverified=args.allow_unverified, confirm=not args.no_confirm,
-                  auto_continue=not args.no_auto_continue, dwell_s=args.dwell)
+                  auto_continue=not args.no_auto_continue, dwell_s=args.dwell, lang=lang)
 
-    print("GTA5 导航助手。直接说要去哪，例如「先去赌场，再去天文台」。说「停下」随时停车，Ctrl+C 退出。")
-    print("模型：" + (" → ".join(f"{p.name}({p.model})" for p in chain.providers) if llm else "未配置 API key，仅关键词模式"))
+    print(t("GTA5 导航助手。直接说要去哪，例如「先去赌场，再去天文台」。说「停下」随时停车，Ctrl+C 退出。"))
+    print(t("模型：") + (" → ".join(f"{p.name}({p.model})" for p in chain.providers) if llm else t("未配置 API key，仅关键词模式")))
+    address = f"{args.host}:{args.port}"
     if agent.connect():
-        print(f"已连接游戏 {args.host}:{args.port}")
+        print(t("已连接游戏 {address}", address=address))
     else:
-        print(f"现在连不上游戏 {args.host}:{args.port}（游戏没开、mod 没加载或游戏暂停中）。我会在你下指令时再提示。")
+        print(t("现在连不上游戏 {address}（游戏没开、mod 没加载或游戏暂停中）。我会在你下指令时再提示。", address=address))
         agent.start_reconnect()
 
     try:
         while True:
             try:
                 input_flag = True
-                line = input("你> ")
+                line = input(t("你> "))
             except EOFError:
                 break
             input_flag = False
@@ -67,7 +72,7 @@ def main():
         pass
     finally:
         agent.close()
-        print("\n已退出。注意：退出不会让车停下，行程仍在游戏里继续。")
+        print("\n" + t("已退出。注意：退出不会让车停下，行程仍在游戏里继续。"))
     return 0
 
 

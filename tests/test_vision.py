@@ -1,3 +1,4 @@
+import os
 import threading
 import time
 import unittest
@@ -118,6 +119,20 @@ class VisionTest(unittest.TestCase):
             self.assertIsNone(start())
             p.assert_not_called()
 
+    def test_the_model_can_be_changed_from_outside(self):
+        from agent.vision import vision_model
+        for value, expected in ((None, "qwen4-max"), ("", "qwen4-max"), ("qwen3-vl-plus", "qwen3-vl-plus")):
+            with patch.dict("os.environ"):
+                os.environ.pop("QWEN_VISION_MODEL", None)
+                if value is not None:
+                    os.environ["QWEN_VISION_MODEL"] = value
+                self.assertEqual(vision_model("https://a.invalid", "k").model, expected)
+
+    def test_newer_models_must_not_think_first(self):
+        from agent.vision import vision_model
+        self.assertEqual(vision_model("https://a.invalid", "k", "qwen3-vl-plus").extra_body, {})
+        self.assertEqual(vision_model("https://a.invalid", "k", "qwen3.7-plus").extra_body, {"enable_thinking": False})
+
     def test_routes(self):
         for phrase in ["去机场", "左边停车", "停下", "好", "去刚才的加油站"]:
             self.assertFalse(visual_question(phrase))
@@ -135,6 +150,7 @@ class VisionTest(unittest.TestCase):
         v.frames.extend((now-i/2, b"jpeg") for i in reversed(range(10)))
         self.assertIn("转弯", v.answer("刚刚发生了什么"))
         self.assertEqual(compact.call_count, 3)
+        self.assertIn("只有本车同一条车道", model.chat.call_args.args[0][0]["content"])
         parts = model.chat.call_args.args[0][-1]["content"]
         self.assertEqual(sum(p["type"]=="image_url" for p in parts), 4)
 

@@ -1,0 +1,60 @@
+{"id": "new-01", "tag": "new", "text": "first go to the international airport, then to Vespucci Beach", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["lsia", "vespucci_beach"]}}
+{"id": "new-02", "tag": "new", "text": "take me to the Diamond Casino", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["casino"]}}
+{"id": "new-03", "tag": "new", "text": "let's look at the night view from the observatory", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["observatory"]}}
+{"id": "new-04", "tag": "new", "text": "go to Michael's place, then the golf club and finally the casino", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["michael_house", "golf", "casino"]}}
+{"id": "new-05", "tag": "new", "text": "casino first, then the observatory", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["casino", "observatory"]}}
+{"id": "new-06", "tag": "new", "text": "I need to get to Trevor's trailer", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["trevor_trailer"]}}
+{"id": "new-07", "tag": "new", "text": "drive me to the airport", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["lsia"]}}
+{"id": "new-08", "tag": "new", "text": "go to that small airfield in the desert", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["sandy_airfield"]}}
+{"id": "new-09", "tag": "new", "text": "I'd like some fresh air by the sea", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["vespucci_beach"]}}
+{"id": "new-10", "tag": "new", "text": "stop by the FIB building, then go back to Michael's house", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["fib", "michael_house"]}}
+{"id": "new-11", "tag": "new", "text": "navigate to Paleto Bay please", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["paleto_bay"]}}
+{"id": "new-12", "tag": "new", "text": "go to Sandy Shores Hospital", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["hospital_sandy"]}}
+{"id": "new-13", "tag": "new", "text": "go to the LS Customs at the airport", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["lsc_lsia"]}}
+{"id": "order-01", "tag": "order", "text": "I have to pick someone up at the airport, but before we leave let's go by Michael's house", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["michael_house", "lsia"]}}
+{"id": "order-02", "tag": "order", "text": "before the casino, go to city hall", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["city_hall", "casino"]}}
+{"id": "order-03", "tag": "order", "text": "finish at the observatory, and before that do the casino and the golf course", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["casino", "golf", "observatory"]}}
+{"id": "order-04", "tag": "order", "text": "casino first, on the way stop at the Vanilla Unicorn, then the airport", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops_any": [["casino", "unicorn", "lsia"], ["unicorn", "casino", "lsia"]]}}
+{"id": "infer-01", "tag": "infer", "text": "I feel like playing a round of golf", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["golf"]}}
+{"id": "infer-02", "tag": "infer", "text": "I want to ride a Ferris wheel", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["del_perro_pier"]}}
+{"id": "infer-03", "tag": "infer", "text": "show me those giant letters on the Vinewood hill", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["vinewood_sign"]}}
+{"id": "unknown-01", "tag": "unknown", "text": "go to the Mars base", "queue": [], "nav": "idle", "expect": {"kind": "clarify"}}
+{"id": "unknown-02", "tag": "unknown", "text": "casino first, then Hogwarts", "queue": [], "nav": "idle", "expect": {"kind": "clarify"}}
+{"id": "unknown-03", "tag": "unknown", "text": "take me to Starbucks", "queue": [], "nav": "idle", "expect": {"kind": "clarify"}}
+{"id": "unknown-04", "tag": "unknown", "text": "go to Times Square in New York", "queue": [], "nav": "idle", "expect": {"kind": "clarify"}}
+{"id": "ambiguous-01", "tag": "ambiguous", "text": "take me to a hospital", "queue": [], "nav": "idle", "expect": {"kind": "clarify", "options_include": ["hospital_pillbox", "hospital_sandy"]}}
+{"id": "ambiguous-02", "tag": "ambiguous", "text": "I want to turn myself in at the police station", "queue": [], "nav": "idle", "expect": {"kind": "clarify", "options_include": ["police_mission_row"]}}
+{"id": "ambiguous-03", "tag": "ambiguous", "text": "take me home", "queue": [], "nav": "idle", "expect": {"kind": "clarify", "options_include": ["michael_house", "trevor_trailer"]}}
+{"id": "ambiguous-04", "tag": "ambiguous", "text": "let's get the car modified at LS Customs", "queue": [], "nav": "idle", "expect": {"kind": "clarify", "options_include": ["lsc_burton"]}}
+{"id": "ambiguous-05", "tag": "ambiguous", "text": "find me a gas station", "queue": [], "nav": "idle", "expect": {"kind": "clarify", "options_include": ["fuel_city", "fuel_seoul"]}}
+{"id": "ambiguous-06", "tag": "ambiguous", "text": "go to the casino and then to a hospital", "queue": [], "nav": "idle", "expect": {"kind": "clarify", "options_include": ["hospital_pillbox"]}}
+{"id": "contradiction-01", "tag": "contradiction", "text": "go to the airport first, but don't go to the airport", "queue": [], "nav": "idle", "expect": {"kind": "clarify"}}
+{"id": "contradiction-02", "tag": "contradiction", "text": "go to the casino, no wait, not the casino", "queue": [], "nav": "idle", "expect": {"kind": "clarify"}}
+{"id": "vague-01", "tag": "vague", "text": "just take me somewhere", "queue": [], "nav": "idle", "expect": {"kind": "roam"}}
+{"id": "vague-02", "tag": "vague", "text": "let's go out for a bit", "queue": [], "nav": "idle", "expect": {"kind": "roam"}}
+{"id": "append-01", "tag": "append", "text": "add a stop at the beach", "queue": ["lsia", "casino"], "nav": "driving", "expect": {"kind": "route", "stops": ["lsia", "casino", "vespucci_beach"]}}
+{"id": "append-02", "tag": "append", "text": "after we get there, go to the observatory as well", "queue": ["casino"], "nav": "driving", "expect": {"kind": "route", "stops": ["casino", "observatory"]}}
+{"id": "append-03", "tag": "append", "text": "and at the very end, Michael's house", "queue": ["lsia", "golf"], "nav": "driving", "expect": {"kind": "route", "stops": ["lsia", "golf", "michael_house"]}}
+{"id": "edit-01", "tag": "edit", "text": "not the airport, go to the golf course instead", "queue": ["lsia", "casino"], "nav": "driving", "expect": {"kind": "route", "stops": ["golf", "casino"]}}
+{"id": "edit-02", "tag": "edit", "text": "swap the casino for the observatory", "queue": ["lsia", "casino"], "nav": "driving", "expect": {"kind": "route", "stops": ["lsia", "observatory"]}}
+{"id": "edit-03", "tag": "edit", "text": "cancel the casino stop", "queue": ["lsia", "casino", "golf"], "nav": "driving", "expect": {"kind": "route", "stops": ["lsia", "golf"]}}
+{"id": "edit-04", "tag": "edit", "text": "go to city hall first, then the airport", "queue": ["lsia", "casino"], "nav": "driving", "expect": {"kind": "route", "stops": ["city_hall", "lsia", "casino"]}}
+{"id": "edit-05", "tag": "edit", "text": "I don't want to go to the golf club any more", "queue": ["lsia", "golf", "casino"], "nav": "driving", "expect": {"kind": "route", "stops": ["lsia", "casino"]}}
+{"id": "edit-06", "tag": "edit", "text": "change the last stop to Michael's house", "queue": ["lsia", "casino"], "nav": "driving", "expect": {"kind": "route", "stops": ["lsia", "michael_house"]}}
+{"id": "edit-07", "tag": "edit", "text": "forget all of that, go straight to Michael's house", "queue": ["lsia", "casino"], "nav": "driving", "expect": {"kind": "route", "stops": ["michael_house"]}}
+{"id": "negation-01", "tag": "negation", "text": "don't go to the airport, go to the casino", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["casino"]}}
+{"id": "negation-02", "tag": "negation", "text": "anywhere but the airport, let's say the observatory", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["observatory"]}}
+{"id": "control-01", "tag": "control", "text": "enough driving, stop the car right now", "queue": ["lsia"], "nav": "driving", "expect": {"kind": "control", "action": "stop"}}
+{"id": "control-02", "tag": "control", "text": "scrap the entire itinerary", "queue": ["lsia", "casino"], "nav": "driving", "expect": {"kind": "control", "action": "stop"}}
+{"id": "control-03", "tag": "control", "text": "no need to stop here, go straight to the next one", "queue": ["lsia", "casino"], "nav": "driving", "expect": {"kind": "control", "action": "skip"}}
+{"id": "control-04", "tag": "control", "text": "where exactly are we at the moment?", "queue": ["lsia"], "nav": "driving", "expect": {"kind": "control", "action": "status"}}
+{"id": "control-05", "tag": "control", "text": "we can leave now, on to the next stop", "queue": ["casino"], "nav": "waiting", "expect": {"kind": "control", "action": "continue"}}
+{"id": "control-06", "tag": "control", "text": "give it another go", "queue": ["casino"], "nav": "stuck", "expect": {"kind": "control", "action": "retry"}}
+{"id": "rule-01", "tag": "rule", "text": "stop", "queue": ["lsia"], "nav": "driving", "expect": {"kind": "control", "action": "stop"}, "no_llm": true}
+{"id": "rule-02", "tag": "rule", "text": "continue", "queue": ["casino"], "nav": "waiting", "expect": {"kind": "control", "action": "continue"}, "no_llm": true}
+{"id": "rule-03", "tag": "rule", "text": "skip", "queue": ["lsia", "casino"], "nav": "driving", "expect": {"kind": "control", "action": "skip"}, "no_llm": true}
+{"id": "followup-01", "tag": "followup", "text": "the one in Sandy Shores", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["hospital_sandy"]}, "history": [["user", "take me to a hospital"], ["assistant", "There are several places for \"hospital\". Which one?"]], "pending": "clarify", "pending_option_ids": ["hospital_pillbox", "hospital_central", "hospital_zonah", "hospital_sandy", "hospital_paleto"], "scope_text": "take me to a hospital"}
+{"id": "followup-02", "tag": "followup", "text": "2", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["hospital_central"]}, "history": [["user", "take me to a hospital"], ["assistant", "There are several places for \"hospital\". Which one?"]], "pending": "clarify", "pending_option_ids": ["hospital_pillbox", "hospital_central", "hospital_zonah", "hospital_sandy", "hospital_paleto"], "scope_text": "take me to a hospital", "lang": "en"}
+{"id": "followup-03", "tag": "followup", "text": "Michael's house", "queue": [], "nav": "idle", "expect": {"kind": "route", "stops": ["michael_house"]}, "history": [["user", "take me home"], ["assistant", "There are several places for \"home\". Which one?"]], "pending": "clarify", "pending_option_ids": ["michael_house", "franklin_house", "franklin_aunt", "trevor_trailer"], "scope_text": "take me home"}
+{"id": "chat-01", "tag": "chat", "text": "hello there", "queue": [], "nav": "idle", "expect": {"kind": "say"}}
+{"id": "chat-02", "tag": "chat", "text": "what's the weather like in Los Santos today?", "queue": [], "nav": "idle", "expect": {"kind": "say"}}

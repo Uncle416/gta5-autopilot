@@ -20,6 +20,20 @@ class SpatialTest(unittest.TestCase):
         self.assertEqual(compare(data,places),[{"id":"a","name":"A","verified":False,
                          "distance_m":5,"forward_m":3,"right_m":4}])
 
+    def test_cars_on_other_levels_are_not_ahead(self):
+        """2026-12-25, picture 0011: four cars in a garage 13 m below were reported as cars ahead."""
+        data = self.scene()
+        clean = describe(data)
+        for y, z in ((30, -13), (27, 6.4)):
+            data["vehicles"].append({"pos": {"x": 0, "y": y, "z": z}, "velocity": {"x": 0, "y": 0, "z": 0},
+                                     "screen": {"u": .5, "v": .5}})
+        self.assertIn("另有 2 辆在桥上或地下", describe(data))
+        self.assertEqual(describe(data).replace("另有 2 辆在桥上或地下，没有计入。\n", "").replace(
+            "\n另有 2 辆在桥上或地下，没有计入。", ""), clean)
+        data["vehicles"] = [{"pos": {"x": 0, "y": 80, "z": 6}, "velocity": {"x": 0, "y": 0, "z": 0},
+                             "screen": {"u": .5, "v": .5}}]
+        self.assertIn("“前面”：1 辆车", describe(data))         # an ordinary slope
+
     @staticmethod
     def scene():
         def item(x, y, vx=0, vy=0, visible=True):
@@ -42,6 +56,8 @@ class SpatialTest(unittest.TestCase):
     def test_describe_marks_capped_lists(self):
         data = self.scene()
         data["vehicles"] *= 4
+        data["peds"].append(dict(data["peds"][1], model=-541762431))        # a rabbit
+        self.assertIn("车外行人 1 名", describe(data))
         data["peds"] = [data["peds"][1]] * 10
         text = describe(data)
         self.assertIn("可能还有更多", text)

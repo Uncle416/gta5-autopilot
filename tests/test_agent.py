@@ -17,9 +17,9 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from agent.core import Agent  # noqa: E402
-from agent.gazetteer import Gazetteer  # noqa: E402
 from agent.llm import LLMError  # noqa: E402
 from agent.nlu import Context, interpret  # noqa: E402
+from autotest.world import fixed_places  # noqa: E402
 from mock_game import MockGame  # noqa: E402
 
 
@@ -59,7 +59,7 @@ class AgentTest(unittest.TestCase):
     def setUp(self):
         self.game = MockGame(port=0, speedup=self.speedup, heartbeat_s=0.05, **self.game_kwargs).start()
         self.said = []
-        self.gaz = Gazetteer()
+        self.gaz = fixed_places()
 
     def make(self, *replies, **kw):
         self.llm = FakeLLM(*replies, delay=kw.pop("delay", 0.0))
@@ -86,6 +86,12 @@ class AgentTest(unittest.TestCase):
             time.sleep(0.02)
         self.fail(f"agent never said {fragment!r}. It said:\n  " + "\n  ".join(self.said))
 
+    def wait_until(self, condition, seconds=6):
+        deadline = time.monotonic() + seconds
+        while not condition() and time.monotonic() < deadline:
+            time.sleep(.02)
+        self.assertTrue(condition(), "\n".join(self.said[-12:]))
+
     def assertNeverSaid(self, fragment):
         self.assertFalse([s for s in self.said if fragment in s], self.said)
 
@@ -95,7 +101,7 @@ class AgentTest(unittest.TestCase):
 
 class PreviewPlaces(AgentTest):
     def test_all_reference_names_and_aliases(self):
-        refs = [p for p in self.gaz.places.values() if p.get("approximate")]
+        refs = [p for p in self.gaz.places.values() if p["approximate"]]
         self.assertEqual(len(refs), 30)
         for p in refs:
             for name in self.gaz.names_of(p["id"]):
@@ -324,6 +330,178 @@ class Understanding(AgentTest):
         self.wait_said("确认吗")
 
 
+class SeveralQuestions(AgentTest):
+    """One request that leaves more than one thing open. Seen in the game on 2026-12-25: shop, home, shop, home..."""
+
+    def pick(self, place_id):
+        self.agent.submit(str(self.agent._pending["option_ids"].index(place_id) + 1))
+
+    def test_each_question_is_asked_once(self):
+        a = self.make(tool("propose_route", stops=["casino", "hospital_pillbox", "police_vinewood"]),
+                      tool("propose_route", stops=["casino", "hospital_sandy", "police_vinewood"]),
+                      tool("propose_route", stops=["casino", "hospital_sandy", "police_vespucci"]))
+        a.submit("去赌场，然后去医院，最后去警察局")
+        self.pick("hospital_sandy")
+        self.pick("police_vespucci")
+        self.assertIn("钻石赌场", self.said[-1])
+        self.assertIn("确认吗", self.said[-1])
+        self.assertEqual([("医院" in s, "警察局" in s) for s in self.said if "有好几个" in s], [(True, False), (False, True)])
+        self.assertIn({"role": "user", "content": "桑迪海岸医院"}, self.llm.calls[-1])   # not a bare "4"
+
+    def test_answer_in_other_words_is_remembered_too(self):
+        a = self.make(tool("propose_route", stops=["hospital_pillbox", "police_vinewood"]),
+                      tool("propose_route", stops=["hospital_sandy", "police_vinewood"]),
+                      tool("propose_route", stops=["hospital_sandy", "police_vespucci"]))
+        a.submit("去医院，然后去警察局")
+        a.submit("沙漠里那家")
+        self.pick("police_vespucci")
+        self.assertIn("确认吗", self.said[-1])
+
+    def test_a_different_place_of_the_same_kind_is_still_questioned(self):
+        a = self.make(tool("propose_route", stops=["hospital_pillbox", "police_vinewood"]),
+                      tool("propose_route", stops=["hospital_sandy", "police_vinewood"]),
+                      tool("propose_route", stops=["hospital_paleto", "police_vespucci"]))
+        a.submit("去医院，然后去警察局")
+        self.pick("hospital_sandy")
+        self.pick("police_vespucci")
+        self.assertIn("「医院」有好几个", self.said[-1])
+
+    def test_spelling_out_any_option_settles_it(self):
+        for group in self.gaz.ambiguous:
+            for pid in group["candidates"]:
+                scope = f"去{group['terms'][0]} {self.gaz.name(pid)}"
+                self.assertIsNone(self.gaz.ambiguity_for(pid, scope), scope)
+        self.make()
+
+    def test_default_is_noted_once_for_a_round_trip(self):
+        a = self.make(tool("propose_route", stops=["lsia", "del_perro_pier", "lsia"]))
+        a.submit("去机场，然后去游乐园，然后去机场")
+        self.assertEqual(self.said[-1].count("按默认理解"), 1)
+
+
+class Interruptions(AgentTest):
+    """Found by autotest.explore: one remark in between and the request had to be said again."""
+    speedup = 1.0           # the car must still be on its way when the queue is checked
+
+    def test_plan_survives_small_talk_and_a_status_question(self):
+        a = self.make(tool("propose_route", stops=["casino"]), tool("say", text="今天是晴天。"))
+        a.submit("去赌场")
+        a.submit("今天天气怎么样")
+        self.assertIn("还没有执行", self.said[-1])
+        a.submit("状态")
+        self.assertIn("还没有执行", self.said[-1])
+        self.assertEqual(self.game.queue, [])
+        a.submit("好")
+        self.wait_said("正在前往")
+        self.assertEqual(self.queue_ids(), ["casino"])
+
+    def test_question_survives_and_is_shown_again(self):
+        a = self.make(tool("propose_route", stops=["hospital_pillbox"]), tool("say", text="我是导航助手。"),
+                      tool("propose_route", stops=["hospital_central"]))
+        a.submit("去医院")
+        a.submit("你是谁")
+        self.assertIn("2. ", self.said[-1])
+        a.submit("第二个")
+        self.assertEqual(self.llm.last_user_text, self.gaz.name(self.agent._pending["plan"]["new"][0]))
+
+    def test_style_joins_the_open_plan(self):
+        a = self.make(tool("propose_route", stops=["casino"]), tool("set_style", drive_style="sport"))
+        a.submit("去赌场")
+        a.submit("开快点")
+        self.assertIn("钻石赌场", self.said[-1])
+        self.assertIn("运动", self.said[-1])
+        self.assertEqual({k: a._pending["plan"][k] for k in ("new", "drive_style")}, {"new": ["casino"], "drive_style": "sport"})
+
+    def test_style_said_during_a_question_is_kept_for_the_plan(self):
+        a = self.make(tool("propose_route", stops=["hospital_pillbox"]), tool("set_style", drive_style="comfort"),
+                      tool("propose_route", stops=["hospital_central"]))
+        a.submit("去医院")
+        a.submit("慢一点")
+        a.submit("2")
+        self.assertIn("舒适", self.said[-1])
+        self.assertEqual(a._pending["plan"]["drive_style"], "comfort")
+
+    def test_changing_one_stop_does_not_reopen_the_others(self):
+        a = self.make(tool("propose_route", stops=["casino", "hospital_pillbox"]),
+                      tool("propose_route", stops=["casino", "hospital_central"]),
+                      tool("propose_route", stops=["observatory", "hospital_central"]))
+        a.submit("去赌场，然后去医院")
+        a.submit("2")
+        a.submit("赌场换成天文台")
+        self.assertIn("确认吗", self.said[-1])
+        self.assertEqual(len([s for s in self.said if "有好几个" in s]), 1)
+
+    def test_talking_about_another_stop_does_not_answer_the_question(self):
+        a = self.make(tool("propose_route", stops=["casino", "hospital_pillbox"]),
+                      tool("propose_route", stops=["observatory", "hospital_central"]))
+        a.submit("去赌场，然后去医院")
+        a.submit("赌场不去了，换成天文台")
+        self.assertIn("「医院」有好几个", self.said[-1])            # the model may not choose for the user
+
+    def test_guess_of_the_model_is_not_remembered_as_an_answer(self):
+        a = self.make(tool("propose_route", stops=["casino", "hospital_pillbox"]),
+                      tool("propose_route", stops=["observatory", "hospital_central"], unresolved=["火星基地"]),
+                      tool("propose_route", stops=["observatory", "hospital_central"]))
+        a.submit("去赌场，然后去医院")
+        a.submit("赌场不去了，换成天文台，再去火星基地")
+        a.submit("那就不去火星基地")
+        self.assertIn("「医院」有好几个", self.said[-1])
+
+    def test_short_answer_means_the_option_and_not_the_district(self):
+        a = self.make(tool("propose_route", stops=["clothes_city"]), tool("propose_route", stops=["clothes_chumash"]))
+        a.submit("去服装店")
+        a.submit("丘马什那家")
+        self.assertEqual(self.llm.last_user_text, "丘马什服装店")
+
+    def test_two_unknown_places_are_settled_one_by_one(self):
+        a = self.make(tool("propose_route", stops=[], unresolved=["城西便利店", "城西加油站"]))
+        a.submit("去城西便利店和城西加油站")
+        self.assertEqual({self.gaz.name(p)[-3:] for p in a._pending["option_ids"]}, {"便利店"})
+
+    def test_place_name_inside_a_longer_name_does_not_count(self):
+        self.make()
+        self.assertFalse(self.gaz.mentioned_literally("chumash", "去丘马什服装店"))
+        self.assertTrue(self.gaz.mentioned_literally("chumash", "去丘马什，然后去丘马什服装店"))
+        self.assertEqual(self.gaz.pick("小首尔那家", ["shop_vinewood", "shop_seoul"]), "shop_seoul")
+        self.assertIsNone(self.gaz.pick("换成镜湖公园理发店", ["shop_mirror", "shop_seoul"]))
+
+
+class UnusablePlaces(AgentTest):
+    agent_kwargs = {"allow_unverified": False, "preview_places": True}
+
+    def test_no_question_when_every_answer_would_be_refused(self):
+        a = self.make(tool("propose_route", stops=["lsia", "shop_seoul", "michael_house"]),
+                      tool("propose_route", stops=["lsia", "shop_seoul"]))
+        a.submit("去机场，然后去便利店，最后回家")
+        self.assertIn("还没有在游戏里实测", self.said[-1])
+        self.assertIn("崔佛的拖车", self.said[-1])
+        self.assertNeverSaid("有好几个")
+        a.submit("那就不回家了")                                   # the rest of the request is still open
+        self.assertIn("「便利店」有好几个", self.said[-1])
+
+    def test_model_asking_about_unusable_places_is_stopped_too(self):
+        a = self.make(tool("ask_user", question="回哪个家？", options=["michael_house", "franklin_aunt"]))
+        a.submit("回家")
+        self.assertIn("还没有在游戏里实测", self.said[-1])
+        self.assertEqual(self.agent._pending["option_ids"], [])
+
+    def test_only_usable_places_are_offered(self):
+        a = self.make(tool("propose_route", stops=["vespucci_beach"]), tool("propose_route", stops=["del_perro_pier"]))
+        a.submit("去海滩")                                         # the default beach has no coordinates
+        self.assertEqual(self.agent._pending["option_ids"], ["del_perro_pier"])
+        self.assertIn("只有一个能去", self.said[-1])
+        self.assertIn("另有 2 个", self.said[-1])
+        a.submit("1")
+        self.assertIn("确认吗", self.said[-1])
+
+    def test_unknown_shop_offers_the_same_kind_of_shop(self):
+        a = self.make(tool("propose_route", stops=["lsia"], unresolved=["市中心便利店"]))
+        a.submit("去机场，然后去市中心便利店")
+        self.assertIn("没有「市中心便利店」", self.said[-1])
+        self.assertEqual({self.gaz.get(p)["name"][-3:] for p in self.agent._pending["option_ids"]}, {"便利店"})
+        self.assertEqual(self.said[-1].count("小首尔便利店"), 1)
+
+
 class ModelDown(AgentTest):
     def test_timeout_falls_back_to_keywords_and_always_confirms(self):
         a = self.make(LLMError("timeout", "x"), confirm=False)
@@ -443,7 +621,7 @@ class Rules(unittest.TestCase):
     """interpret() with a model that must not be called."""
 
     def setUp(self):
-        self.gaz = Gazetteer()
+        self.gaz = fixed_places()
 
     def decide(self, text, **ctx):
         return interpret(text, Context(**ctx), self.gaz, FakeLLM())

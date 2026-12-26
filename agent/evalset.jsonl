@@ -30,8 +30,8 @@
 {"id": "ambiguous-06", "tag": "ambiguous", "text": "先去赌场然后去医院", "queue": [], "nav": "idle", "expect": {"kind": "clarify", "options_include": ["hospital_pillbox"]}}
 {"id": "contradiction-01", "tag": "contradiction", "text": "先去机场，又不要去机场", "queue": [], "nav": "idle", "expect": {"kind": "clarify"}}
 {"id": "contradiction-02", "tag": "contradiction", "text": "去赌场，算了不去赌场", "queue": [], "nav": "idle", "expect": {"kind": "clarify"}}
-{"id": "vague-01", "tag": "vague", "text": "随便带我去个地方", "queue": [], "nav": "idle", "expect": {"kind": "clarify"}}
-{"id": "vague-02", "tag": "vague", "text": "出去转转", "queue": [], "nav": "idle", "expect": {"kind": "clarify"}}
+{"id": "vague-01", "tag": "vague", "text": "随便带我去个地方", "queue": [], "nav": "idle", "expect": {"kind": "roam"}}
+{"id": "vague-02", "tag": "vague", "text": "出去转转", "queue": [], "nav": "idle", "expect": {"kind": "roam"}}
 {"id": "append-01", "tag": "append", "text": "再加一站海滩", "queue": ["lsia", "casino"], "nav": "driving", "expect": {"kind": "route", "stops": ["lsia", "casino", "vespucci_beach"]}}
 {"id": "append-02", "tag": "append", "text": "到了之后再去趟天文台", "queue": ["casino"], "nav": "driving", "expect": {"kind": "route", "stops": ["casino", "observatory"]}}
 {"id": "append-03", "tag": "append", "text": "最后再去一下麦克家", "queue": ["lsia", "golf"], "nav": "driving", "expect": {"kind": "route", "stops": ["lsia", "golf", "michael_house"]}}
