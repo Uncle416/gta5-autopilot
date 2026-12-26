@@ -1,14 +1,14 @@
 # GTA5 AutoPilot 开发交接 · 2026-12-25
 
-本页随每次完成的工作更新，最近一次是 2026-12-26 21:01。
+本页随每次完成的工作更新，最近一次是 2026-12-26 21:04。
 
 | 项目 | 现状 |
 | --- | --- |
 | 最新代码 | `feature/english`，在 `feature/roam` 的 `25aede3` 之后：英文支持 `b6ecf18`，全图随机跑 `9c7b6b4`。之后依次是 `feature/unstick`（脱困、兜圈跳过、修车）、`feature/stop-order`（顺路选站、不再乱重发指令）、`feature/gps-when-circling`（兜圈后跟导航线）和 `feature/pull-over`（靠边停车、自动检查标点，主目录在这个上，只在本机）。2026-12-26 10:39 已推送到 GitHub 的 `feature/gps-when-circling`（`8f8a7ee`），之后的提交只在本机 |
 | GitHub | 2026-12-26 20:27 用户同意后，`feature/pull-over` 合并进 main 并推送，main 是 `f70d75a`，包含长跑、英文、靠边停和新首页。2.0 安装包在 `feature/v2-package`，只在本地 |
 | 文档分工 | 首页 `README.md` 和 `README.zh-CN.md` 写给不了解项目的人，只讲能做什么、怎么装，不放开发细节。原来的内容在 [TECHNICAL.md](TECHNICAL.md) 和 [TECHNICAL.zh-CN.md](TECHNICAL.zh-CN.md)，实测数据和待办改那里 |
-| 2.0 安装包（`feature/v2-package`，`0619650`） | 解压后把 `scripts` 和 `GTA5AutoPilot` 两个文件夹拖进游戏文件夹，密钥在 `scripts/GTA5AutoPilot.ini` 里填一次，助手随游戏自动启动、一起退出，没有命令行窗口。自带官方 Python 3.12.10。保护默认关闭。说明见“2.0：拖进去就能用”。**这一版没装进游戏，也没用真密钥试过**，发布到 GitHub 要等用户点头 |
-| 本机游戏里的插件 | 2.0 版，`e61730e` 编译，2026-12-26 20:35 从安装包安装，保护关闭（`GTA5AutoPilot.ini`），还没进过游戏，也还没有自动启动助手的功能。上一版 `eb9f443` 备份在 `D:\GTA_drive\backup-before-v2-20261226`：倒车退 3.5 米，也认矮柱这类物体，20:00 到 20:19 跑过一轮（12.6 公里，到人道实验室和葡萄籽，没有判卡住），新的倒车没有触发。上一版 `7c5d87e`（穿过栏杆，没有触发过；Num6 窗口一开始就在右下角，已确认；18:25 到 18:53 跑过一轮）备份在 `D:\GTA_drive\backup-before-backup-fix-20261226`。再上一版 `c2183f0`（运动档会排队、不跨隔离带，滑着走也判卡住；14:53 到 16:01 跑过一轮）备份在 `D:\GTA_drive\backup-before-gate-20261226`。再上一版 `59d1c72`（重写了靠边停车，13:42 到 14:14 跑过一轮）备份在 `D:\GTA_drive\backup-before-pen-watch-20261226`。再上一版 `5170329` 备份在 `D:\GTA_drive\backup-before-roadside-fix-20261226`，11:33 到 13:27 跑过一轮。再上一版 `2897c2b` 备份在 `D:\GTA_drive\backup-before-pull-over-20261226`，10:35 到 11:21 跑过一轮：约 46 分钟、21 公里、到 9 站，没有卡住和兜圈，所以兜圈后跟导航线仍待验证；救援、来回挪判为卡住、到站修车、自动跳过兜圈已在实机触发，倒车还没有 |
+| 2.0 安装包（`feature/v2-package`，`0619650`） | 解压后把 `scripts` 和 `GTA5AutoPilot` 两个文件夹拖进游戏文件夹，密钥在 `scripts/GTA5AutoPilot.ini` 里填一次，助手随游戏自动启动、一起退出，没有命令行窗口。自带官方 Python 3.12.10。保护默认关闭。说明见“2.0：拖进去就能用”。**这一版已装进本机游戏，还没进过游戏，也没用真密钥试过**，发布到 GitHub 要等用户点头 |
+| 本机游戏里的插件 | 2.0 拖入版，`0619650` 编译，2026-12-26 21:04 从安装包安装（`scripts` 和 `GTA5AutoPilot` 两个文件夹），保护关闭，密钥留空等用户自己填，还没进过游戏。上一版备份在 `D:\GTA_drive\backup-before-drag-in-20261226`，退回后游戏文件夹里的 `GTA5AutoPilot` 用不上，可以删掉。上一版是 2.0 版，`e61730e` 编译，2026-12-26 20:35 从安装包安装，保护关闭（`GTA5AutoPilot.ini`），还没进过游戏，也还没有自动启动助手的功能。上一版 `eb9f443` 备份在 `D:\GTA_drive\backup-before-v2-20261226`：倒车退 3.5 米，也认矮柱这类物体，20:00 到 20:19 跑过一轮（12.6 公里，到人道实验室和葡萄籽，没有判卡住），新的倒车没有触发。上一版 `7c5d87e`（穿过栏杆，没有触发过；Num6 窗口一开始就在右下角，已确认；18:25 到 18:53 跑过一轮）备份在 `D:\GTA_drive\backup-before-backup-fix-20261226`。再上一版 `c2183f0`（运动档会排队、不跨隔离带，滑着走也判卡住；14:53 到 16:01 跑过一轮）备份在 `D:\GTA_drive\backup-before-gate-20261226`。再上一版 `59d1c72`（重写了靠边停车，13:42 到 14:14 跑过一轮）备份在 `D:\GTA_drive\backup-before-pen-watch-20261226`。再上一版 `5170329` 备份在 `D:\GTA_drive\backup-before-roadside-fix-20261226`，11:33 到 13:27 跑过一轮。再上一版 `2897c2b` 备份在 `D:\GTA_drive\backup-before-pull-over-20261226`，10:35 到 11:21 跑过一轮：约 46 分钟、21 公里、到 9 站，没有卡住和兜圈，所以兜圈后跟导航线仍待验证；救援、来回挪判为卡住、到站修车、自动跳过兜圈已在实机触发，倒车还没有 |
 
 若分支后来已合并，以当前历史为准。先看 `git status -sb` 和 `git log -8 --oneline`，保留用户当前改动和本机采点。
 
