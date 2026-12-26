@@ -2,7 +2,7 @@
 
 New here? Start with the [introduction](../README.md).
 
-**[Developer handoff](HANDOFF.md)** · [Automated testing and roaming](AUTOTEST.md) · [Vision evaluation](VISION.md) (Chinese)
+[Automated testing and roaming](AUTOTEST.md) · [Vision evaluation](VISION.md) (Chinese)
 
 English | [简体中文](TECHNICAL.zh-CN.md)
 
@@ -162,7 +162,7 @@ API keys are read from environment variables only. Never commit them.
 2. Finish the 12-step Windows acceptance test.
 3. Replace the mock game with replayed real logs so tests reflect real game behaviour.
 4. Check in the game that backing up frees the car. Outside the 40 m arrival zone, the order is sent again after 12 s without movement. At 24 s the plugin checks for an obstacle in front, nobody nearby and free ground behind, then backs up 3.5 m at up to 2 m/s. Otherwise it only sends the order again. Red lights reset the timer, and a queue behind a stopped driver holds these steps back. If the car rocks to and fro within 5 m, the check runs every 15 s. After 90 s the car counts as stuck.
-5. **Perception:** on-demand scene questions and conditional profile changes work in a first in-game run. See the [handoff](HANDOFF.md) for the traffic evaluation and remaining gaps.
+5. **Perception:** on-demand scene questions and conditional profile changes work in a first in-game run. See [vision evaluation](VISION.md) (Chinese) for the scores and remaining gaps.
 
 ## Known issues
 

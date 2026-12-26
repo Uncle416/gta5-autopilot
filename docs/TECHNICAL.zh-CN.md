@@ -2,7 +2,7 @@
 
 第一次来？先看[项目介绍](../README.zh-CN.md)。
 
-**[AI 开发交接](HANDOFF.md)** · [自动测试与长跑](AUTOTEST.md) · [视觉采集与评测](VISION.md)
+[自动测试与长跑](AUTOTEST.md) · [视觉采集与评测](VISION.md)
 
 [English](TECHNICAL.md) | 简体中文
 
@@ -131,14 +131,14 @@ python -m agent.cli
 | `phase1_rule_based/GTA5AutoPilot/` | C# mod（SHVDN v3）。本轮改了 `Networking/TcpCommandServer.cs`、`EntryPoint.cs`、`WaypointManager.cs`、`Configuration.cs` |
 | `agent/` | 外部导航 Agent：地点库、LLM 客户端、意图解析、对话与执行、终端、采点、评测 |
 | `tools/` | 协议客户端 `gta_client.py`、Windows 打通脚本 `smoke_test.py`、模拟游戏端 `mock_game.py`；运行日志写到 `tools/logs/`（已忽略） |
-| `tests/` | 协议与 Agent 的单元 / 集成测试 |
+| `tests/` | 协议与 Agent 的单元 / 集成测试。C# 规则测试 `DrivingRulesTest.cs` 要和 `Configuration.cs`、`DrivingRules.cs`、`PullOver.cs`、`Greetings.cs` 一起编译 |
 | `autotest/` | 独立的[自动测试 Agent](AUTOTEST.md)：在模拟游戏里替人输入、确认并判定结果；看图评测是 `python -m autotest.sight` |
 | `docs/` | `PROTOCOL.md` 协议约定、`AGENT.md` Agent 行为、`WINDOWS_SMOKE_TEST.md` Windows 验收表 |
 | `nlu_sidecar/` | 旧外部 NLU，待 `agent/` 实测后移除 |
 
 ## 其他待办
 
-优先级见[交接文档](HANDOFF.md)。每步留下可复现的记录（日期、commit、版本、输入、预期、实际、日志位置、通过 / 失败 / 未测）。
+每步留下可复现的记录（日期、commit、版本、输入、预期、实际、日志位置、通过 / 失败 / 未测）。
 
 1. **Mac，无需游戏**：重跑 `agent.eval` 确认 new-13 已修复；针对 Qwen 的失败用例（工具调用格式不稳、该追问时自行选点、改行程时丢站）调提示词。
 2. **驾驶验证**：在相同路线上对比四档速度、变道和等灯行为，复测 40 米范围内的静止计时。
@@ -151,31 +151,6 @@ python -m agent.cli
 - Agent 持锁等回执时，“停下”最多可能延迟 3 秒。
 - 队列里有地图选点（无 id 的站）时只能追加或整体替换，不能重排。
 - **断线恢复（2026-12-24）**：CLI 和 Windows 助手只启动一个重连循环，状态探测失败先关闭连接，重连后核对行程并在 Windows 重新注册 Num6。断线前未确认的方案和旧连接的自动继续定时器失效。若在中途站断线，请查询状态后手动说「继续」。
-
-## 两台电脑如何交接
-
-本页是共享的状态入口，不依赖聊天历史。
-
-- Mac：整理需求、写代码与文档、跑不需要游戏的测试和评测，提交并推送。
-- Windows：先保护本机未提交的工作，再拉取；按验收表实测，把脱敏结果和修复提交推送，并更新本页的完成范围与下一步。
-- 不要提交 API key、Codex / Claude 配置、登录凭据或本地缓存。
-
-### 2026-12-24 Windows 交接
-
-79 项 Python 测试和 C# 驾驶规则测试通过。新增地点初测未见明显问题，30 个参考位置尚未逐点验证。C# Release 构建通过，4 个警告。运行 tests/DrivingRulesTest.cs 时与 Configuration.cs、DrivingRules.cs、PullOver.cs 和 Greetings.cs 一起编译。A、B 为可选的本机采点，未采点时自检使用赌场与天文台，不会发车。
-
-### 2026-12-01 历史交接
-
-- 日期：2026-12-01（Mac 端，Claude 协助）。
-- 本轮：用真实模型跑完理解评测（DeepSeek 59/60，Qwen 54/60），结果存入 `eval_results/`；修复 new-13：用户用修饰词限定泛称时（如「机场那家改车王」），歧义检查不再强行改成追问，新增 2 个测试；CLI 重复显示「你>」的问题已修；用故障注入发现重连时的连接泄漏，记入已知未处理。
-- 验证：53 个 Python 测试通过；关键词模式基线仍为 22/60。new-13 修复后未用真实模型重跑。C# 未编译、未进游戏；坐标未实测。
-- 下一步：见上方“下一步”第 1、3 项。
-
-#### 更早的交接
-
-- 2026-11-17：TCP 协议 v2 与对应的 C# 改动；外部导航 Agent、地点库、60 条评测集；README 重写为当前状态。51 个测试通过；未调用真实模型。
-
-- 2026-10-22：只更新 README，明确职责、状态、目标与验收步骤；未构建、未运行。
 
 ---
 

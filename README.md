@@ -121,7 +121,6 @@ You and the car can be hurt, and the police chase you as usual. For long test dr
 | [Picture mode and its evaluation](docs/VISION.md) (Chinese) | How the game's own data is used to mark the AI's answers |
 | [Automatic tests and long drives](docs/AUTOTEST.md) (Chinese) | How a program does the repetitive testing instead of a person |
 | [Checking the places](docs/PLACES.md) (Chinese) | How the 81 places were verified |
-| [Developer handoff](docs/HANDOFF.md) (Chinese) | People or AI assistants who continue the work |
 
 The code is free to use under the [MIT License](LICENSE). The download also contains Python, Newtonsoft.Json and windows-capture. These are open-source software by others, each under [its own licence](packaging/THIRD-PARTY.txt).
 
