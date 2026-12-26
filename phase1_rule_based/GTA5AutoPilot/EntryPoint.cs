@@ -17,7 +17,7 @@ namespace GTA5AutoPilot
 
         private bool _autoPilotEnabled;
         private int _arrivalDisplayTimer;
-        private int _statusCounter;
+        private int _statusCounter, _nameTries = 200;
 
         // Keyboard
         private readonly NavigationChat _chat = new NavigationChat();
@@ -1814,6 +1814,19 @@ namespace GTA5AutoPilot
             (_chat.Goal, _chat.Trip) = TripLine();
             _chat.Hour = Function.Call<int>(Hash.GET_CLOCK_HOURS) + Function.Call<int>(Hash.GET_CLOCK_MINUTES) / 60f;
             _chat.Rain = World.RainLevel;
+            if (_nameTries > 0 && _chat.Player == null)
+            {
+                _chat.Player = PlayerName();
+                if (--_nameTries == 0 || _chat.Player != null)       // the log does not say the name itself
+                    WriteLog("chat window: name of the player " + (_chat.Player == null ? "not known" : "known"));
+            }
+        }
+
+        private static string PlayerName()
+        {
+            string name = Game.Player.Name?.Trim();
+            return string.IsNullOrEmpty(name) || name.Contains("*") || name.Equals("Player", StringComparison.OrdinalIgnoreCase)
+                ? null : name;      // what the game says when it does not know
         }
 
         private void SetGpsToCurrent()

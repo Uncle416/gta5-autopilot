@@ -22,6 +22,7 @@ namespace GTA5AutoPilot
         public volatile bool Failed;
         public volatile bool Focused;          // the keyboard belongs to the window; otherwise it is only being looked at
         public volatile string Trip = "", Goal;        // trip status in one line, and where to, or null; written by the script thread
+        public volatile string Player;         // name of the player, for the greeting, or null. It goes nowhere else.
         public volatile float Hour = 19.5f, Rain;       // clock and rain in the game, for the top of the window
         public volatile bool English;          // the language the assistant speaks at the moment, likewise
         public volatile bool Sees = true;      // the assistant can look at the game
@@ -319,11 +320,17 @@ namespace GTA5AutoPilot
         /// <summary>Where the trip goes. Without a trip, a greeting for the hour in the game.</summary>
         private void Head()
         {
-            float hour = bridge.Hour;
-            header.Text = bridge.Goal ?? (hour >= 5 && hour < 11 ? T("早上好", "Good morning")
-                                        : hour >= 11 && hour < 18 ? T("下午好", "Good afternoon")
-                                        : T("晚上好", "Good evening"));
+            header.Text = bridge.Goal ?? Greeting(bridge.Hour, bridge.Player, english);
             header.Trip = bridge.Trip;
+        }
+
+        internal static string Greeting(float hour, string player, bool english)
+        {
+            string words = hour >= 5 && hour < 11 ? (english ? "Good morning" : "早上好")
+                : hour >= 11 && hour < 13 ? (english ? "Good afternoon" : "中午好")
+                : hour >= 13 && hour < 18 ? (english ? "Good afternoon" : "下午好")
+                : english ? "Good evening" : "晚上好";
+            return string.IsNullOrEmpty(player) ? words : words + (english ? ", " : "，") + player;
         }
 
         private void Hint(string chinese, string other)
