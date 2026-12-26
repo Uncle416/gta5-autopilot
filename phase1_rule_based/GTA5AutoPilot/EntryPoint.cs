@@ -77,6 +77,7 @@ namespace GTA5AutoPilot
         private DriveProfile Profile => DriveProfile.All[_profileIndex];
         private readonly ArrivalWatch _near = new ArrivalWatch();
         private readonly Protection _protection = new Protection();
+        private readonly bool _protect;     // from GTA5AutoPilot.ini, for test drives
         private readonly RoadFinder _roads = new RoadFinder();
         private bool _atLight;
         private bool _queued;
@@ -91,6 +92,8 @@ namespace GTA5AutoPilot
             // Not in the game folder: the running game keeps the files there locked against writing.
             _logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                                     "GTA5AutoPilot", "GTA5AutoPilot.log");
+            try { _protect = Settings.GetValue("Testing", "Protection", false); }
+            catch (Exception ex) { WriteLog("settings: " + ex.Message); }
             Tick += OnTick;
             KeyDown += OnKeyDown;
             KeyUp += OnKeyUp;
@@ -103,7 +106,9 @@ namespace GTA5AutoPilot
             _tcpServer = new TcpCommandServer(Configuration.CommandServerPort);
             _tcpServer.Start();
 
-            GTA.UI.Screen.ShowSubtitle("GTA5AutoPilot ready | Num6: Agent", 3000);
+            string version = GetType().Assembly.GetName().Version.ToString(2);
+            WriteLog("GTA5AutoPilot " + version + ", protection for test drives: " + (_protect ? "on" : "off"));
+            GTA.UI.Screen.ShowSubtitle("GTA5AutoPilot " + version + " ready | Num6: Agent" + (_protect ? " | test protection on" : ""), 3000);
         }
 
         private void OnAborted(object sender, EventArgs e)
@@ -178,7 +183,7 @@ namespace GTA5AutoPilot
             }
 
             Ped self = Game.Player.Character;
-            _protection.Update(_autoPilotEnabled, _clockMs, self, self?.CurrentVehicle);
+            _protection.Update(_protect && _autoPilotEnabled, _clockMs, self, self?.CurrentVehicle);
 
             if (_clockMs < _lookUntil) TurnCamera(self);
 

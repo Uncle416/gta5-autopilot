@@ -1,0 +1,42 @@
+GTA5 AutoPilot 2.0 安装说明
+==========================
+
+在 GTA V 里打一句“先去机场，再去赌场”，车就自己开过去。
+项目介绍：https://github.com/Uncle416/gta5-autopilot
+
+需要准备
+  - Windows 电脑和 GTA V 增强版，只用单人故事模式（在 Epic 版上测试过）。
+    不支持 GTA Online 和 FiveM。装着模组时不要上线。
+  - Python 3.9 或更新的版本：https://www.python.org/downloads/windows/
+    安装时勾选 “Add python.exe to PATH”。
+  - DeepSeek 或阿里云百炼千问的密钥，按用量收费。
+    没有密钥也能用，但只听得懂简单的话。
+
+安装
+  0. 解压之前：右键点压缩包，选“属性”，有“解除锁定”就勾上，再点确定。
+     不然 Windows 可能不让游戏加载插件。
+  1. 退出游戏。
+  2. 安装让游戏能加载插件的两个工具：
+       Script Hook V                    https://www.dev-c.com/gtav/scripthookv/
+       Script Hook V .NET Enhanced v3   https://github.com/Chiheb-Bacha/ScriptHookVDotNetEnhanced/releases
+  3. 把 copy-to-scripts 文件夹里的三个文件，复制到游戏文件夹下的 scripts 文件夹。
+     没有 scripts 就新建一个。
+  4. 这个文件夹的其余内容放在哪里都行，比如“文档”。
+
+使用
+  1. 打开游戏，进入故事模式。在设置里关掉“失去焦点时暂停”。
+  2. 双击 Start-Navigation.cmd，按提示输入密钥，直接回车就是不用。
+  3. 在游戏里上一辆车，按小键盘 6，输入“去赌场”，再输入“好”。
+
+按键，都在小键盘上
+  6 对话    0 开关自动驾驶    2 停车并结束行程    4 / 5 稳一点 / 猛一点    小数点 紧急停止
+
+需要知道
+  - 人和车都会受伤，也照常会被警察追。
+    想长时间无人看管地测试，可以改 scripts 文件夹里的 GTA5AutoPilot.ini。
+  - 每到一站会把车修好。长时间卡住时，会把车挪回路上。
+  - 你打的字会发给你填了密钥的那家 AI 服务。密钥不会保存，对话记录只留在 tools\logs 文件夹。
+
+卸载
+  从 scripts 里删掉 GTA5AutoPilot.dll 和 GTA5AutoPilot.ini，再删掉这个文件夹。
+  如果别的模组也用 Newtonsoft.Json.dll，就把它留着。

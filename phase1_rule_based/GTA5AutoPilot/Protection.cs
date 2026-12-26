@@ -4,8 +4,8 @@ using GTA.Native;
 namespace GTA5AutoPilot
 {
     /// <summary>
-    /// Keeps the player alive and in the car while the autopilot is on, so an unattended drive is not ended
-    /// by a thief, the police or a crash. Getting out with F still works.
+    /// For test drives nobody watches, and off unless GTA5AutoPilot.ini says otherwise: keeps the player alive and in
+    /// the car while the autopilot is on, so that no thief, police or crash ends the drive. Getting out with F still works.
     /// </summary>
     internal sealed class Protection
     {

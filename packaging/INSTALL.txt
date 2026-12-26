@@ -1,0 +1,44 @@
+GTA5 AutoPilot 2.0
+==================
+
+Type "go to the airport, then the casino" in GTA V, and the car drives there.
+More about it: https://github.com/Uncle416/gta5-autopilot
+
+You need
+  - Windows, and GTA V Enhanced in Story Mode (tested with the Epic Games version).
+    GTA Online and FiveM are not supported. Do not go online with mods installed.
+  - Python 3.9 or newer: https://www.python.org/downloads/windows/
+    Tick "Add python.exe to PATH" while installing.
+  - A key for DeepSeek or for Qwen (Alibaba Cloud Model Studio). Both charge by use.
+    It also runs without a key, but then it only understands simple sentences.
+
+Install
+  0. Before you unpack the zip: right-click it, Properties, tick "Unblock" if it is there, OK.
+     Otherwise Windows may keep the game from loading the plugin.
+  1. Close the game.
+  2. Install the two tools that let the game load plugins:
+       Script Hook V                        https://www.dev-c.com/gtav/scripthookv/
+       Script Hook V .NET Enhanced v3       https://github.com/Chiheb-Bacha/ScriptHookVDotNetEnhanced/releases
+  3. Copy the three files in the folder "copy-to-scripts" into the folder "scripts" in your game folder.
+     Create "scripts" if it is not there.
+  4. Keep the rest of this folder anywhere you like, for example in Documents.
+
+Use
+  1. Start the game in Story Mode. In the settings, turn off pausing when the window loses focus.
+  2. Double-click Start-Navigation.cmd. Enter your key, or press Enter to go without one.
+     It starts in Chinese and changes to English with your first English sentence.
+  3. Get into a car, press 6 on the number pad, type "go to the casino", then "ok".
+
+Keys, all on the number pad
+  6 chat    0 autopilot on or off    2 stop and end the trip    4 / 5 calmer / bolder    . emergency stop
+
+Good to know
+  - You and the car can be hurt, and the police will chase you as usual.
+    For long test drives you can change that in GTA5AutoPilot.ini in the "scripts" folder.
+  - After each stop the car is repaired. If it is stuck for long, it is put back on the road.
+  - What you type is sent to the AI service whose key you entered.
+    Keys are not saved. Chat logs stay in the folder tools\logs.
+
+Remove
+  Delete GTA5AutoPilot.dll and GTA5AutoPilot.ini from "scripts", then delete this folder.
+  Leave Newtonsoft.Json.dll if other mods use it.

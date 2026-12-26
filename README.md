@@ -44,7 +44,7 @@ If a place is unclear, such as "go to the hospital", it asks which one you mean 
 
 All of this comes from the real game:
 
-- **It can drive for hours.** The longest drive lasted 3 hours 19 minutes, covered about 110 km and reached 19 places. On that drive the car went in circles for more than half an hour until a person skipped the stop. It now notices this and moves on by itself.
+- **It can drive for hours.** With the car made invincible for testing, the longest drive lasted 3 hours 19 minutes, covered about 110 km and reached 19 places. On that drive the car went in circles for more than half an hour until a person skipped the stop. It now notices this and moves on by itself.
 - **It knows 81 places.** The car has been to every one of them, and their positions were checked.
 - **It can tell a red light or a queue from being stuck.** When it really is stuck, it tries again. If that fails, it puts the car back on the road and goes to the next stop.
 - **It understands part of what is on the screen.** On 120 game pictures it had never seen, it scored 97% on "is there a car within 30 metres ahead?". Guessing would score 50%.
@@ -55,7 +55,6 @@ All of this comes from the real game:
 - **It sometimes needs your help.** For example, it cannot always back away from a post it has driven against.
 - **Looking at the screen is only for answering questions and making suggestions,** not for driving.
 - **Story Mode only.** GTA Online and FiveM are not supported.
-- **There is no ready-made download yet.** You have to build the plugin once. `GTA5AutoPilot_v1.0.zip` in this repository is a very old version, so please do not use it.
 
 ## Installation
 
@@ -68,10 +67,11 @@ All of this comes from the real game:
 **Steps:**
 
 1. Install the two tools that let GTA V load plugins: [Script Hook V](https://www.dev-c.com/gtav/scripthookv/) and [Script Hook V .NET Enhanced v3](https://github.com/Chiheb-Bacha/ScriptHookVDotNetEnhanced/releases).
-2. Build the plugin with [these commands](docs/TECHNICAL.zh-CN.md#构建-开发者) (the page is in Chinese). Close the game, then copy `GTA5AutoPilot.dll` and `Newtonsoft.Json.dll` into the game's `scripts` folder.
-3. Start the game in Story Mode, and turn off pausing when the window loses focus in the settings.
-4. Double-click `Start-Navigation.cmd` and enter your key, or press Enter to go without one. It starts in Chinese and switches to English with your first English sentence.
-5. Get into a car, press 6 on the number pad, type "go to the casino", then "ok".
+2. Download `GTA5AutoPilot-v2.0.zip` from the [download page](https://github.com/Uncle416/gta5-autopilot/releases). Right-click it, tick "Unblock" under Properties if it is there, and unpack it. `GTA5AutoPilot_v1.0.zip` in this repository is a very old version, so please do not use it.
+3. Close the game, then copy the three files in `copy-to-scripts` into the game's `scripts` folder. Create the folder if it is not there.
+4. Start the game in Story Mode, and turn off pausing when the window loses focus in the settings.
+5. Double-click `Start-Navigation.cmd` and enter your key, or press Enter to go without one. It starts in Chinese and switches to English with your first English sentence.
+6. Get into a car, press 6 on the number pad, type "go to the casino", then "ok".
 
 To let it look at the game screen, you need a few more components and start it with `Start-Vision-English.cmd`. See [docs/VISION.md](docs/VISION.md) (Chinese).
 
@@ -87,7 +87,7 @@ All on the number pad:
 | 4 / 5 | Drive more calmly / more boldly, four levels |
 | Decimal point | Emergency stop |
 
-While the autopilot is on, you and the car cannot be harmed, and the police leave you alone.
+You and the car can be hurt, and the police chase you as usual. For long test drives nobody watches, you can turn on protection in `GTA5AutoPilot.ini` in the `scripts` folder.
 
 ## Where your data goes
 

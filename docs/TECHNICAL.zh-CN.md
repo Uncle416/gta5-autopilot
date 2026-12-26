@@ -22,7 +22,7 @@ GTA V Enhanced 多途经点导航原型，正在向「LLM 导航 Agent」推进�
 | 22:23 | 66 分钟，44.2 km | 14 | 在山上窄路被堵死，自动救援成功 |
 | 23:37 | 93 分钟，54.0 km | 18 | 又兜圈，约 2.5 分钟后自动识别并跳过 |
 
-长跑时插件让人和车无敌。方向盘由游戏自己的司机控制，不是本项目实现的驾驶算法。
+这几次长跑时插件让人和车无敌。从 2.0 版起默认关闭，把 `GTA5AutoPilot.ini` 里的 `Protection` 改成 true 才会打开。方向盘由游戏自己的司机控制，不是本项目实现的驾驶算法。
 
 ### 卡住和兜圈怎么处理
 
@@ -197,7 +197,7 @@ python -m agent.cli
 
 | 按键 | 功能 |
 |------|------|
-| **Num0** | 开关自动驾驶（开着时人和车无敌，不会被拉下车，也不会被通缉） |
+| **Num0** | 开关自动驾驶 |
 | **Num1** | 继续到下一站 |
 | **Num2** | 停止导航 |
 | **Num3** | 按住显示途经队列 |
@@ -283,5 +283,7 @@ cd phase1_rule_based/GTA5AutoPilot
 PATH="/c/Program Files (x86)/dotnet:$PATH" dotnet build -c Release
 
 # 部署
-cp bin/Release/net48/GTA5AutoPilot.dll "D:/Epic Games/GTAVEnhanced/scripts/"
+cp bin/Release/net48/GTA5AutoPilot.{dll,ini} "D:/Epic Games/GTAVEnhanced/scripts/"
 ```
+
+给不编译的人做安装包：先提交，再按上面编译，然后在仓库根目录运行 `python tools/package.py`，得到 `dist/GTA5AutoPilot-v2.0.zip`。安装说明的原文在 `packaging/`。版本号写在 `GTA5AutoPilot.csproj`。

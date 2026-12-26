@@ -24,7 +24,7 @@ Say "drive the whole map" once and confirm. The car then goes from stop to stop,
 | 22:23 | 66 min, 44.2 km | 14 | Boxed in on a narrow mountain road, rescued without help |
 | 23:37 | 93 min, 54.0 km | 18 | Drove in circles, detected and skipped without help after about 2.5 minutes |
 
-During these drives the plugin makes the car and the player invincible. The steering is done by the game's own driver, not by this project.
+During these drives the plugin made the car and the player invincible. Since version 2.0 this is off unless `Protection` in `GTA5AutoPilot.ini` is set to true. The steering is done by the game's own driver, not by this project.
 
 ### Stuck, or driving in circles
 
@@ -171,7 +171,7 @@ API keys are read from environment variables only. Never commit them.
 ## Requirements and in-game controls
 
 - GTA V Enhanced (Epic Games) v1.0.1158.16, [Script Hook V](https://www.dev-c.com/gtav/scripthookv/) (Enhanced), [Script Hook V .NET Enhanced v3](https://github.com/Chiheb-Bacha/ScriptHookVDotNetEnhanced/releases). Steam Enhanced should work but is untested; Legacy is untested. FiveM / GTA Online are not supported.
-- Build: .NET SDK 8.0 (x86) targeting .NET Framework 4.8, then copy `GTA5AutoPilot.dll` into the game's `scripts/` folder. See the [Chinese page](TECHNICAL.zh-CN.md#构建-开发者) for exact commands.
+- Build: .NET SDK 8.0 (x86) targeting .NET Framework 4.8, then copy `GTA5AutoPilot.dll` and `GTA5AutoPilot.ini` into the game's `scripts/` folder. After a commit and a Release build, `python tools/package.py` makes the zip for people who do not compile. See the [Chinese page](TECHNICAL.zh-CN.md#构建-开发者) for exact commands.
 
 | Key | Action |
 | --- | --- |
