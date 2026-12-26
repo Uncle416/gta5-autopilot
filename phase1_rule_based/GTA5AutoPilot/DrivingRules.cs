@@ -137,8 +137,6 @@ namespace GTA5AutoPilot
     // Use actual displacement: bumping against a wall can produce noisy speed readings.
     internal sealed class RecoveryWatch
     {
-        internal const int ReverseMs = 600;
-        internal const int LongReverseMs = 1400;
         private long since = -1, idleSince, queuedAt;   // standing, no longer patient, last seen behind a stopped driver
         private float ax, ay;
         private long cagedSince = -1, triedAt;          // the driver rocks to and fro against an obstacle
@@ -195,6 +193,22 @@ namespace GTA5AutoPilot
             if (stage == 1 && idle >= first + Configuration.ReplanMs) { stage = 2; return RecoveryStep.CheckReverse; }
             return RecoveryStep.None;
         }
+    }
+
+    /// <summary>Backing away from an obstacle: far enough that the driver can take another line.</summary>
+    internal sealed class BackUp
+    {
+        private long until;
+        private float x0, y0;
+        internal bool Going { get; private set; }
+        internal void Reset() { Going = false; }
+        internal void Start(long now, float x, float y)
+        {
+            Going = true; until = now + Configuration.BackUpMs; x0 = x; y0 = y;
+        }
+        internal float Gone(float x, float y) => new Spot(x0, y0, 0).To(x, y);
+        internal bool Update(long now, float x, float y, bool light) =>
+            Going = Going && !light && now < until && Gone(x, y) < Configuration.BackUpM;
     }
 
     /// <summary>

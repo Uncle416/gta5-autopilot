@@ -20,6 +20,9 @@ namespace GTA5AutoPilot
         public const int StuckStationaryMs = 90000;       // stationary this long elsewhere = stuck; starts anew when a queue ends
         public const int ReplanMs = 12000;                // stationary this long = plan again, twice this = also try to back up
         public const int CagedMs = 15000;                 // rocking to and fro this long = try to back up, and again each time this passes
+        public const float BackUpM = 3.5f;                // back up this far; must stay inside CagedRadius, or "stuck" starts anew
+        public const float BackUpMps = 2f;
+        public const int BackUpMs = 4000;                 // ... or for this long
         public const float CagedRadius = 5f;              // ... without getting further away than this
         public const float PenRadius = 40f;               // not further away than this, however much the car moves ...
         public const int PenMs = 180000;                  // ... for this long without lights and queues = stuck

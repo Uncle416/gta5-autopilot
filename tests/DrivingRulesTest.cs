@@ -396,6 +396,27 @@ class DrivingRulesTest
         r.Reset();
         for (int t=0;t<80000;t+=100)
             Require(r.Update(t,t/5000%2*2.5f,0,0,30,false)==RecoveryStep.None,"arrival has priority while rocking");
+        // Seen in the game: held against a bollard, the car backed up 2 m and drove into it again.
+        var back = new BackUp();
+        Require(!back.Update(0,0,0,false),"not asked to back up");
+        back.Start(1000,10,20);
+        Require(back.Going && back.Update(1500,10,21,false) && back.Update(2500,10,23,false),"keeps backing up");
+        Require(!back.Update(2800,10,23.5f,false) && !back.Going && back.Gone(10,23.5f)==3.5f,"far enough");
+        back.Start(1000,0,0);
+        Require(back.Update(4900,0,.1f,false) && !back.Update(5000,0,.1f,false),"held from behind too");
+        back.Start(1000,0,0);
+        Require(!back.Update(1100,0,0,true) && !back.Update(1200,0,0,false),"a light ends it");
+        r.Reset(); back.Reset();
+        float at = 0; long stuckAt = 0; int backed = 0;
+        for (long t=0;t<=120000 && stuckAt==0;t+=100)
+        {
+            if (back.Going) { at += .2f; if (back.Update(t,at,0,false)) continue; }
+            var step = r.Update(t, at, 0, at > 0 ? 1 : 0, 800, false);
+            if (at > 0) at = System.Math.Max(0, at - .5f);
+            if (step == RecoveryStep.CheckReverse) { back.Start(t, at, 0); backed++; }
+            if (step == RecoveryStep.Stuck) stuckAt = t;
+        }
+        Require(backed >= 3 && stuckAt > 0 && stuckAt <= 95000, "backing up does not put off \"stuck\": " + backed + " " + stuckAt);
         // Seen in the game: behind a guard rail the car slid 35 m in three and a half minutes, rocking all the time.
         var pen = new PenWatch();
         r.Reset();

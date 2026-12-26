@@ -21,7 +21,7 @@
     {"id": "alamo_sea", "name": "阿拉莫海", "en": "Alamo Sea", "category": "乡村", "aliases": [], "x": 1300, "y": 4300, "z": 33, "verified": true},
     {"id": "fort_zancudo", "name": "桑库多堡垒", "en": "Fort Zancudo", "category": "其他", "aliases": ["军事基地", "Zancudo", "military base", "army base"], "x": -1590, "y": 2790, "z": 17, "verified": true},
     {"id": "prison", "name": "博林布鲁克监狱", "en": "Bolingbroke Penitentiary", "category": "其他", "aliases": ["监狱", "洛圣都监狱", "Bolingbroke", "prison", "jail"], "x": 1845, "y": 2586, "z": 46, "verified": true},
-    {"id": "humane_labs", "name": "人道实验室", "en": "Humane Labs", "category": "其他", "aliases": [], "x": 3428, "y": 3757, "z": 30, "verified": true},
+    {"id": "humane_labs", "name": "人道实验室", "en": "Humane Labs", "category": "其他", "aliases": [], "x": 3388, "y": 3718, "z": 33, "verified": true},
     {"id": "casino", "name": "钻石赌场", "en": "Diamond Casino", "category": "娱乐", "aliases": ["赌场", "casino", "Diamond Casino and Resort"], "x": 925, "y": 46, "z": 81, "verified": true},
     {"id": "arena", "name": "迷宫银行竞技场", "en": "Maze Bank Arena", "category": "娱乐", "aliases": ["竞技场", "arena", "stadium"], "x": -250, "y": -2030, "z": 30, "verified": true},
     {"id": "maze_bank_tower", "name": "迷宫银行大厦", "en": "Maze Bank Tower", "category": "市区", "aliases": ["Maze Bank", "迷宫银行"], "x": -70, "y": -800, "z": 44, "verified": true},

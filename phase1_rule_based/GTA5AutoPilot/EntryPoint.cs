@@ -47,7 +47,7 @@ namespace GTA5AutoPilot
         private readonly PullOver _pull = new PullOver();
         private string _edgeFrom;          // how the edge of the road was found, for the logs
         private float _edgeM;               // metres from the lane to that edge
-        private long _reverseUntil;
+        private readonly BackUp _back = new BackUp();
         private int _legRetries;
 
         // Arrival braking
@@ -260,13 +260,19 @@ namespace GTA5AutoPilot
                     if (_needsIssue) { ResetRecovery(); _pull.Again(); }
                     if (_gate.Going && RollThrough(driver, vehicle, dest)) { _statusCounter++; return; }
                     if (_pull.On && PullingOver(driver, vehicle, distToDest)) { _statusCounter++; return; }
-                    if (_reverseUntil != 0)
+                    if (_back.Going)
                     {
-                        if (_clockMs < _reverseUntil && !atLight && vehicle.Speed < 2.5f) return;
-                        _reverseUntil = 0;
+                        if (_back.Update(_clockMs, pos.X, pos.Y, atLight))
+                        {
+                            Function.Call(Hash.TASK_VEHICLE_TEMP_ACTION, driver, vehicle, 22, 300);
+                            if (vehicle.Speed > Configuration.BackUpMps)
+                                Function.Call(Hash.SET_VEHICLE_FORWARD_SPEED, vehicle, -Configuration.BackUpMps);
+                            _statusCounter++;
+                            return;
+                        }
                         IssueDriveTask(driver, vehicle, Aim(dest), "reversed");
                         StartProgressWindow(pos);
-                        Emit("recovery", new JObject { ["action"] = "resume" });
+                        Emit("recovery", new JObject { ["action"] = "resume", ["moved_m"] = Round1(_back.Gone(pos.X, pos.Y)) });
                     }
                     var step = _recovery.Update(_clockMs, pos.X, pos.Y, vehicle.Speed, distToDest, atLight,
                                                 !atLight && QueuedBehindDriver(vehicle));
@@ -314,9 +320,7 @@ namespace GTA5AutoPilot
 
                     if (step == RecoveryStep.CheckReverse && CanBackUp(driver, vehicle))
                     {
-                        int reverseMs = _recovery.Rocking ? RecoveryWatch.LongReverseMs : RecoveryWatch.ReverseMs;
-                        Function.Call(Hash.TASK_VEHICLE_TEMP_ACTION, driver, vehicle, 22, reverseMs);
-                        _reverseUntil = _clockMs + reverseMs;
+                        _back.Start(_clockMs, pos.X, pos.Y);
                         Emit("recovery", new JObject { ["action"] = "reverse", ["stationary_ms"] = _recovery.HeldMs });
                         return;
                     }
@@ -410,7 +414,7 @@ namespace GTA5AutoPilot
             _recovery.Reset();
             _slow.Reset();
             _gate.Reset();
-            _reverseUntil = 0;
+            _back.Reset();
         }
 
         // True behind a stopped car in our lane that has a driver. Parked cars have none and do not count.
@@ -551,11 +555,12 @@ namespace GTA5AutoPilot
             float z = bounds.Item1.Z + 0.55f;
             foreach (float x in new[] { -width * .85f, 0f, width * .85f })
             {
-                // Static world in front, clear space and solid ground behind.
-                if (Probe(v, new Vector3(x, front - .8f, z), new Vector3(x, front + .8f, z), 1) == true)
+                // Something solid in front, the world or an object like a bollard; clear space and solid ground behind.
+                if (Probe(v, new Vector3(x, front - .8f, z), new Vector3(x, front + .8f, z), 1 | 16) == true)
                     wall = true;
-                if (Probe(v, new Vector3(x, rear + .3f, z), new Vector3(x, rear - 4f, z), 511) != false ||
-                    Probe(v, new Vector3(x, rear - 3f, z), new Vector3(x, rear - 3f, z - 1.3f), 1) != true)
+                if (Probe(v, new Vector3(x, rear + .3f, z), new Vector3(x, rear - Configuration.BackUpM - 1, z), 511) != false ||
+                    Probe(v, new Vector3(x, rear - Configuration.BackUpM, z),
+                             new Vector3(x, rear - Configuration.BackUpM, z - 1.3f), 1) != true)
                     return false;
             }
             return wall;
