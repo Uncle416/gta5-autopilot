@@ -1,11 +1,11 @@
 # GTA5 AutoPilot 开发交接 · 2026-12-26
 
-本页随每次完成的工作更新，最近一次是 2026-12-26 22:44。
+本页随每次完成的工作更新，最近一次是 2026-12-26 22:50。
 
 | 项目 | 现状 |
 | --- | --- |
 | 最新代码 | `main`，包含到 2.0 为止的全部工作。各功能原来的分支依次是 `feature/english`（英文支持 `b6ecf18`，全图随机跑 `9c7b6b4`）、`feature/unstick`（脱困、兜圈跳过、修车）、`feature/stop-order`（顺路选站、不再乱重发指令）、`feature/gps-when-circling`（兜圈后跟导航线）、`feature/pull-over`（靠边停车、自动检查标点）和 `feature/v2-package`（拖入式安装包、后台助手看图、新窗口），都已合并 |
-| GitHub | 2026-12-26 晚用户同意后，`feature/v2-package` 合并进 main 并推送。**2.0 的发布页由用户自己上传安装包并点发布**，安装包是 `dist/GTA5AutoPilot-v2.0.zip`，不进仓库；是否已发布以 GitHub 的 Releases 页为准。仓库还没有 LICENSE 文件，根目录的 `GTA5AutoPilot_v1.0.zip` 是旧版，删不删由用户定 |
+| GitHub | 2026-12-26 晚用户同意后，`feature/v2-package` 合并进 main 并推送。**2.0 已由用户在 22:49 发布**，标签 `v2.0` 指向 `e1ddaae`；安装包不进仓库，核对过下载页上的和本地 `dist/GTA5AutoPilot-v2.0.zip` 逐字节相同。仓库还没有 LICENSE 文件，根目录的 `GTA5AutoPilot_v1.0.zip` 是旧版，删不删由用户定 |
 | 文档分工 | 首页 `README.md` 和 `README.zh-CN.md` 写给不了解项目的人，只讲能做什么、怎么装，不放开发细节。原来的内容在 [TECHNICAL.md](TECHNICAL.md) 和 [TECHNICAL.zh-CN.md](TECHNICAL.zh-CN.md)，实测数据和待办改那里 |
 | 2.0 安装包 | 解压后把 `scripts` 和 `GTA5AutoPilot` 两个文件夹拖进游戏文件夹，密钥在 `scripts/GTA5AutoPilot.ini` 里填一次，助手随游戏自动启动、一起退出，没有命令行窗口。自带官方 Python 3.12.10。保护默认关闭。说明见“2.0：拖进去就能用”。带看图（默认关闭）。用 `tools/package.py` 从干净的 main 生成 |
 | 本机游戏里的插件 | 2.0 拖入版，`d75fc23` 编译，2026-12-26 22:29 装好：带看图，窗口没有头像，标题是目的地或随机问候加玩家名，说“不”时按被拒绝的事回答。ini 里 `Vision = true`，密钥是用户自己填的，不要显示或覆盖。插件部分和上一版（`208d883`，22:17 到 22:23 开过一趟，用户说很好）只差版本号，改的是 Python 助手；**这一版还没进过游戏**。备份在 `D:\GTA_drive\backup-20261226-2229`（`208d883`）、`-2209`（`272369a`）、`-2145`、`-2133`，备份不要外传 |
