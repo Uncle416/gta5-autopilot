@@ -4,7 +4,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-![Left: the chat window. The user types "go to the airport, then the casino", and the assistant repeats the route and asks for a yes. Right: the car drives along a coastal road at sunset.](docs/images/chat-and-drive.jpg)
+![Left: the chat window. The user types "go to the airport, then the casino", and the assistant repeats the route and asks for a yes. Right: the car drives along a coastal road at sunset.](docs/images/chat-and-drive.webp)
 
 <sub>Left: the chat window, drawn outside the game. Right: the car driving itself, a real game picture.</sub>
 
@@ -53,7 +53,7 @@ All of this comes from the real game:
 - **It can tell a red light or a queue from being stuck.** When it really is stuck, it tries again. If that fails, it puts the car back on the road and goes to the next stop.
 - **It understands part of what is on the screen.** On 120 game pictures it had never seen, it scored 97% on "is there a car within 30 metres ahead?". Guessing would score 50%. The right answers come from the game's own data, so nobody has to label pictures:
 
-![A game picture at a red light. Is there a car within 30 m ahead in our lane? Game data: no. Smaller model: yes, 10 to 30 m ahead. Larger model: only one farther than 30 m.](docs/images/vision-test.jpg)
+![A game picture at a red light. Is there a car within 30 m ahead in our lane? Game data: no. Smaller model: yes, 10 to 30 m ahead. Larger model: only one farther than 30 m.](docs/images/vision-test.webp)
 
 <sub>The same picture, shown to two vision models. The smaller one misjudged the distance. The assistant uses the larger one.</sub>
 
