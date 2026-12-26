@@ -4,6 +4,10 @@
 
 English | [简体中文](README.zh-CN.md)
 
+![Left: the chat window. The user types "go to the airport, then the casino", and the assistant repeats the route and asks for a yes. Right: the car drives along a coastal road at sunset.](docs/images/chat-and-drive.jpg)
+
+<sub>Left: the chat window, drawn outside the game. Right: the car driving itself, a real game picture.</sub>
+
 ## What is this?
 
 Normally in GTA V you read the map and drive yourself. With this project you press 6 on the number pad, and a small chat window opens in the corner of the screen. Tell it where you want to go, as if you were texting a friend. It repeats the route, you say "ok", and the car sets off. If you change your mind on the way, just say so.
@@ -47,7 +51,11 @@ All of this comes from the real game:
 - **It can drive for hours.** With the car made invincible for testing, the longest drive lasted 3 hours 19 minutes, covered about 110 km and reached 19 places. On that drive the car went in circles for more than half an hour until a person skipped the stop. It now notices this and moves on by itself.
 - **It knows 81 places.** The car has been to every one of them, and their positions were checked.
 - **It can tell a red light or a queue from being stuck.** When it really is stuck, it tries again. If that fails, it puts the car back on the road and goes to the next stop.
-- **It understands part of what is on the screen.** On 120 game pictures it had never seen, it scored 97% on "is there a car within 30 metres ahead?". Guessing would score 50%.
+- **It understands part of what is on the screen.** On 120 game pictures it had never seen, it scored 97% on "is there a car within 30 metres ahead?". Guessing would score 50%. The right answers come from the game's own data, so nobody has to label pictures:
+
+![A game picture at a red light. Is there a car within 30 m ahead in our lane? Game data: no. Smaller model: yes, 10 to 30 m ahead. Larger model: only one farther than 30 m.](docs/images/vision-test.jpg)
+
+<sub>The same picture, shown to two vision models. The smaller one misjudged the distance. The assistant uses the larger one.</sub>
 
 ## What it cannot do
 
@@ -61,14 +69,14 @@ All of this comes from the real game:
 **You need:**
 
 - A Windows PC with GTA V **Enhanced** (tested with the Epic Games version, not with Steam)
-- A key for an AI service: [DeepSeek](https://platform.deepseek.com/api_keys) or Qwen on Alibaba Cloud Model Studio. Both charge by use. It also runs without a key, but then it only understands simple sentences such as "go to A then B"
+- A key for an AI service: [DeepSeek](https://platform.deepseek.com/api_keys) or Qwen on Alibaba Cloud Model Studio. Both charge by use. It also runs without a key, but then it only understands simple sentences such as "go to the airport, then the casino"
 
 You do not have to install Python. It comes with the download.
 
 **Steps:**
 
 1. Install the two tools that let GTA V load plugins: [Script Hook V](https://www.dev-c.com/gtav/scripthookv/) and [Script Hook V .NET Enhanced v3](https://github.com/Chiheb-Bacha/ScriptHookVDotNetEnhanced/releases). If you use other script mods, you probably have them already.
-2. Download `GTA5AutoPilot-v2.0.zip` from the [download page](https://github.com/Uncle416/gta5-autopilot/releases). Right-click it, tick "Unblock" under Properties if it is there, and unpack it. `GTA5AutoPilot_v1.0.zip` in this repository is a very old version, so please do not use it.
+2. Download `GTA5AutoPilot-v2.0.zip` from the [download page](https://github.com/Uncle416/gta5-autopilot/releases). Right-click it, tick "Unblock" under Properties if it is there, and unpack it.
 3. Close the game, then drag the two folders `scripts` and `GTA5AutoPilot` into your game folder.
 4. Open `scripts\GTA5AutoPilot.ini` in the game folder with Notepad, paste your key after `DeepSeekKey =`, and save. You do this only once.
 5. Start the game in Story Mode, and turn off pausing when the window loses focus in the settings. The assistant starts by itself in the background.

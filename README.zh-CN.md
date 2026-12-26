@@ -4,6 +4,10 @@
 
 [English](README.md) | 简体中文
 
+![左边是对话窗口：用户说“先去机场，再去赌场”，助手复述路线并请用户确认。右边是车在日落时沿海边公路行驶。](docs/images/chat-and-drive.zh-CN.jpg)
+
+<sub>左：对话窗口，在游戏外渲染。右：车自己在开，游戏实拍。</sub>
+
 ## 这是什么
 
 平时在 GTA V 里，你要自己看地图、自己开车。装上这个项目后，按一下小键盘 6，屏幕右下角会弹出一个对话窗口。你像发消息一样告诉它想去哪，它复述一遍路线，你说“好”，车就出发了。路上想改主意，直接再说一句就行。
@@ -47,7 +51,11 @@ flowchart LR
 - **能长时间自己开。** 测试时开着无敌，最长一次连续开了 3 小时 19 分、约 110 公里，到了 19 个地方。那次中途兜了半个多小时的圈子，要人帮忙跳过，后来加上了自动识别和跳过。
 - **认识 81 个地点。** 每一个都让车开到过，并核对过位置。
 - **分得清等红灯、排队和真的卡住。** 真卡住时会先重试，不行就把车挪回路上，再去下一站。
-- **能看懂一部分画面。** 用 120 张没见过的游戏截图考它“前面 30 米内有没有车”，得分 97%，瞎猜是 50%。
+- **能看懂一部分画面。** 用 120 张没见过的游戏截图考它“前面 30 米内有没有车”，得分 97%，瞎猜是 50%。标准答案来自游戏自己的数据，不用人来标注：
+
+![等红灯时的游戏截图。问：本车道前方 30 米内有没有车？游戏数据：没有。小模型：有，在 10 到 30 米处。大模型：只有 30 米以外的。](docs/images/vision-test.zh-CN.jpg)
+
+<sub>同一张截图问两个看图模型，小的那个看错了距离。现在用的是大的那个。</sub>
 
 ## 还做不到什么
 
@@ -61,14 +69,14 @@ flowchart LR
 **你需要：**
 
 - 一台 Windows 电脑，装好 GTA V **增强版**（在 Epic 版上测试过，Steam 版没测过）
-- 一个 AI 服务的密钥：[DeepSeek](https://platform.deepseek.com/api_keys) 或阿里云百炼的千问，按用量收费。没有密钥也能用，但只听得懂“去 A 再去 B”这类简单的话
+- 一个 AI 服务的密钥：[DeepSeek](https://platform.deepseek.com/api_keys) 或阿里云百炼的千问，按用量收费。没有密钥也能用，但只听得懂“先去机场，再去赌场”这类简单的话
 
 不用另外装 Python，下载包里自带。
 
 **步骤：**
 
 1. 安装让 GTA V 能加载插件的两个工具：[Script Hook V](https://www.dev-c.com/gtav/scripthookv/) 和 [Script Hook V .NET Enhanced v3](https://github.com/Chiheb-Bacha/ScriptHookVDotNetEnhanced/releases)。装过别的脚本模组的话，多半已经有了。
-2. 从[下载页](https://github.com/Uncle416/gta5-autopilot/releases)下载 `GTA5AutoPilot-v2.0.zip`。右键点它，在“属性”里勾上“解除锁定”（有的话），再解压。仓库里的 `GTA5AutoPilot_v1.0.zip` 是很早的旧版，请不要用。
+2. 从[下载页](https://github.com/Uncle416/gta5-autopilot/releases)下载 `GTA5AutoPilot-v2.0.zip`。右键点它，在“属性”里勾上“解除锁定”（有的话），再解压。
 3. 先退出游戏，再把 `scripts` 和 `GTA5AutoPilot` 两个文件夹一起拖进游戏文件夹。
 4. 用记事本打开游戏文件夹里的 `scripts\GTA5AutoPilot.ini`，把密钥粘贴在 `DeepSeekKey =` 后面并保存。只用填这一次。
 5. 打开游戏，进入故事模式，在设置里关掉“失去焦点时暂停”。助手会在后台自动启动。
