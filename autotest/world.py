@@ -5,6 +5,7 @@ There are no pixels here: "view" stands in for the vision model's answer.
 """
 import queue
 
+from agent.gazetteer import Gazetteer
 from agent.vision import SEEN
 from tools.mock_game import MockGame
 
@@ -12,6 +13,19 @@ PROFILES = {"comfort": (50, .05), "standard": (80, .20), "sport": (120, .55), "w
 HEADINGS = {"same": (0, 1), "opposite": (0, -1), "cross": (1, 0)}
 OPEN_ROAD = {"speed_mps": 14, "at_light": False, "vehicles": [], "peds": [], "view": "道路畅通，前方没有车。",
              "view_en": "The road is clear, no car ahead."}
+
+
+VERIFIED = ("lsia", "del_perro_pier")
+SHOPS = ("加油站", "便利店", "服装店", "理发店", "武器店")
+
+
+def fixed_places():
+    """The real places, but always the same few verified: offline tests must not change with every place that gets checked."""
+    gaz = Gazetteer()
+    for pid, p in gaz.places.items():
+        done = pid in VERIFIED
+        gaz.places[pid] = dict(p, verified=done, approximate=not done and p["category"] in SHOPS)
+    return gaz
 
 
 class SimGame(MockGame):

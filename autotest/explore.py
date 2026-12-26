@@ -22,13 +22,12 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from agent.core import Agent
-from agent.gazetteer import Gazetteer
 from agent.nlu import CHINESE
 
-from .world import SimGame
+from .world import fixed_places, SimGame
 
 ROOT = Path(__file__).resolve().parents[1]
-GAZ = Gazetteer()
+GAZ = fixed_places()
 USABLE = {pid for pid, p in GAZ.places.items() if p.get("verified") or p.get("approximate")}
 MAX_TURNS = 16
 

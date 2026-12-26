@@ -17,9 +17,9 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from agent.core import Agent  # noqa: E402
-from agent.gazetteer import Gazetteer  # noqa: E402
 from agent.llm import LLMError  # noqa: E402
 from agent.nlu import Context, interpret  # noqa: E402
+from autotest.world import fixed_places  # noqa: E402
 from mock_game import MockGame  # noqa: E402
 
 
@@ -59,7 +59,7 @@ class AgentTest(unittest.TestCase):
     def setUp(self):
         self.game = MockGame(port=0, speedup=self.speedup, heartbeat_s=0.05, **self.game_kwargs).start()
         self.said = []
-        self.gaz = Gazetteer()
+        self.gaz = fixed_places()
 
     def make(self, *replies, **kw):
         self.llm = FakeLLM(*replies, delay=kw.pop("delay", 0.0))
@@ -101,8 +101,8 @@ class AgentTest(unittest.TestCase):
 
 class PreviewPlaces(AgentTest):
     def test_all_reference_names_and_aliases(self):
-        refs = [p for p in self.gaz.places.values() if p.get("approximate")]
-        self.assertTrue(0 < len(refs) <= 30)          # fewer with every place that gets verified
+        refs = [p for p in self.gaz.places.values() if p["approximate"]]
+        self.assertEqual(len(refs), 30)
         for p in refs:
             for name in self.gaz.names_of(p["id"]):
                 self.assertEqual(self.gaz.find_in_text("去" + name), ([p["id"]], []), name)
@@ -621,7 +621,7 @@ class Rules(unittest.TestCase):
     """interpret() with a model that must not be called."""
 
     def setUp(self):
-        self.gaz = Gazetteer()
+        self.gaz = fixed_places()
 
     def decide(self, text, **ctx):
         return interpret(text, Context(**ctx), self.gaz, FakeLLM())

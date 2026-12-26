@@ -22,12 +22,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from agent.core import Agent
-from agent.gazetteer import Gazetteer
 from agent.llm import LLMError, Session
 from agent.nlu import CHINESE
 
 from .phrasing import suggest
-from .world import OPEN_ROAD, SceneCamera, SimGame
+from .world import fixed_places, OPEN_ROAD, SceneCamera, SimGame
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = Path(__file__).with_name("cases.json")
@@ -112,7 +111,7 @@ def ask(game, text, timeout):
 
 def run_case(case, scenes, model, log_path, timeout=40):
     live = not isinstance(model, ScriptedModel)
-    recorder, gaz = Recorder(model), Gazetteer()
+    recorder, gaz = Recorder(model), fixed_places()
     result = {"id": case["id"], "title": case["title"], "why": case["why"], "status": "pass", "steps": []}
     game = SimGame().start()
     agent = None
