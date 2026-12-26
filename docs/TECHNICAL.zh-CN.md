@@ -162,7 +162,7 @@ python -m agent.cli
 
 ### 2026-12-24 Windows 交接
 
-79 项 Python 测试和 C# 驾驶规则测试通过。新增地点初测未见明显问题，30 个参考位置尚未逐点验证。C# Release 构建通过，4 个警告。运行 tests/DrivingRulesTest.cs 时与 Configuration.cs、DrivingRules.cs 和 PullOver.cs 一起编译。A、B 为可选的本机采点，未采点时自检使用赌场与天文台，不会发车。
+79 项 Python 测试和 C# 驾驶规则测试通过。新增地点初测未见明显问题，30 个参考位置尚未逐点验证。C# Release 构建通过，4 个警告。运行 tests/DrivingRulesTest.cs 时与 Configuration.cs、DrivingRules.cs、PullOver.cs 和 Greetings.cs 一起编译。A、B 为可选的本机采点，未采点时自检使用赌场与天文台，不会发车。
 
 ### 2026-12-01 历史交接
 

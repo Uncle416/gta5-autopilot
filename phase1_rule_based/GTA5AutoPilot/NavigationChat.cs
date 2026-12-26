@@ -211,7 +211,8 @@ namespace GTA5AutoPilot
         private readonly List<PillButton> shortcuts = new List<PillButton>();
         private readonly List<string> sent = new List<string>();
         private readonly float scale;
-        private int owner, recall, read = ReadS, tries;
+        private readonly Random random = new Random();
+        private int owner, recall, read = ReadS, tries, turn;
         private bool confirming, english;
         private (string chinese, string english) hinted;
         private IntPtr game;
@@ -320,17 +321,8 @@ namespace GTA5AutoPilot
         /// <summary>Where the trip goes. Without a trip, a greeting for the hour in the game.</summary>
         private void Head()
         {
-            header.Text = bridge.Goal ?? Greeting(bridge.Hour, bridge.Player, english);
+            header.Text = bridge.Goal ?? Greetings.Line(bridge.Hour, bridge.Player, english, turn);
             header.Trip = bridge.Trip;
-        }
-
-        internal static string Greeting(float hour, string player, bool english)
-        {
-            string words = hour >= 5 && hour < 11 ? (english ? "Good morning" : "早上好")
-                : hour >= 11 && hour < 13 ? (english ? "Good afternoon" : "中午好")
-                : hour >= 13 && hour < 18 ? (english ? "Good afternoon" : "下午好")
-                : english ? "Good evening" : "晚上好";
-            return string.IsNullOrEmpty(player) ? words : words + (english ? ", " : "，") + player;
         }
 
         private void Hint(string chinese, string other)
@@ -517,6 +509,7 @@ namespace GTA5AutoPilot
         internal void Prepare(int id)
         {
             if (owner != id) bubbles.Clear();
+            turn = (turn + random.Next(1, Greetings.Each)) % Greetings.Each;       // never the same line twice in a row
             owner = id;
             header.Weather(bridge.Hour, bridge.Rain);
             hideAt = timeout = leaveAt = DateTime.MaxValue;

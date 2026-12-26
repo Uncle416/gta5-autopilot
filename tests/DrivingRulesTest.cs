@@ -16,6 +16,29 @@ class DrivingRulesTest
     static Spot[] Arm(float x1, float x2, float y, float z) => new[]
         { new Spot(x1,y,z), new Spot(x2,y,z), new Spot(x1,y+.2f,z+.2f), new Spot(x2,y+.2f,z+.2f) };
 
+    static void GreetByTheHour()
+    {
+        string Say(float hour, string who, bool english, int turn = 0) => Greetings.Line(hour, who, english, turn);
+        foreach (var (hour, chinese, other) in new[]
+        {
+            (0f, "夜深了", "Still up"), (4.9f, "夜深了", "Still up"), (5f, "早上好", "Good morning"), (11f, "中午好", "Good afternoon"),
+            (13f, "下午好", "Good afternoon"), (18f, "晚上好", "Good evening"), (23f, "夜深了", "Still up"), (23.98f, "夜深了", "Still up")
+        })
+            Require(Say(hour, "Ann", false).StartsWith(chinese + "，Ann") && Say(hour, "Ann", true).StartsWith(other + ", Ann"), "greeting at " + hour);
+        Require(Say(12, "Ann", false, 2) == "吃了吗，Ann？" && Say(1, "Ann", true) == "Still up, Ann?", "a question keeps its mark");
+        for (int hour = 0; hour < 24; hour++)
+            foreach (bool english in new[] { false, true })
+            {
+                var lines = new System.Collections.Generic.HashSet<string>();
+                for (int turn = 0; turn < Greetings.Each; turn++)
+                {
+                    string plain = Say(hour, null, english, turn), named = Say(hour, "Ann", english, turn);
+                    Require(plain.IndexOfAny(new[] { ',', '，', '{' }) < 0 && lines.Add(plain), "without a name: " + plain);
+                    Require(named.Contains(english ? ", Ann" : "，Ann") && !named.Contains(english ? "，" : ","), "with a name: " + named);
+                }
+            }
+    }
+
     static void WaitAtBarriers()
     {
         float far;
@@ -492,6 +515,7 @@ class DrivingRulesTest
             Require(((p.Flags & 262144)!=0)==(i==3),"stays on its side of a motorway");
         }
         Require(DriveProfile.Find("invalid")==-1, "reject unknown");
+        GreetByTheHour();
         Console.WriteLine("Driving profiles + recovery + arrival regression PASS");
     }
 }
