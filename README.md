@@ -59,9 +59,10 @@ Press **Num6** to open the conversation. Confirm a proposed route or style befor
 | TCP v2, Windows chat and multi-stop navigation | C# and Python | Tested in Enhanced Story Mode with two captured stops, confirmation, four-second dwell, automatic continuation and final stop. |
 | DeepSeek and Qwen | Python | Both passed startup checks. DeepSeek handled appending a stop, replacing the destination and changing speed through Num6 in Enhanced Story Mode. |
 | Driving profiles and near-arrival timer | C# and Python | Observed comfort and sport changes, including a style-only request that kept the route. The car resumed after a red light. Num4/5 select comfort, standard, sport or wild (50/80/120/180 km/h targets). Only wild omits the traffic light flag. |
-| Recovery and reference destinations | C# and Python | Initial player smoke test reported no major issues. Reverse clearance and all 30 new locations still need individual verification. The car was rescued once in the game. It has not yet had to reverse there. |
+| Getting unstuck | C# and Python | Being put back on the road works in the game. Backing away from an obstacle does not work well enough yet: on 26 December the car backed up about 2 m from a bollard, drove into it again, and the player had to take over. It now backs up 3.5 m, which has not been tried in the game. |
+| Closed barrier arms | C# | The game's driver sometimes waits for ever at one. The plugin then rolls the car through at up to 4 m/s after 6 seconds, but not at the army base, the prison or railway crossings. Covered by rule tests, not yet seen in the game. |
 | Random drives over the whole map | C# and Python | The game names an ordinary road in every 500 m square, and squares the car has not been to come first. In the game the car has left the city, reached the northern end of the map and seen 155 squares by the end of 25 December. The whole map has not been covered yet. |
-| "Stop up ahead" | C# and Python | Pulls over, keeps the trip and drives on after "continue". It works against the simulated game and has not been tried in the real one yet. |
+| "Stop up ahead" | C# and Python | Pulls over, keeps the trip and drives on after "continue". Worked in the game on 26 December, at a city kerb and on a dirt road. A roadside full of parked cars has not come up yet. |
 | Automatic tests | Python and C# | 308 Python tests passed on 2026-12-26, as did the C# driving rule tests. They need neither the game nor a key. |
 | Natural-language understanding accuracy | 60-case evaluation set | Measured 2026-12-01: DeepSeek (`deepseek-flash`) 59/60, median latency 0.96 s; Qwen (`qwen-plus`) 54/60, median 0.56 s, with 8 fallbacks after no valid tool call; keyword fallback (no model) 22/60. Raw results in `eval_results/`. The one case both models failed (new-13) was caused by an over-strict ambiguity check in the program; fixed, re-run pending |
 | Place database `agent/places.json` (81 places) | Yes | All 81 were visited by the car and compared with pictures or seen in the game ([docs/PLACES.md](docs/PLACES.md), Chinese). |
@@ -154,9 +155,9 @@ API keys are read from environment variables only. Never commit them.
 ## Additional work
 
 1. Re-run `agent.eval` to confirm the new-13 fix; tune the prompt for Qwen's failure modes (unstable tool-call format, picking a place instead of asking, dropping existing stops when editing).
-2. Finish the 12-step Windows acceptance test; capture coordinates for common places.
+2. Finish the 12-step Windows acceptance test.
 3. Replace the mock game with replayed real logs so tests reflect real game behaviour.
-4. Verify reverse clearance in obstructed scenarios. Outside the 40 m arrival zone, reissue after 12 s without movement. At 24 s check for a wall, nearby traffic and rear clearance before a brief reverse (up to 600 ms). Otherwise reissue only. Red lights reset the timer, and a queue behind a stopped driver delays these steps for up to 60 s. The 90 s stuck fallback remains. If the game driver rocks to and fro within 5 m for 15 s, the same check runs every 15 s and the reverse lasts up to 1.4 s; after 90 s the car counts as stuck.
+4. Check in the game that backing up frees the car. Outside the 40 m arrival zone, the order is sent again after 12 s without movement. At 24 s the plugin checks for an obstacle in front, nobody nearby and free ground behind, then backs up 3.5 m at up to 2 m/s. Otherwise it only sends the order again. Red lights reset the timer, and a queue behind a stopped driver holds these steps back. If the car rocks to and fro within 5 m, the check runs every 15 s. After 90 s the car counts as stuck.
 5. **Perception:** on-demand scene questions and conditional profile changes work in a first in-game run. See the [handoff](docs/HANDOFF.md) for the traffic evaluation and remaining gaps.
 
 ## Known issues
