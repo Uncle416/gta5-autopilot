@@ -64,7 +64,7 @@ Press **Num6** to open the conversation. Confirm a proposed route or style befor
 | "Stop up ahead" | C# and Python | Pulls over, keeps the trip and drives on after "continue". It works against the simulated game and has not been tried in the real one yet. |
 | Automatic tests | Python and C# | 308 Python tests passed on 2026-12-26, as did the C# driving rule tests. They need neither the game nor a key. |
 | Natural-language understanding accuracy | 60-case evaluation set | Measured 2026-12-01: DeepSeek (`deepseek-flash`) 59/60, median latency 0.96 s; Qwen (`qwen-plus`) 54/60, median 0.56 s, with 8 fallbacks after no valid tool call; keyword fallback (no model) 22/60. Raw results in `eval_results/`. The one case both models failed (new-13) was caused by an over-strict ambiguity check in the program; fixed, re-run pending |
-| Place database `agent/places.json` (81 places) | Yes | The Windows launcher offers [30 approximate destinations](docs/PLACES.md) after confirmation. Other unverified placeholders still require capture. |
+| Place database `agent/places.json` (81 places) | Yes | All 81 were visited by the car and compared with pictures or seen in the game ([docs/PLACES.md](docs/PLACES.md), Chinese). |
 
 **What this project is not:** the driving itself is GTA V's built-in NPC AI (`TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE`), not a driving algorithm written here, and a list of places is not road-level path planning. An optional mode ([docs/VISION.md](docs/VISION.md), Chinese) lets a vision-language model describe the game window when asked. It can suggest a driving profile, which needs confirmation, but it does not steer or locate targets, so the project does not claim end-to-end visual navigation.
 

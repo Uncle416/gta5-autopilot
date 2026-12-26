@@ -888,7 +888,7 @@ class Agent:
         if stop["id"] not in self._optional:
             self._say(t("车在去{stop}的路上一直兜圈，可能开不到。你可以说「跳过」或「停下」。", stop=self._name(stop)))
             return
-        self._say(t("车在去{stop}的路上一直兜圈，开不到。这是随机选的站，我跳过它。", stop=self._name(stop)))
+        self._say(t("车在去{stop}的路上一直兜圈，开不到。这不是你点名的站，我跳过它。", stop=self._name(stop)))
         ack, problem = self._request("skip", mission_id=self.mission_id)
         if ack is None or not ack.get("ok"):
             self._say(t("没能跳过。") + (problem or self._error(ack)) + t(" 可以说「重试」「跳过」或「停下」。"))
@@ -994,7 +994,7 @@ class Agent:
                 if ack is None or not ack.get("ok"):
                     self._say(t("自动重试没有成功。") + (problem or self._error(ack)) + t(" 可以说「重试」「跳过」或「停下」。"))
             elif mine and (ev.get("stop") or {}).get("id") in self._optional:
-                self._say(t("还是开不到{stop}。这是随机选的站，我把车挪回路上，跳过它。", stop=stop))
+                self._say(t("还是开不到{stop}。这不是你点名的站，我把车挪回路上，跳过它。", stop=stop))
                 ack, problem = self._request("skip", mission_id=ev.get("mission_id"), rescue=True)
                 if ack is None or not ack.get("ok"):
                     self._say(t("没能跳过。") + (problem or self._error(ack)) + t(" 可以说「重试」「跳过」或「停下」。"))

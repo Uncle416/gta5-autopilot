@@ -61,7 +61,7 @@ GTA V Enhanced 多途经点导航原型，正在向「LLM 导航 Agent」推进�
 | 外部模型 | DeepSeek、百炼 Qwen | 两家均曾通过启动自检。增强版中使用 DeepSeek 和 Num6 实测了途中追加、改道和单独调速 |
 | 四档风格与红灯计时 | 热键、模型工具和离线短语 | 实测舒适档与运动档切换，单独调速保留路线，红灯后恢复行驶 |
 | 自然语言理解准确率 | 有评测集（60 条） | 2026-12-01 实测：DeepSeek（`deepseek-flash`）59/60，中位延迟 0.96 秒；Qwen（`qwen-plus`）54/60，中位延迟 0.56 秒，8 次未给出合格工具调用而降级；无模型的关键词模式 22/60。原始结果在 `eval_results/`。两家共同失败的 new-13 是程序的歧义检查过严，已修复，待重跑评测确认 |
-| 地点库 `agent/places.json`（81 个地点） | 有 | [30 个新增门店和加油站](docs/PLACES.md) 可在 Windows 确认后试导航，其他未实测占位点仍需采点 |
+| 地点库 `agent/places.json`（81 个地点） | 有 | 81 个都由车开到过，并看图或在游戏里核对，见 [docs/PLACES.md](docs/PLACES.md) |
 | 嵌入式 NLU（LlamaSharp + GGUF） | 无 | 已删除，由 `agent/` 取代 |
 | `nlu_sidecar/`（旧的外部 NLU） | 有 | 将由 `agent/` 取代；已知 `extract_yes_no` 子串误判问题未修 |
 | 全图随机跑 | C# 插件、Python 助手 | 实机已开出城，到过地图最北端。截至 12 月 25 日去过 155 个 500 米方格，还没跑遍全图 |

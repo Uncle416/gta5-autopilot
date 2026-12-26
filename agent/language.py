@@ -206,8 +206,8 @@ ENGLISH = {
     "去{stop}的路上卡住了（很久没有移动）。": "Stuck on the way to {stop}: the car has not moved for a long time.",
     "我先自动重试一次。": " I will retry once by myself.",
     "自动重试没有成功。": "The automatic retry failed. ",
-    "还是开不到{stop}。这是随机选的站，我把车挪回路上，跳过它。":
-        "The car still cannot reach {stop}. It was a random stop, so I am putting the car back on the road and skipping it.",
+    "还是开不到{stop}。这不是你点名的站，我把车挪回路上，跳过它。":
+        "The car still cannot reach {stop}. You did not ask for this stop yourself, so I am putting the car back on the road and skipping it.",
     "没能跳过。": "Could not skip it. ",
     "去{stop}的路上又卡住了，已重试 {count} 次，我不再自动重试。":
         "Stuck again on the way to {stop} after {count} attempt{s}. I will not retry by myself any more.",
@@ -254,8 +254,8 @@ ENGLISH = {
         "The car is driving in circles on the way to {stop}. I am making it follow the purple GPS line on the map.",
     "车在去{stop}的路上一直兜圈，可能开不到。你可以说「跳过」或「停下」。":
         'The car keeps driving in circles on the way to {stop} and may never get there. You can say "skip" or "stop".',
-    "车在去{stop}的路上一直兜圈，开不到。这是随机选的站，我跳过它。":
-        "The car keeps driving in circles on the way to {stop} and cannot get there. It is a random stop, so I am skipping it.",
+    "车在去{stop}的路上一直兜圈，开不到。这不是你点名的站，我跳过它。":
+        "The car keeps driving in circles on the way to {stop} and cannot get there. You did not ask for this stop yourself, so I am skipping it.",
     "车已经挪回路上。": "The car is back on the road.",
     "附近没找到空的路面，车留在原地。": "There is no free road nearby, so the car stays where it is.",
     "全部行程结束。": "The trip is finished.",
