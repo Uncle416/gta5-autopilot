@@ -139,6 +139,11 @@ namespace GTA5AutoPilot
         {
             AdvanceClock();
             if (_chat.Active) _chat.Trip = TripLine();
+            if (_chat.Focused)              // the mouse is for the window now, not for looking around
+            {
+                Game.DisableControlThisFrame(GTA.Control.LookLeftRight);
+                Game.DisableControlThisFrame(GTA.Control.LookUpDown);
+            }
 
             // ---- TCP: execute queued requests on the script thread ----
             DrainTcpRequests();
@@ -1703,7 +1708,7 @@ namespace GTA5AutoPilot
 
         private void OnKeyDown(object sender, KeyEventArgs e)
         {
-            if (_chat.Active) return;
+            if (_chat.Focused) return;      // open but not in use, the window must not take away the keys, least of all "stop"
             if (e.KeyCode == Keys.NumPad0) ToggleAutoPilot();
             else if (e.KeyCode == Keys.NumPad1) ContinueNavigation();
             else if (e.KeyCode == Keys.NumPad2) StopAutopilot();
@@ -1773,7 +1778,6 @@ namespace GTA5AutoPilot
 
         private void OpenChat()
         {
-            if (_chat.Active) return;
             if (!_tcpServer.IsConnected(_agentId))
             {
                 if (!_autoStart || !_assistant.Installed) AgentSubtitle("Num6: Start Navigation Agent first");

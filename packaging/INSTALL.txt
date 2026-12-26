@@ -31,6 +31,8 @@ Use
 
 Keys, all on the number pad
   6 chat    0 autopilot on or off    2 stop and end the trip    4 / 5 calmer / bolder    . emergency stop
+  In the chat window: Enter sends, Tab switches between Chinese and English input, Esc closes it and returns to the
+  game. If you cannot type, press 6 again.
 
 Good to know
   - You and the car can be hurt, and the police will chase you as usual.

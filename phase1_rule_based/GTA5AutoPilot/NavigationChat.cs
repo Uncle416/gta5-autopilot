@@ -21,6 +21,7 @@ namespace GTA5AutoPilot
         private volatile bool stopping;
         public volatile bool Active;
         public volatile bool Failed;
+        public volatile bool Focused;          // the keyboard belongs to the window; otherwise it is only being looked at
         public volatile string Trip = "";      // one-line trip status, written by the script thread
         public volatile bool English;          // the language the assistant speaks at the moment, likewise
         public volatile bool Sees = true;      // the assistant can look at the game
@@ -29,9 +30,15 @@ namespace GTA5AutoPilot
 
         internal string Text(string chinese, string english) => English ? english : chinese;
 
+        /// <summary>Opens the window. If it is open already, it gets the keyboard back.</summary>
         public void Open(int owner)
         {
-            if (Active || stopping) return;
+            if (stopping) return;
+            if (Active)
+            {
+                jobs.Enqueue(w => w.TakeKeyboard());
+                return;
+            }
             Active = true;
             jobs.Enqueue(w => w.OpenChat(owner));
             if (worker != null) return;
@@ -67,7 +74,7 @@ namespace GTA5AutoPilot
                 }
             }
             catch { Failed = true; }
-            finally { Active = false; }
+            finally { Active = Focused = false; }
         }
 
         public void Dispose()
@@ -165,6 +172,7 @@ namespace GTA5AutoPilot
 
         internal bool Busy
         {
+            get => busy;
             set { if (busy == value) return; busy = value; dots = 0; Arrange(); scroll = MaxScroll; }
         }
 
@@ -244,6 +252,7 @@ namespace GTA5AutoPilot
     internal class ChatWindow : Form
     {
         private const int ConfirmGuardMs = 600;     // a second Enter typed before the plan was visible is ignored
+        private const int ReadS = 5, DecideS = 15;  // how long it stays when the keyboard has gone back to the game
         // Label on the button, line it sends.
         private static readonly (string, string)[] ChineseShortcuts =
             { ("到哪了", "到哪了"), ("前面路况", "前面路况怎么样"), ("开慢点", "开慢点"), ("停下", "停下") };
@@ -261,11 +270,13 @@ namespace GTA5AutoPilot
         private readonly List<PillButton> shortcuts = new List<PillButton>();
         private readonly List<string> sent = new List<string>();
         private readonly float scale;
-        private int owner, recall;
+        private int owner, recall, read = ReadS;
         private bool confirming, english;
         private (string chinese, string english) hinted;
         private IntPtr game;
-        private DateTime confirmFrom, placeUntil;
+        private DateTime confirmFrom, placeUntil, takeUntil, giveUntil, leaveAt = DateTime.MaxValue, mouseMoved;
+        private Point mouse;
+        private InputLanguage typedWith, gameInput;     // of the window when it was last used, and of the game
         private int moved;
         private DateTime hideAt = DateTime.MaxValue;
         private DateTime timeout = DateTime.MaxValue;
@@ -431,16 +442,77 @@ namespace GTA5AutoPilot
         internal void OpenChat(int id)
         {
             game = GetForegroundWindow();
+            giveUntil = DateTime.MinValue;
             Prepare(id);
             Location = Corner(out string why);
             if (!IsHandleCreated) CreateHandle();       // in its place, but not to be seen before the controls are there
             Show();
-            Activate();
-            editor.Focus();
+            TakeKeyboard();
             // Seen in the game, not outside of it: the first time the window stood left of the middle, near the top.
             placeUntil = DateTime.UtcNow.AddSeconds(3);
             moved = 0;
             bridge.Notes.Enqueue($"{why}, shown at {Standing().Location}, size {Size}, scale {scale:0.##}");
+        }
+
+        /// <summary>The window belongs to the game's program, so Windows allows this, but the game may want it back at once.</summary>
+        internal void TakeKeyboard()
+        {
+            if (!Visible) return;
+            var front = GetForegroundWindow();
+            if (front != Handle && front != IntPtr.Zero) game = front;
+            takeUntil = DateTime.UtcNow.AddMilliseconds(800);
+            leaveAt = DateTime.MaxValue;
+            Take();
+        }
+
+        private void Take()
+        {
+            SetForegroundWindow(Handle);
+            Activate();
+            editor.Focus();
+        }
+
+        protected override void OnActivated(EventArgs e)
+        {
+            base.OnActivated(e);
+            bridge.Focused = true;
+            leaveAt = DateTime.MaxValue;
+            gameInput = InputLanguage.CurrentInputLanguage;
+            UseInput(typedWith ?? (english ? null : Installed(true)));
+            ClipCursor(IntPtr.Zero);        // the game keeps the mouse inside its own window
+        }
+
+        protected override void OnDeactivate(EventArgs e)
+        {
+            base.OnDeactivate(e);
+            bridge.Focused = false;
+        }
+
+        protected override bool ProcessTabKey(bool forward)     // WinForms keeps this key from KeyDown
+        {
+            SwitchInput();
+            return true;
+        }
+
+        /// <summary>Chinese and back with one key. The usual shortcuts of Windows do not always work above the game.</summary>
+        private void SwitchInput()
+        {
+            UseInput(Installed(!IsChinese(InputLanguage.CurrentInputLanguage)));
+            typedWith = InputLanguage.CurrentInputLanguage;
+        }
+
+        private static bool IsChinese(InputLanguage language) => language.Culture.TwoLetterISOLanguageName == "zh";
+
+        private static InputLanguage Installed(bool chinese)
+        {
+            foreach (InputLanguage language in InputLanguage.InstalledInputLanguages)
+                if (IsChinese(language) == chinese) return language;
+            return null;
+        }
+
+        private static void UseInput(InputLanguage language)
+        {
+            if (language != null && !language.Equals(InputLanguage.CurrentInputLanguage)) InputLanguage.CurrentInputLanguage = language;
         }
 
         // Lower right of the game: clear of the road ahead, the minimap and the subtitles.
@@ -476,11 +548,12 @@ namespace GTA5AutoPilot
         {
             if (owner != id) bubbles.Clear();
             owner = id;
-            hideAt = timeout = DateTime.MaxValue;
+            hideAt = timeout = leaveAt = DateTime.MaxValue;
             recall = sent.Count;
             bubbles.Busy = false;
             SetConfirming(false);
-            Hint("Enter 发送 · ↑ 上一条", "Enter: send · ↑: previous");
+            bool both = Installed(true) != null && Installed(false) != null;
+            Hint("Enter 发送 · ↑ 上一条" + (both ? " · Tab 换输入法" : ""), "Enter: send · ↑: previous" + (both ? " · Tab: 中/EN" : ""));
             Relabel();
             trip.Text = bridge.Trip;
             if (bubbles.Count > 0) return;
@@ -522,6 +595,8 @@ namespace GTA5AutoPilot
         {
             if (owner != id) return;
             bubbles.Add(phase == "notice" ? Speaker.Notice : Speaker.Agent, text);
+            leaveAt = DateTime.MaxValue;        // time to read this one
+            read = Math.Min(12, 4 + text.Length / 18);
             if (!Visible || phase == "notice") return;
             timeout = hideAt = DateTime.MaxValue;
             bubbles.Busy = false;
@@ -532,14 +607,44 @@ namespace GTA5AutoPilot
             {
                 Hint("可继续输入，稍后自动收起", "Keep typing, or this closes soon");
                 if (editor.TextLength == 0)
-                    hideAt = DateTime.UtcNow.AddSeconds(Math.Min(12, 4 + text.Length / 18));
+                    hideAt = DateTime.UtcNow.AddSeconds(read);
             }
         }
 
         internal void CheckDeadline()
         {
-            if (!Visible) return;
+            var now = DateTime.UtcNow;
+            var front = GetForegroundWindow();
+            if (!Visible)
+            {
+                // The game did not get the keyboard back: once more.
+                if (now < giveUntil && front != game && (front == IntPtr.Zero || front == Handle)) SetForegroundWindow(game);
+                else if (giveUntil != DateTime.MinValue)
+                {
+                    bridge.Notes.Enqueue(front == game ? "closed, keyboard back in the game" : "closed, keyboard in another program");
+                    giveUntil = DateTime.MinValue;
+                }
+                return;
+            }
             KeepPlace();
+            if (now < takeUntil)
+            {
+                if (front == game) Take();
+            }
+            else if (takeUntil != DateTime.MinValue)
+            {
+                bridge.Notes.Enqueue(front == Handle ? "has the keyboard" : "did not get the keyboard");
+                takeUntil = DateTime.MinValue;
+            }
+            if (Cursor.Position != mouse) { mouse = Cursor.Position; mouseMoved = now; }
+            // Left alone while the keyboard is in the game: it must not stand there for ever.
+            if (front == Handle || bubbles.Busy) leaveAt = DateTime.MaxValue;
+            else if (leaveAt == DateTime.MaxValue) leaveAt = now.AddSeconds(confirming ? DecideS : Math.Max(ReadS, read));
+            if (now >= leaveAt)
+            {
+                Dismiss(true);
+                return;
+            }
             bubbles.Animate();
             if (english != bridge.English) Relabel();
             if (trip.Text != bridge.Trip) trip.Text = bridge.Trip;
@@ -549,18 +654,25 @@ namespace GTA5AutoPilot
                 bubbles.Busy = false;
                 Hint("未收到回复，请检查助手连接", "No reply. Is the assistant running?");
             }
-            if (DateTime.UtcNow >= hideAt && editor.TextLength == 0 && !Bounds.Contains(Cursor.Position)) Dismiss();
+            bool pointing = Bounds.Contains(mouse) && now < mouseMoved.AddSeconds(ReadS);
+            if (now >= hideAt && editor.TextLength == 0 && !pointing) Dismiss();
         }
 
-        private void Dismiss()
+        private void Dismiss(bool keepDraft = false)
         {
             if (!Visible) return;
             bridge.Inputs.Enqueue((owner, null));
-            editor.Clear();
+            if (!keepDraft) editor.Clear();
             // Only hand focus back to the game if the user has not already switched elsewhere.
-            if (game != IntPtr.Zero && GetForegroundWindow() == Handle) SetForegroundWindow(game);
+            if (game != IntPtr.Zero && GetForegroundWindow() == Handle)
+            {
+                typedWith = InputLanguage.CurrentInputLanguage;
+                UseInput(gameInput);        // a Chinese input method would catch the keys for driving
+                SetForegroundWindow(game);
+                giveUntil = DateTime.UtcNow.AddSeconds(1);
+            }
             Hide();
-            bridge.Active = false;
+            bridge.Focused = bridge.Active = false;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -568,6 +680,7 @@ namespace GTA5AutoPilot
 
         [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+        [DllImport("user32.dll")] private static extern bool ClipCursor(IntPtr area);
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
         [DllImport("user32.dll")] private static extern int GetWindowThreadProcessId(IntPtr window, out int process);
         [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, int flags);
