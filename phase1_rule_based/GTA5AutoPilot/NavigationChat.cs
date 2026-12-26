@@ -14,6 +14,8 @@ namespace GTA5AutoPilot
     {
         internal readonly ConcurrentQueue<(int owner, string text)> Inputs =
             new ConcurrentQueue<(int, string)>();
+        /// <summary>Where the window opened and why, for the plugin's log.</summary>
+        internal readonly ConcurrentQueue<string> Notes = new ConcurrentQueue<string>();
         private readonly ConcurrentQueue<Action<ChatWindow>> jobs =
             new ConcurrentQueue<Action<ChatWindow>>();
         private volatile bool stopping;
@@ -257,14 +259,16 @@ namespace GTA5AutoPilot
         private bool confirming, english;
         private (string chinese, string english) hinted;
         private IntPtr game;
-        private DateTime confirmFrom;
+        private DateTime confirmFrom, placeUntil;
+        private int moved;
         private DateTime hideAt = DateTime.MaxValue;
         private DateTime timeout = DateTime.MaxValue;
 
         internal ChatWindow(NavigationChat bridge)
         {
             this.bridge = bridge;
-            using (var graphics = CreateGraphics()) scale = Math.Max(1f, graphics.DpiX / 96f);
+            // Not CreateGraphics(): that makes the window right now, where Windows likes it, and it shows up there first.
+            using (var graphics = Graphics.FromHwnd(IntPtr.Zero)) scale = Math.Max(1f, graphics.DpiX / 96f);
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
             AutoScaleMode = AutoScaleMode.None;
@@ -381,6 +385,8 @@ namespace GTA5AutoPilot
             {
                 int round = 2;      // Windows 11 only. Older systems keep square corners.
                 DwmSetWindowAttribute(Handle, 33, ref round, sizeof(int));
+                int still = 1;      // no flying in or out
+                DwmSetWindowAttribute(Handle, 3, ref still, sizeof(int));
             }
             catch (Exception ex) when (ex is DllNotFoundException || ex is EntryPointNotFoundException) { }
         }
@@ -418,14 +424,44 @@ namespace GTA5AutoPilot
         {
             game = GetForegroundWindow();
             Prepare(id);
-            var area = Screen.FromPoint(Cursor.Position).WorkingArea;
-            if (GetWindowRect(game, out var r) && r.Right - r.Left >= Width && r.Bottom - r.Top >= Height)
-                area = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
-            // Lower right: clear of the road ahead, the minimap and the subtitles.
-            Location = new Point(area.Right - Width - S(28), area.Bottom - Height - S(48));
+            Location = Corner(out string why);
+            if (!IsHandleCreated) CreateHandle();       // in its place, but not to be seen before the controls are there
             Show();
             Activate();
             editor.Focus();
+            // Seen in the game, not outside of it: the first time the window stood left of the middle, near the top.
+            placeUntil = DateTime.UtcNow.AddSeconds(3);
+            moved = 0;
+            bridge.Notes.Enqueue($"{why}, shown at {Standing().Location}, size {Size}, scale {scale:0.##}");
+        }
+
+        // Lower right of the game: clear of the road ahead, the minimap and the subtitles.
+        private Point Corner(out string why)
+        {
+            var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+            GetWindowThreadProcessId(game, out int process);
+            bool ours = process == System.Diagnostics.Process.GetCurrentProcess().Id && !(IsHandleCreated && game == Handle);
+            bool known = GetWindowRect(game, out var r);
+            var window = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+            bool use = ours && known && window.Width >= Width && window.Height >= Height;
+            why = $"screen {area}, window in front {window}{(ours ? "" : " of another program")}{(use ? "" : ", not used")}";
+            if (use) area = window;
+            return new Point(area.Right - Width - S(28), area.Bottom - Height - S(48));
+        }
+
+        private Rectangle Standing()
+        {
+            GetWindowRect(Handle, out var r);
+            return Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+        }
+
+        private void KeepPlace()
+        {
+            if (DateTime.UtcNow >= placeUntil) return;
+            Point corner = Corner(out string why), at = Standing().Location;
+            if (Math.Abs(at.X - corner.X) <= 2 && Math.Abs(at.Y - corner.Y) <= 2) return;
+            SetWindowPos(Handle, IntPtr.Zero, corner.X, corner.Y, 0, 0, 0x15);     // no size, order or activation
+            if (moved++ < 3) bridge.Notes.Enqueue($"stood at {at}, moved to {Standing().Location}; {why}");
         }
 
         internal void Prepare(int id)
@@ -493,6 +529,7 @@ namespace GTA5AutoPilot
         internal void CheckDeadline()
         {
             if (!Visible) return;
+            KeepPlace();
             bubbles.Animate();
             if (english != bridge.English) Relabel();
             if (trip.Text != bridge.Trip) trip.Text = bridge.Trip;
@@ -522,6 +559,8 @@ namespace GTA5AutoPilot
         [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
+        [DllImport("user32.dll")] private static extern int GetWindowThreadProcessId(IntPtr window, out int process);
+        [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, int flags);
         [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
     }
 }

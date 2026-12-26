@@ -24,6 +24,15 @@ namespace GTA5AutoPilot
         public const float PenRadius = 40f;               // not further away than this, however much the car moves ...
         public const int PenMs = 180000;                  // ... for this long without lights and queues = stuck
         public const int PenAgainMs = 90000;              // the same on the second try, when the car is still in the same trap
+        public const int GateWaitMs = 6000;               // standing this long in front of a barrier arm = the driver will not go on
+        public const int GateLookMs = 1000;               // look for an arm this often while standing
+        public const float GateReachM = 9f;               // ... this far ahead of the bumper
+        public const float GateHighM = 2f;                // an arm above this is open
+        public const float GateMps = 4f;                  // roll through at this speed
+        public const float GateFarM = 14f;                // ... and no further than this
+        public const int GateMs = 6000;                   // ... nor longer
+        public const int GateTries = 2;
+        public const float GateLeaveM = 15f;              // this far away from the last try: another barrier
         public const float SlowMps = 7f;                  // below this on an open road all the time = the car is broken
         public const int SlowMs = 45000;                  // ... repair it after this
         public const int SlowAgainMs = 120000;            // and not again before this

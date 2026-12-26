@@ -135,7 +135,7 @@ Windows 扩展更新于 2026-12-25。
 | `rescued` | `ok` | 跳过卡住的一站前挪过车；`ok` 为 false 表示附近没有空路面，车没动 |
 | `repaired` | `reason`, `engine_health`, `body_health` | 车修好了，数值是修之前的；`reason` 为 `slow`（没有等灯排队却一直开不快）或 `arrived`（到站时车有损伤） |
 | `gps_follow` | `on`, `stop` | 开始沿导航线开；`on` 为 false 表示没有线可跟，已改回平常开法 |
-| `drive_order` | `reason`, `x`, `y` | 给司机发了一次驾驶指令。`reason`：`start`（出发、换档或恢复）、`gps_line`（线上的下一点）、`driver_done`（司机自己停了）、`standing`（停了 30 秒以上）、`replan`、`reversed`、`pull_over`（去选好的路边）、`park`（靠边停进去，带 `edge`：路沿位置来自 `boundary`、`side` 还是按车道数估算的 `lanes`；`edge_m`：路沿在本车道右侧多少米；`shoulder`：`free` 表示停到边线外的路肩上，否则是不能停的原因，如 `uneven`、`blocked`、`no ground` 或地面材质名） |
+| `drive_order` | `reason`, `x`, `y` | 给司机发了一次驾驶指令。`reason`：`start`（出发、换档或恢复）、`gps_line`（线上的下一点）、`driver_done`（司机自己停了）、`standing`（停了 30 秒以上）、`replan`、`reversed`、`gate`（刚穿过栏杆）、`pull_over`（去选好的路边）、`park`（靠边停进去，带 `edge`：路沿位置来自 `boundary`、`side` 还是按车道数估算的 `lanes`；`edge_m`：路沿在本车道右侧多少米；`shoulder`：`free` 表示停到边线外的路肩上，否则是不能停的原因，如 `uneven`、`blocked`、`no ground` 或地面材质名） |
 | `parked` | `stop`（接下来去哪一站）, `at_stop`, `at_side`, `off_m`, `aside_m` | 应 `pull_over` 停好了。`at_stop` 为 true 表示停在站上；`at_side` 为 false 表示停下了，但沿路差了 5 米以上，或横向差了 1.5 米以上；`off_m` 是相差的距离，`aside_m` 是横向偏差，负数表示偏左 |
 | `pull_over_failed` | `stop` | 一直没找到能靠边的地方，车继续开 |
 | `skipped` | `stop`, `remaining` | 某一站被跳过 |

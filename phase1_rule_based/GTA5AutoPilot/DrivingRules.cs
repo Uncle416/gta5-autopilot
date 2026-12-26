@@ -222,6 +222,78 @@ namespace GTA5AutoPilot
         }
     }
 
+    /// <summary>What stands in front of the car: nothing, an arm the car may roll through, the same with somebody
+    /// in the way, or an arm where the car has no business.</summary>
+    internal enum Gate { None, Arm, Busy, Kept }
+    internal enum GateStep { None, Go, Stuck }
+
+    /// <summary>
+    /// The game's driver waits for ever in front of a barrier arm. The car then rolls through by itself. If that does
+    /// not help either, it counts as stuck at once instead of after 90 seconds.
+    /// </summary>
+    internal sealed class GateWatch
+    {
+        private long since = -1, waitedAt = long.MinValue / 2, lookedAt, wentAt;
+        private float ax, ay, fromX, fromY, metres;
+        private int tries;
+        /// <summary>The car is rolling through right now.</summary>
+        internal bool Going { get; private set; }
+
+        internal void Reset() { since = -1; Going = false; }
+
+        internal GateStep Update(long now, float x, float y, float speed, bool waiting, System.Func<Gate> look)
+        {
+            if (waiting) waitedAt = now;
+            if (since < 0 || speed >= .5f) { since = now; lookedAt = long.MinValue / 2; }
+            if (tries > 0 && new Spot(ax, ay, 0).To(x, y) > Configuration.GateLeaveM) tries = 0;
+            // The game's flag for a red light drops out for some seconds. Never roll into a junction then.
+            if (now - since < Configuration.GateWaitMs || now - waitedAt < Configuration.LightGapMs ||
+                now - lookedAt < Configuration.GateLookMs) return GateStep.None;
+            lookedAt = now;
+            Gate gate = look();
+            if (gate == Gate.None || gate == Gate.Busy) return GateStep.None;
+            since = -1;
+            if (gate == Gate.Kept) return GateStep.Stuck;
+            if (tries >= Configuration.GateTries)
+            {
+                tries--;        // one more try if somebody says "retry"
+                return GateStep.Stuck;
+            }
+            if (tries++ == 0) { ax = x; ay = y; }
+            return GateStep.Go;
+        }
+
+        internal void Go(long now, float x, float y, float far)
+        {
+            Going = true; wentAt = now; fromX = x; fromY = y;
+            metres = System.Math.Min(far, Configuration.GateFarM);
+        }
+
+        internal float Gone(float x, float y) => new Spot(fromX, fromY, 0).To(x, y);
+
+        /// <summary>True as long as the car has to go on rolling.</summary>
+        internal bool Rolling(long now, float x, float y, bool free) =>
+            Going = Going && free && Gone(x, y) < metres && now - wentAt < Configuration.GateMs;
+
+        /// <summary>
+        /// Whether an arm lies across the way. Its corners are given as seen from the car: X to the right, Y ahead,
+        /// Z above the ground. A raised arm stands beside the lane, or high above it. far: how far ahead it ends.
+        /// </summary>
+        internal static bool Across(Spot[] corners, float halfWidth, float front, out float far)
+        {
+            float left = float.MaxValue, right = float.MinValue, near = float.MaxValue, high = float.MinValue;
+            far = float.MinValue;
+            foreach (var c in corners)
+            {
+                left = System.Math.Min(left, c.X); right = System.Math.Max(right, c.X);
+                near = System.Math.Min(near, c.Y); far = System.Math.Max(far, c.Y);
+                high = System.Math.Max(high, c.Z);
+            }
+            return left < halfWidth && right > -halfWidth && right - left > 2f && high < Configuration.GateHighM &&
+                   far > front - .5f && near < front + Configuration.GateReachM;
+        }
+    }
+
     /// <summary>A damaged car creeps along at 15 km/h, even though it cannot be destroyed.</summary>
     internal sealed class SlowWatch
     {

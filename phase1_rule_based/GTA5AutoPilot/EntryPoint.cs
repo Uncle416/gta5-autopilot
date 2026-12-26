@@ -40,6 +40,9 @@ namespace GTA5AutoPilot
         private readonly RecoveryWatch _recovery = new RecoveryWatch();
         private readonly PenWatch _pen = new PenWatch();
         private readonly SlowWatch _slow = new SlowWatch();
+        private readonly GateWatch _gate = new GateWatch();
+        private Prop _arm;                  // the barrier arm in front of the car
+        private float _armFar;              // how far ahead it ends
         private readonly LineFollower _line = new LineFollower();
         private readonly PullOver _pull = new PullOver();
         private string _edgeFrom;          // how the edge of the road was found, for the logs
@@ -129,6 +132,7 @@ namespace GTA5AutoPilot
                 GTA.UI.Screen.ShowSubtitle("TCP server error: " + _tcpServer.LastError, 5000);
             }
 
+            while (_chat.Notes.TryDequeue(out var note)) WriteLog("chat window: " + note);
             while (_chat.Inputs.TryDequeue(out var input))
             {
                 if (input.owner != _agentId || !_tcpServer.IsConnected(_agentId))
@@ -254,6 +258,7 @@ namespace GTA5AutoPilot
                         Function.Call<bool>(Hash.IS_VEHICLE_STOPPED_AT_TRAFFIC_LIGHTS, vehicle);
                     _atLight = atLight;
                     if (_needsIssue) { ResetRecovery(); _pull.Again(); }
+                    if (_gate.Going && RollThrough(driver, vehicle, dest)) { _statusCounter++; return; }
                     if (_pull.On && PullingOver(driver, vehicle, distToDest)) { _statusCounter++; return; }
                     if (_reverseUntil != 0)
                     {
@@ -267,6 +272,19 @@ namespace GTA5AutoPilot
                                                 !atLight && QueuedBehindDriver(vehicle));
                     if (_pen.Update(_clockMs, pos.X, pos.Y, atLight || _recovery.Queuing, _legRetries > 0))
                         step = RecoveryStep.Stuck;
+                    if (step != RecoveryStep.Stuck && distToDest > Configuration.NearDestinationRadius)
+                    {
+                        var gate = _gate.Update(_clockMs, pos.X, pos.Y, vehicle.Speed, atLight || _recovery.Queuing,
+                                                () => LookForGate(driver, vehicle));
+                        if (gate == GateStep.Go)
+                        {
+                            _gate.Go(_clockMs, pos.X, pos.Y, _armFar - vehicle.Model.Dimensions.Item1.Y + 1f);
+                            Emit("recovery", new JObject { ["action"] = "gate", ["model"] = _arm.Model.Hash,
+                                ["stationary_ms"] = _recovery.HeldMs });
+                            return;
+                        }
+                        if (gate == GateStep.Stuck) step = RecoveryStep.Stuck;
+                    }
                     if (_slow.Update(_clockMs, vehicle.Speed, atLight || _recovery.Queuing)) Repair(vehicle, "slow");
                     bool driverDone = driver.GetScriptTaskStatus(ScriptTaskNameHash.VehicleDriveToCoordLongrange)
                                       == ScriptTaskStatus.Finished;
@@ -391,6 +409,7 @@ namespace GTA5AutoPilot
         {
             _recovery.Reset();
             _slow.Reset();
+            _gate.Reset();
             _reverseUntil = 0;
         }
 
@@ -420,6 +439,82 @@ namespace GTA5AutoPilot
                 }
             }
             return _queued;
+        }
+
+        // Arms of barriers. The first two were seen in front of the standing car. Never those of railway crossings.
+        private static readonly string[] ArmNames =
+        {
+            "prop_sec_barrier_ld_01a", "prop_sec_barrier_ld_02a", "prop_sec_barier_02a", "prop_sec_barier_02b",
+            "prop_sec_barier_03a", "prop_sec_barier_03b", "prop_sec_barier_04a", "prop_sec_barier_04b"
+        };
+        private Model[] _arms;
+
+        private Gate LookForGate(Ped driver, Vehicle car)
+        {
+            var size = car.Model.Dimensions;
+            float front = size.Item2.Y;
+            _arm = null;
+            _arms = _arms ?? System.Array.ConvertAll(ArmNames, name => new Model(name));
+            foreach (var prop in World.GetNearbyProps(car.Position, front + Configuration.GateReachM + 8f, _arms))
+            {
+                if (prop == null || !prop.Exists()) continue;
+                var box = prop.Model.Dimensions;
+                var corners = new Spot[8];
+                for (int i = 0; i < 8; i++)
+                    corners[i] = ToSpot(car.GetPositionOffset(prop.GetOffsetPosition(new Vector3(
+                        (i & 1) == 0 ? box.Item1.X : box.Item2.X, (i & 2) == 0 ? box.Item1.Y : box.Item2.Y,
+                        (i & 4) == 0 ? box.Item1.Z : box.Item2.Z))) - new Vector3(0, 0, size.Item1.Z));
+                if (!GateWatch.Across(corners, size.Item2.X, front, out float far) || _arm != null && far <= _armFar) continue;
+                _arm = prop;
+                _armFar = far;
+            }
+            if (_arm == null) return Gate.None;
+            // Soldiers and prison guards behind these. Better to turn back.
+            string zone = Function.Call<string>(Hash.GET_NAME_OF_ZONE, _arm.Position.X, _arm.Position.Y, _arm.Position.Z);
+            if (zone == "ARMYB" || zone == "JAIL") return Gate.Kept;
+            float z = size.Item1.Z + 1f;
+            foreach (float x in new[] { -size.Item2.X * .85f, 0f, size.Item2.X * .85f })
+                if (Probe(car, new Vector3(x, front - .3f, z), new Vector3(x, _armFar + front - size.Item1.Y + 1f, z), 1) != false)
+                    return Gate.Busy;
+            return GateFree(driver, car) ? Gate.Arm : Gate.Busy;
+        }
+
+        // Nobody in the way, and no traffic coming along a road just behind the barrier.
+        private static bool GateFree(Ped driver, Vehicle car)
+        {
+            float half = car.Model.Dimensions.Item2.X, front = car.Model.Dimensions.Item2.Y;
+            foreach (var other in World.GetNearbyVehicles(car.Position, 35f))
+            {
+                if (other == null || !other.Exists() || other == car) continue;
+                Vector3 at = car.GetPositionOffset(other.Position);
+                if (at.Y < front || at.Y > 22f || System.Math.Abs(at.Z) > 4f) continue;
+                if (System.Math.Abs(at.X) < half + 2f || other.Speed > 2f) return false;
+            }
+            foreach (var ped in World.GetNearbyPeds(car.Position, 20f))
+            {
+                if (ped == null || !ped.Exists() || ped == driver || ped.IsInVehicle()) continue;
+                Vector3 at = car.GetPositionOffset(ped.Position);
+                if (at.Y > 0f && at.Y < 18f && System.Math.Abs(at.X) < half + 1.5f && System.Math.Abs(at.Z) < 3f) return false;
+            }
+            return true;
+        }
+
+        /// <summary>Straight on, slowly, through the arm. False when that is over and the driver takes over again.</summary>
+        private bool RollThrough(Ped driver, Vehicle car, Vector3 dest)
+        {
+            Vector3 pos = car.Position;
+            if (_gate.Rolling(_clockMs, pos.X, pos.Y, _arm != null && _arm.Exists() && GateFree(driver, car)))
+            {
+                Function.Call(Hash.SET_ENTITY_NO_COLLISION_ENTITY, _arm, car, true);    // for this frame
+                Function.Call(Hash.TASK_VEHICLE_TEMP_ACTION, driver, car, 9, 300);
+                if (car.Speed > Configuration.GateMps)
+                    Function.Call(Hash.SET_VEHICLE_FORWARD_SPEED, car, Configuration.GateMps);
+                return true;
+            }
+            Emit("recovery", new JObject { ["action"] = "gate_done", ["moved_m"] = Round1(_gate.Gone(pos.X, pos.Y)) });
+            IssueDriveTask(driver, car, Aim(dest), "gate");
+            StartProgressWindow(pos);
+            return false;
         }
 
         // Synchronous probes only on the second recovery attempt. Unknown results veto reversing.
@@ -1450,6 +1545,11 @@ namespace GTA5AutoPilot
             ev["mission_id"] = _missionId;
             string line = Serialize(ev);
             _tcpServer.Broadcast(line);
+            WriteLog(line);
+        }
+
+        private void WriteLog(string line)
+        {
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(_logPath));

@@ -13,6 +13,67 @@ class DrivingRulesTest
         return clamps || done + metres <= 2000;
     };
 
+    static Spot[] Arm(float x1, float x2, float y, float z) => new[]
+        { new Spot(x1,y,z), new Spot(x2,y,z), new Spot(x1,y+.2f,z+.2f), new Spot(x2,y+.2f,z+.2f) };
+
+    static void WaitAtBarriers()
+    {
+        float far;
+        // Quarry exit, 26 December: the pivot 4.7 m ahead and 3.4 m to the right, the arm down.
+        Require(GateWatch.Across(Arm(-3, 3.4f, 4.7f, .8f), 1, 2.5f, out far) && far > 4.8f, "an arm across the way");
+        Require(!GateWatch.Across(Arm(-6.5f, -2, 4.7f, .8f), 1, 2.5f, out far), "the lane next to ours");
+        Require(!GateWatch.Across(Arm(3.3f, 3.5f, 4.7f, .8f), 1, 2.5f, out far), "a raised arm beside the lane");
+        Require(!GateWatch.Across(Arm(-3, 3.4f, 4.7f, 3), 1, 2.5f, out far), "a raised arm above the lane");
+        Require(!GateWatch.Across(Arm(-3, 3.4f, -4, .8f), 1, 2.5f, out far), "behind the car");
+        Require(!GateWatch.Across(Arm(-3, 3.4f, 13, .8f), 1, 2.5f, out far), "too far ahead");
+
+        var g = new GateWatch();
+        int looks = 0, goes = 0; long stuckAt = -1;
+        Func<Gate> arm = () => { looks++; return Gate.Arm; };
+        for (int t=0;t<6000;t+=50) Require(g.Update(t,0,0,0,false,arm)==GateStep.None && looks==0, "do not even look at first");
+        Require(g.Update(6000,0,0,0,false,arm)==GateStep.Go, "go after 6 seconds");
+        g.Go(6000,0,0,8);
+        Require(g.Rolling(7000,4,0,true) && g.Going, "rolling");
+        Require(!g.Rolling(8000,8.1f,0,true) && !g.Going, "through");
+        g.Go(9000,0,0,8);
+        Require(!g.Rolling(9050,0,0,false) && !g.Going, "somebody steps in front");
+        g.Go(10000,0,0,99);
+        Require(g.Rolling(11000,13,0,true) && !g.Rolling(12000,14.1f,0,true), "never far");
+        g.Go(20000,0,0,8);
+        Require(!g.Rolling(26000,1,0,true), "does not move: give up");
+
+        g = new GateWatch();
+        for (int t=0;t<=60000 && stuckAt<0;t+=50)
+        {
+            var step = g.Update(t,0,0,0,false,arm);
+            if (step==GateStep.Go) goes++;
+            if (step==GateStep.Stuck) stuckAt = t;
+        }
+        Require(goes==2 && stuckAt>0 && stuckAt<20000, "two tries, then stuck soon, not after 90 s: " + stuckAt);
+        g.Reset();
+        goes = 0; stuckAt = -1;
+        for (int t=60000;t<=90000 && stuckAt<0;t+=50)
+        {
+            var step = g.Update(t,0,0,0,false,arm);
+            if (step==GateStep.Go) goes++;
+            if (step==GateStep.Stuck) stuckAt = t;
+        }
+        Require(goes==1 && stuckAt>0, "one more try after a retry");
+        g.Update(100000,40,0,10,false,arm);
+        goes = 0;
+        for (int t=100050;t<=130000;t+=50) if (g.Update(t,40,0,0,false,arm)==GateStep.Go) goes++;
+        Require(goes>=2, "another barrier starts afresh");
+
+        g = new GateWatch(); looks = 0;
+        for (int t=0;t<=300000;t+=50) Require(g.Update(t,0,0,0,t%15000<100,arm)==GateStep.None && looks==0, "never at lights or in queues");
+        g = new GateWatch();
+        for (int t=0;t<=80000;t+=50) Require(g.Update(t,0,0,0,false,()=>Gate.None)==GateStep.None &&
+                                             g.Update(t,0,0,0,false,()=>Gate.Busy)==GateStep.None, "no arm, or not free");
+        g = new GateWatch(); GateStep kept = GateStep.None;
+        for (int t=0;t<=6000;t+=50) kept = g.Update(t,0,0,0,false,()=>Gate.Kept);
+        Require(kept==GateStep.Stuck, "no way into the army base");
+    }
+
     static void FollowTheLine()
     {
         Func<Spot, float> onNode = s => 0;
@@ -374,6 +435,7 @@ class DrivingRulesTest
         Require(DriveOrder.SendAgain(false, true, 0, 6000) && DriveOrder.SendAgain(false, true, 50, 6000), "the driver gave up");
         Require(!DriveOrder.SendAgain(true, true, 0, 600000), "lights and queues");
         FollowTheLine();
+        WaitAtBarriers();
         FindARoadside();
         StandOnTheShoulder();
         StopUpAhead();
