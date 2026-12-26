@@ -4,12 +4,11 @@ import json
 from collections import deque
 import getpass
 import os
-from pathlib import Path
 import re
-import sys
 import threading
 import time
 
+from . import screen
 from .language import preferred, speaker
 from .llm import ask_qwen_url, Provider, LLMError
 
@@ -42,50 +41,6 @@ def choose(frames, question, now):
     return [recent[round(i * (len(recent)-1) / 3)] for i in range(4)]
 
 
-def game_window():
-    import psutil
-    import win32gui as gui
-    import win32process
-    windows = []
-    def collect(hwnd, _):
-        if not gui.IsWindowVisible(hwnd) or gui.IsIconic(hwnd):
-            return
-        _, _, w, h = gui.GetClientRect(hwnd)
-        if w < 640 or h < 360:
-            return
-        pid = win32process.GetWindowThreadProcessId(hwnd)[1]
-        try:
-            if psutil.Process(pid).name().lower() == "gta5_enhanced.exe":
-                windows.append((w*h, hwnd))
-        except psutil.Error:
-            pass
-    gui.EnumWindows(collect, None)
-    return max(windows)[1] if windows else None
-
-
-def compact(jpg):
-    import cv2
-    import numpy as np
-    img = cv2.imdecode(np.frombuffer(jpg, dtype=np.uint8), cv2.IMREAD_COLOR)
-    small = cv2.resize(img, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
-    ok, data = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 78])
-    if not ok:
-        raise ValueError("JPEG encoding failed")
-    return data.tobytes()
-
-
-def encode(pixels):
-    import cv2
-    h, w = pixels.shape[:2]
-    scale = min(1, 1280 / w, 720 / h)
-    img = cv2.resize(pixels, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR)
-    img = cv2.cvtColor(img, cv2.COLOR_BGRA2BGR)
-    if img[::10, ::10].std() < 2:
-        return None
-    ok, data = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 82])
-    return data.tobytes() if ok else None
-
-
 class Vision:
     def __init__(self, model, metrics=None):
         self.metrics = metrics
@@ -95,38 +50,30 @@ class Vision:
         self.busy = threading.Lock()
         self.stop = threading.Event()
 
-    def capture(self):
-        from windows_capture import WindowsCapture
+    def capture(self, component):
         while not self.stop.is_set():
             control = None
             try:
-                hwnd = game_window()
+                hwnd = screen.game_window()
                 if not hwnd:
                     self.stop.wait(2)
                     continue
-                capture = WindowsCapture(window_hwnd=hwnd, cursor_capture=False,
-                                         minimum_update_interval=500)
                 closed = threading.Event()
 
-                @capture.event
-                def on_frame_arrived(frame, internal):
+                def on_frame(pixels, width, height, pitch):
                     try:
                         now = time.monotonic()
                         with self.lock:
                             if self.frames and now - self.frames[-1][0] < .42:
                                 return
-                        jpg = encode(frame.frame_buffer)
+                        jpg = screen.encode(pixels, width, height, pitch)
                         if jpg and not self.stop.is_set():
                             with self.lock:
                                 self.frames.append((now, jpg))
                     except Exception:
                         closed.set()
 
-                @capture.event
-                def on_closed():
-                    closed.set()
-
-                control = capture.start_free_threaded()
+                control = screen.capture(component, hwnd, 500, on_frame, closed.set)
                 while not closed.is_set() and not self.stop.wait(.5):
                     with self.lock:
                         while self.frames and time.monotonic() - self.frames[0][0] > 6:
@@ -183,7 +130,7 @@ class Vision:
             content = []
             for i, (taken, jpg) in enumerate(frames):
                 if i < len(frames) - 1:
-                    jpg = compact(jpg)
+                    jpg = screen.halve(jpg)
                 url = "data:image/jpeg;base64," + base64.b64encode(jpg).decode("ascii")
                 content.extend([{"type":"text", "text":f"提问前 {now-taken:.1f} 秒"},
                                 {"type":"image_url", "image_url":{"url":url}}])
@@ -203,6 +150,8 @@ class Vision:
                 status = "http_" + code.group(1)
             if exc.kind in ("network", "timeout"):
                 return t("百炼视觉连接中断或超时。可直接重新提问，无需重启或重填密钥。")
+            if status == "http_401":
+                return t("千问不认这个密钥，看不了画面。请检查密钥和区域。")
             return t("百炼视觉请求失败（{error}），请检查模型、密钥和区域。", error=exc.kind)
         finally:
             try:
@@ -242,13 +191,12 @@ def separate_model():
 
 def launch(model, metrics=None):
     t = speaker(preferred())
-    sys.path.append(str(Path(__file__).resolve().parents[1] / ".vision-deps"))
     try:
-        import windows_capture, cv2, win32gui, win32process, psutil
+        component = screen.component()
     except (ImportError, OSError):
         print(t("未能加载窗口采集依赖，本次仅提供导航。"))
         return None
     vision = Vision(model, metrics)
-    threading.Thread(target=vision.capture, daemon=True, name="gta-window").start()
+    threading.Thread(target=vision.capture, args=(component,), daemon=True, name="gta-window").start()
     print(t("视觉已开启（{model}）。按 Num6 问「前面有什么？」或「看图：刚才发生了什么？」", model=model.model))
     return vision

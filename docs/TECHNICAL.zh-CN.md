@@ -54,7 +54,7 @@ GTA V Enhanced 多途经点导航原型，正在向「LLM 导航 Agent」推进�
 
 在两个路边停车点分别执行 `python tools/smoke_test.py capture A` 和 `python tools/smoke_test.py capture B`，然后重启助手。采点和日志只保存在本机。未采集时可先测试「状态」。
 
-用安装包时不用终端：游戏文件夹里有 `GTA5AutoPilot`（自带 Python 和助手），插件在进入游戏约 2 秒后在后台启动 `python -m agent.background`，密钥由助手自己从 `scripts/GTA5AutoPilot.ini` 读，不出现在命令行和日志里。插件握着助手的标准输入，游戏退出、崩溃或重载脚本时管道断开，助手随之退出。手动启动的助手（比如 `Start-Vision.cmd`）会接替后台这一个。后台助手没有看图功能，日志在 `%LOCALAPPDATA%\GTA5AutoPilot\logs`，留最近 30 次。
+用安装包时不用终端：游戏文件夹里有 `GTA5AutoPilot`（自带 Python 和助手），插件在进入游戏约 2 秒后在后台启动 `python -m agent.background`，密钥由助手自己从 `scripts/GTA5AutoPilot.ini` 读，不出现在命令行和日志里。插件握着助手的标准输入，游戏退出、崩溃或重载脚本时管道断开，助手随之退出。手动启动的助手（比如 `Start-Vision.cmd`）会接替后台这一个。ini 里 `Vision = true` 且填了千问密钥时，后台助手也能看图，缩放和存成 JPEG 用 Windows 自带的 GDI+（`agent/screen.py`），不需要 numpy 和 OpenCV。日志在 `%LOCALAPPDATA%\GTA5AutoPilot\logs`，留最近 30 次。
 
 ## 当前完成范围
 
@@ -288,4 +288,4 @@ PATH="/c/Program Files (x86)/dotnet:$PATH" dotnet build -c Release
 cp bin/Release/net48/GTA5AutoPilot.{dll,ini} "D:/Epic Games/GTAVEnhanced/scripts/"
 ```
 
-给不编译的人做安装包：先提交，再按上面编译，然后在仓库根目录运行 `python tools/package.py`，得到 `dist/GTA5AutoPilot-v2.0.zip`，里面的 `scripts` 和 `GTA5AutoPilot` 直接拖进游戏文件夹。第一次打包前，把脚本里写明的官方 Python 压缩包下载到 `build/python/`，脚本会核对校验值。安装说明的原文在 `packaging/`。版本号写在 `GTA5AutoPilot.csproj`。
+给不编译的人做安装包：先提交，再按上面编译，然后在仓库根目录运行 `python tools/package.py`，得到 `dist/GTA5AutoPilot-v2.0.zip`，里面的 `scripts` 和 `GTA5AutoPilot` 直接拖进游戏文件夹。第一次打包前，把脚本里写明的官方 Python 压缩包下载到 `build/python/`，再把 windows-capture 2.0.1 装到 `.vision-deps`（见 [VISION.md](VISION.md)），脚本会核对两者的校验值。安装说明的原文在 `packaging/`。版本号写在 `GTA5AutoPilot.csproj`。

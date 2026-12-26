@@ -2,11 +2,14 @@ import os
 import threading
 import time
 import unittest
+from ctypes import byref, c_float, c_ulong, c_void_p
 from unittest.mock import Mock, patch
 
 from agent.core import Agent
 from agent.gazetteer import Gazetteer
-from agent.vision import Vision, choose, visual_question, start
+from agent import screen
+from agent.llm import LLMError
+from agent.vision import Vision, choose, launch, visual_question, start
 
 
 class VisionTest(unittest.TestCase):
@@ -139,7 +142,7 @@ class VisionTest(unittest.TestCase):
         for phrase in ["画面里有什么", "刚才发生了什么", "看图：读路牌", "那辆车是什么颜色"]:
             self.assertTrue(visual_question(phrase))
 
-    @patch("agent.vision.compact", return_value=b"small")
+    @patch("agent.screen.halve", return_value=b"small")
     def test_images_only_on_request(self, compact):
         model = Mock()
         v = Vision(model)
@@ -169,3 +172,54 @@ class VisionTest(unittest.TestCase):
             self.assertIsNone(a._pending)
         finally:
             a.close()
+
+
+class PictureTests(unittest.TestCase):
+    """The JPEGs that Windows makes: right size, right colours, and none of an empty picture."""
+    @staticmethod
+    def frame(width, height, padding=0):
+        """Red on the left, blue on the right, the lower half green."""
+        top = bytes((0, 0, 255, 0)) * (width // 2) + bytes((255, 0, 0, 0)) * (width - width // 2) + bytes(padding)
+        low = bytes((0, 255, 0, 0)) * width + bytes(padding)
+        return bytearray(top * (height // 2) + low * (height - height // 2))
+
+    def look(self, jpg, points):
+        gdi, shell = screen._load()[:2]
+        stream, image, pixel, found = c_void_p(shell.SHCreateMemStream(jpg, len(jpg))), c_void_p(), c_ulong(), []
+        gdi.GdipCreateBitmapFromStream(stream, byref(image))
+        width, height = c_float(), c_float()
+        gdi.GdipGetImageDimension(image, byref(width), byref(height))
+        for x, y in points:
+            gdi.GdipBitmapGetPixel(image, int(x * width.value), int(y * height.value), byref(pixel))
+            red, green, blue = pixel.value >> 16 & 255, pixel.value >> 8 & 255, pixel.value & 255
+            found.append(max((red, "red"), (green, "green"), (blue, "blue"))[1])
+        gdi.GdipDisposeImage(image)
+        screen._release(stream)
+        return (width.value, height.value), found
+
+    def test_size_and_colours(self):
+        corners = (.1, .1), (.9, .1), (.1, .9)
+        for width, height, padding, size in ((2560, 1440, 0, (1280, 720)), (2560, 1528, 256, (1206, 720)), (800, 600, 0, (800, 600))):
+            for kind in (bytearray, bytes):
+                with self.subTest(width=width, height=height, kind=kind):
+                    pixels = memoryview(kind(self.frame(width, height, padding)))
+                    jpg = screen.encode(pixels, width, height, width * 4 + padding)
+                    self.assertEqual(self.look(jpg, corners), (size, ["red", "blue", "green"]))
+                    self.assertEqual(self.look(screen.halve(jpg), corners)[1], ["red", "blue", "green"])
+                    self.assertEqual(self.look(screen.halve(jpg), ())[0], (size[0] / 2, size[1] / 2))
+
+    def test_an_empty_picture_is_not_kept(self):
+        self.assertIsNone(screen.encode(memoryview(bytearray(1280 * 720 * 4)), 1280, 720, 5120))
+
+    def test_no_game_no_component(self):
+        self.assertIsNone(screen.game_window("no-such-program.exe"))
+        with patch.object(screen, "COMPONENT", screen.COMPONENT.with_name("missing.pyd")), patch("builtins.print") as said:
+            self.assertIsNone(launch(Mock(model="m")))
+        self.assertIn("未能加载", said.call_args.args[0])
+
+    def test_a_rejected_key_is_named(self):
+        model = Mock()
+        model.chat.side_effect = LLMError("http", "vision HTTP 401 invalid sk-secret")
+        v = Vision(model)
+        v.frames.append((time.monotonic(), b"jpeg"))
+        self.assertEqual(v.answer("看图"), "千问不认这个密钥，看不了画面。请检查密钥和区域。")

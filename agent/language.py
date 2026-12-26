@@ -45,6 +45,9 @@ ENGLISH = {
     "{service} 不认这个密钥。请退出游戏，检查 scripts\\GTA5AutoPilot.ini 里的密钥，千问还要看区域对不对，再开游戏。":
         "{service} rejected the key. Close the game, check the key in scripts\\GTA5AutoPilot.ini (for Qwen the region too), "
         "and start the game again.",
+    "看图功能没有开成：{why}。其他功能照常。": "Vision could not be turned on: {why}. Everything else works as usual.",
+    "缺少抓取画面的组件": "the component that captures the game window is missing",
+    "还没填千问密钥": "there is no Qwen key yet",
     # nlu.py
     "舒适 50 km/h": "Comfort (50 km/h)",
     "标准 80 km/h": "Standard (80 km/h)",
@@ -284,9 +287,9 @@ ENGLISH = {
     # perception.py and vision.py
     "驾驶档位没有改变。": "The driving style has not changed.",
     "本轮已取消。": "Cancelled.",
-    "这要看游戏画面才知道，但这次没有开看图功能（要用 Start-Vision.cmd 启动，安装包里不带）。原行程不变。":
-        "I would have to look at the game for that, but vision is off. It needs Start-Vision.cmd, which is not in the installed "
-        "package. The trip stays as it is.",
+    "这要看游戏画面才知道，但看图功能没有开。要开的话，退出游戏，在 scripts\\GTA5AutoPilot.ini 里填好千问密钥，把 Vision 改成 true。原行程不变。":
+        "I would have to look at the game for that, but vision is off. To turn it on, close the game, enter a Qwen key in "
+        "scripts\\GTA5AutoPilot.ini and set Vision to true. The trip stays as it is.",
     "画面分析失败，原行程不变。": "I could not analyse the picture. The trip stays as it is.",
     "没有获得画面。": "I got no picture.",
     "画面答复：": "What I see: ",
@@ -300,6 +303,7 @@ ENGLISH = {
     "没有收到画面描述。": "I got no description of the picture.",
     "百炼视觉连接中断或超时。可直接重新提问，无需重启或重填密钥。":
         "The connection to the vision service broke or timed out. Just ask again. No restart and no new key needed.",
+    "千问不认这个密钥，看不了画面。请检查密钥和区域。": "Qwen rejected the key, so I cannot look at the game. Please check the key and the region.",
     "百炼视觉请求失败（{error}），请检查模型、密钥和区域。": "The vision request failed ({error}). Please check the model, key and region.",
     "游戏窗口采集失败，稍后重试。": "Could not capture the game window. Trying again shortly.",
     "无法写入视觉统计日志。": "Could not write the vision log.",

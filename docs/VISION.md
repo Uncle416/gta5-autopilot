@@ -2,7 +2,7 @@
 
 ## 开启视觉
 
-关闭旧助手后双击 Start-Vision.cmd。普通 Start-Navigation.cmd 不启动采集。导航模型可选 DeepSeek 或百炼。输入 YES 同意本次视觉处理后，可回车复用通过自检的百炼 Key 和区域。看图模型默认 qwen4-max，不开思考，开启时会显示模型名；想换就先设环境变量 `QWEN_VISION_MODEL`，例如 `qwen3-vl-plus`。依赖为 Windows Python 3.12、pywin32、psutil、numpy、windows-capture 2.0.1 和 opencv-python-headless 4.11.0.86。
+关闭旧助手后双击 Start-Vision.cmd。普通 Start-Navigation.cmd 不启动采集。导航模型可选 DeepSeek 或百炼。输入 YES 同意本次视觉处理后，可回车复用通过自检的百炼 Key 和区域。看图模型默认 qwen4-max，不开思考，开启时会显示模型名；想换就先设环境变量 `QWEN_VISION_MODEL`，例如 `qwen3-vl-plus`。安装包里改 `GTA5AutoPilot.ini` 的 `Vision = true` 即可，组件已自带。从源代码运行时，看图只要 `.vision-deps` 里的 windows-capture 2.0.1（`pip install --no-deps --target .vision-deps windows-capture==2.0.1`），缩放和 JPEG 用 Windows 自带的 GDI+；numpy 和 opencv-python-headless 4.11.0.86 只有评测（`autotest.sight`）才用。
 
 只采集 GTA5_Enhanced.exe 的游戏窗口。最近约六秒的画面在内存滚动保存。每次询问最多调用一次视觉服务。最新帧最高 1280×720，涉及运动时再选最多三帧半宽半高的历史图。可能遗漏快速变化。百炼接收选中的图片与问题，导航模型可收到文字摘要。视觉统计日志 tools/logs/vision-*.jsonl 只记录时间、选帧数、耗时、状态和用量。会话日志 agent-*.jsonl 含 Num6 和助手窗口的对话文字。接口返回 HTTP 400 时，tools/logs/api-*.txt 会记录服务端错误正文，也可能含对话内容。不要上传日志。
 

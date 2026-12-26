@@ -132,7 +132,7 @@ class PlannerTests(unittest.TestCase):
     def test_vision_off_is_explained(self):
         self.nav.chat.return_value = call("inspect_scene", focus="车流")
         scene = SceneTurn("附近热闹吗", self.ctx, self.gaz, self.nav, None, None, lambda: True)
-        self.assertIn("Start-Vision", interpret(scene.text, self.ctx, self.gaz, self.nav, scene).text)
+        self.assertIn("Vision 改成 true", interpret(scene.text, self.ctx, self.gaz, self.nav, scene).text)
 
     def test_there_refers_to_recent_scene(self):
         def scene(previous):

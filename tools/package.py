@@ -18,6 +18,8 @@ TEXTS = {".txt", ".ini"}
 HOME = "GTA5AutoPilot/"             # next to the game and not in "scripts", where every DLL is taken for a plugin
 PYTHON_URL = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip"
 PYTHON_SHA256 = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"     # its MD5 is the one python.org gives
+CAPTURE = ROOT / ".vision-deps" / "windows_capture" / "windows_capture.pyd"
+CAPTURE_SHA256 = "9464e5a6a05e980418eeab6b3a774441b4c737ba6bd596ff0d1eead3e48bf7aa"    # as in windows-capture 2.0.1 on PyPI
 PYTHON_ZIP = ROOT / "build" / "python" / PYTHON_URL.rpartition("/")[2]
 
 
@@ -36,15 +38,21 @@ def files():
     return found
 
 
-def python():
-    """Path in the zip -> content of Python itself."""
-    data = PYTHON_ZIP.read_bytes()
-    if hashlib.sha256(data).hexdigest() != PYTHON_SHA256:
-        sys.exit(f"{PYTHON_ZIP} is not the file from {PYTHON_URL}")
+def verified(path, sha256):
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != sha256:
+        sys.exit(f"{path} is not the published file")
+    return data
+
+
+def programs():
+    """Path in the zip -> content of Python itself and of the component that captures the game window."""
+    data = verified(PYTHON_ZIP, PYTHON_SHA256)
     with zipfile.ZipFile(io.BytesIO(data)) as source:
         found = {HOME + "python/" + name: source.read(name) for name in source.namelist()}
     paths = next(name for name in found if name.endswith("._pth"))      # it imports from the folders listed here only
     found[paths] = f"{paths.rpartition('/')[2][:-5]}.zip\r\n.\r\n..\r\n".encode()
+    found[HOME + ".vision-deps/windows_capture/windows_capture.pyd"] = verified(CAPTURE, CAPTURE_SHA256)
     return found
 
 
@@ -79,7 +87,9 @@ def main():
         sys.exit("The plugin was not built from this commit. Build Release first.")
     if not PYTHON_ZIP.exists():
         sys.exit(f"Download {PYTHON_URL} to {PYTHON_ZIP.parent} first.")
-    target = build(ROOT / "dist" / f"GTA5AutoPilot-v{version}.zip", files(), python())
+    if not CAPTURE.exists():
+        sys.exit("Install windows-capture 2.0.1 to .vision-deps first, see docs/VISION.md.")
+    target = build(ROOT / "dist" / f"GTA5AutoPilot-v{version}.zip", files(), programs())
     print(f"{target}  {target.stat().st_size / 1e6:.1f} MB  {head[:7]}")
 
 

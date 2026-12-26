@@ -39,7 +39,9 @@ Good to know
   - What you type is sent to the AI service whose key you entered.
   - Your key is stored in GTA5AutoPilot.ini as plain text. Do not pass that file on.
   - Chats and drives are logged on your computer only, the last 30 sessions: %LOCALAPPDATA%\GTA5AutoPilot\logs
-  - This package cannot look at the game, so it has no answer to "is there a car ahead?". See the project page for that.
+  - For questions about the screen, such as "is there a car ahead?", enter a QwenKey in GTA5AutoPilot.ini and set
+    Vision to true. Then, when a question needs it, 1 to 4 pictures of the game are sent to Qwen, which costs a little.
+    It is off unless you turn it on.
 
 If nothing happens
   - No message at all when you press 6: the plugin is not loaded. Check steps 0 and 2.

@@ -132,7 +132,7 @@ class SceneTurn:
         if not self.current():
             return Decision("failed", text=t("本轮已取消。"))
         if not self.vision:
-            return Decision("say", text=t("这要看游戏画面才知道，但这次没有开看图功能（要用 Start-Vision.cmd 启动，安装包里不带）。原行程不变。"))
+            return Decision("say", text=t("这要看游戏画面才知道，但看图功能没有开。要开的话，退出游戏，在 scripts\\GTA5AutoPilot.ini 里填好千问密钥，把 Vision 改成 true。原行程不变。"))
         question = self.text
         if isinstance(focus, str) and focus.strip():
             question += "\n观察重点：" + focus.strip()[:80]

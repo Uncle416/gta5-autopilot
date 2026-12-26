@@ -35,7 +35,7 @@ English and Chinese both work, and there are no fixed commands to learn.
 | drive faster / take it easy | It changes the driving style |
 | stop up ahead | It pulls over and keeps the trip. Say "continue" to go on |
 | drive the whole map | It explores stop after stop, new places first |
-| is there a car in front of us? | It looks at the game screen, then answers (needs picture mode) |
+| is there a car in front of us? | It looks at the game screen, then answers (turn vision on first) |
 | stop | It ends the trip |
 
 If a place is unclear, such as "go to the hospital", it asks which one you mean instead of guessing.
@@ -74,7 +74,7 @@ You do not have to install Python. It comes with the download.
 5. Start the game in Story Mode, and turn off pausing when the window loses focus in the settings. The assistant starts by itself in the background.
 6. Get into a car, press 6 on the number pad, type "go to the casino", then "ok".
 
-The download cannot look at the game screen. For that you need the source code and a few more components, and start it with `Start-Vision-English.cmd`. See [docs/VISION.md](docs/VISION.md) (Chinese).
+To let it look at the game screen, enter a Qwen key as `QwenKey` in the same file and set `Vision` to `true`. It is off unless you turn it on. See [docs/VISION.md](docs/VISION.md) (Chinese).
 
 ## Keys
 
@@ -93,7 +93,7 @@ You and the car can be hurt, and the police chase you as usual. For long test dr
 ## Where your data goes
 
 - What you type and the current trip are sent to the AI service you chose, so that it can understand you.
-- Game pictures are sent to Qwen only if you start picture mode and agree, and only when it needs to look at the screen.
+- Game pictures, 1 to 4 at a time, are sent to Qwen only if you turn vision on, and only when it needs to look at the screen.
 - With the download, your key is stored as plain text in `GTA5AutoPilot.ini` on your computer, so do not pass that file on. If you run the source code with `Start-*.cmd`, the keys you type in are not stored.
 - Chat logs and saved pictures stay on your own computer.
 

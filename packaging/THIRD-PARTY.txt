@@ -1,7 +1,12 @@
 Python 3.12.10 in the folder "python", https://www.python.org/ - unchanged except for the list of folders in
 python312._pth. Its licence is python\LICENSE.txt.
 
+windows_capture.pyd (windows-capture 2.0.1), https://github.com/NiiightmareXD/windows-capture
+Copyright (c) 2023 NiiightmareXD
+
 Newtonsoft.Json.dll (Json.NET 13.0.3), https://www.newtonsoft.com/json
+
+Both under this licence:
 
 The MIT License (MIT)
 
