@@ -48,7 +48,7 @@ def credentials():
     if not sys.stdin.isatty():
         raise SystemExit(t('请在本机交互式终端运行。'))
     env = {k: os.environ[k] for k in ('DEEPSEEK_MODEL', 'QWEN_MODEL', 'LLM_ORDER', 'LLM_TIMEOUT') if k in os.environ}
-    print(t('密钥输入时不显示，仅用于本次会话。直接回车跳过该服务。两项都留空可离线测试 Num6。'))
+    print(t('密钥输入时不显示，仅用于本次会话，千问的密钥看图也用。直接回车跳过该服务。两项都留空可离线测试 Num6。'))
     print(t('启动时每家会调用一次路线解析，输出无效时最多重试一次，可能产生 API 费用。'))
     for key, label in [('DEEPSEEK_API_KEY','DeepSeek'), ('DASHSCOPE_API_KEY', t('Qwen 百炼'))]:
         value = (os.getenv(key) or getpass.getpass(label + ' API Key > ')).strip()
@@ -101,13 +101,26 @@ def check(provider, gaz):
         return type(exc).__name__
 
 
+def another_key(provider):
+    """Qwen rejected its key, which is asked for only once: let the user type another one now."""
+    t = speaker(preferred())
+    key = getpass.getpass(t('千问不认这个密钥。重新输入，或直接回车不用千问 > ')).strip()
+    if key:
+        provider.api_key, provider.base_url = key, ask_qwen_url()
+    return bool(key)
+
+
 def select_models(gaz, record):
     chain = credentials()
     while chain.providers:
         valid = []
+        chain.qwen = next((p for p in chain.providers if p.name == 'qwen'), None)
         for p in chain.providers:
             result = check(p, gaz)
             record(p.name + ' ' + result)
+            while p is chain.qwen and result == 'HTTP 401' and another_key(p):
+                result = check(p, gaz)
+                record(p.name + ' ' + result)
             if result == 'PASS':
                 valid.append(p)
         if valid:
@@ -162,9 +175,8 @@ def main():
         from .collect import FOLDER, SceneCollector, wanted
         from .survey import Survey
         from .vision import start
-        qwen = next((p for p in chain.providers if p.name == "qwen"), None)
         metrics = folder / ('vision-' + stamp + '.jsonl')
-        vision = start(qwen, metrics)
+        vision = start(chain.qwen, metrics)
         if vision:
             print(t("视觉统计日志"), metrics)
             save_scenes = wanted()

@@ -52,6 +52,48 @@ class WindowsAgentTests(unittest.TestCase):
         self.assertEqual(chain.providers, [provider])
         self.assertEqual(log, ['deepseek network / TLS 连接提前断开','deepseek PASS'])
 
+    def rejected_qwen(self, typed):
+        """Starts with a DeepSeek key that works and a Qwen key that does not; returns the chain and the log."""
+        from agent import windows
+        from agent.llm import QWEN_BEIJING
+        deepseek, qwen = self.provider(["B", "A"]), self.provider(["B", "A"])
+        deepseek.name, qwen.name, qwen.api_key = "deepseek", "qwen", "old"
+        good = qwen.chat.return_value
+        qwen.chat.side_effect = lambda *a: good if qwen.api_key == "right" else self.fail_401()
+        log = []
+        with patch.object(windows, "credentials", return_value=LLMChain([deepseek, qwen])), \
+                patch("getpass.getpass", side_effect=typed) as asked, patch("builtins.input", return_value="b"):
+            chain = windows.select_models(self.gaz, log.append)
+        self.assertEqual(asked.call_count, len(typed))
+        self.assertIs(chain.qwen, qwen)
+        if "right" in typed:
+            self.assertEqual(qwen.base_url, QWEN_BEIJING)
+        return chain, log
+
+    @staticmethod
+    def fail_401():
+        raise LLMError("http", "qwen HTTP 401")
+
+    def test_rejected_qwen_key_is_asked_again_at_once(self):
+        chain, log = self.rejected_qwen(["wrong", "right"])
+        self.assertEqual([p.name for p in chain.providers], ["deepseek", "qwen"])
+        self.assertEqual(log, ["deepseek PASS", "qwen HTTP 401", "qwen HTTP 401", "qwen PASS"])
+
+    def test_going_on_without_qwen(self):
+        chain, log = self.rejected_qwen([""])
+        self.assertEqual([p.name for p in chain.providers], ["deepseek"])
+        self.assertEqual(log, ["deepseek PASS", "qwen HTTP 401"])
+
+    def test_vision_uses_the_key_without_asking(self):
+        from agent import vision
+        qwen = Mock(base_url="https://example.test/v1", api_key="mock")
+        with patch("builtins.print"), patch("builtins.input", return_value="YES") as asked, \
+                patch("getpass.getpass", side_effect=AssertionError("asked for a key")), patch.object(vision, "launch") as launch:
+            vision.start(qwen)
+            self.assertEqual(asked.call_count, 1)
+            self.assertEqual(launch.call_args.args[0].api_key, "mock")
+            self.assertIsNone(vision.start(None))
+
     def test_manual_offline(self):
         from unittest.mock import patch
         from agent.windows import select_models

@@ -291,18 +291,19 @@ ENGLISH = {
         "Vision keeps only the last 6 seconds of the GTA window. When the assistant needs to look, it sends your question and "
         "1 to 4 pictures to Alibaba Model Studio (Qwen). A text summary may go to the navigation model (DeepSeek included). This may cost money.",
     "输入 YES 开启本次会话，回车跳过 > ": "Type YES to turn it on for this session, or press Enter to skip > ",
-    "回车沿用刚才的百炼密钥和区域，输入 N 单独配置 > ": "Press Enter to use the same Qwen key and region, or type N to enter others > ",
+    "没有千问密钥，本次不开看图，也不存图。": "No Qwen key, so vision is off this time and no pictures are saved.",
     "百炼视觉 API Key（回车关闭）> ": "Qwen vision API key (Enter to turn vision off) > ",
     "未能加载窗口采集依赖，本次仅提供导航。": "The window capture packages could not be loaded, so there is only navigation this time.",
     "视觉已开启（{model}）。按 Num6 问「前面有什么？」或「看图：刚才发生了什么？」":
         'Vision is on ({model}). Press Num6 and ask "What is ahead?" or "Look: what just happened?"',
     # windows.py, cli.py, collect.py and llm.py
     "请在本机交互式终端运行。": "Please run this in an interactive terminal on this PC.",
-    "密钥输入时不显示，仅用于本次会话。直接回车跳过该服务。两项都留空可离线测试 Num6。":
-        "Keys are not shown while you type and are used for this session only. Press Enter to skip a service. "
+    "密钥输入时不显示，仅用于本次会话，千问的密钥看图也用。直接回车跳过该服务。两项都留空可离线测试 Num6。":
+        "Keys are not shown while you type and are used for this session only. The Qwen key is also used for vision. Press Enter to skip a service. "
         "Skip both to test Num6 offline.",
     "启动时每家会调用一次路线解析，输出无效时最多重试一次，可能产生 API 费用。":
         "Each service is tested once with a route, and once more if the answer is unusable. This may cost money.",
+    "千问不认这个密钥。重新输入，或直接回车不用千问 > ": "Qwen rejected this key. Type another one, or press Enter to go without Qwen > ",
     "Qwen 百炼": "Qwen (Alibaba Model Studio)",
     "证书验证失败": "certificate check failed",
     "TLS 连接提前断开": "TLS connection closed early",

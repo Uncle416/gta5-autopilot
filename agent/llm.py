@@ -227,6 +227,7 @@ class LLMChain:
         self.providers = list(providers)
         self.last_used = None
         self.on_attempt = None
+        self.qwen = None        # for looking at pictures, also when it did not pass the test as a navigation model
 
     def _report(self, provider, error):
         if self.on_attempt is not None:

@@ -50,7 +50,7 @@ The assistant now uses qwen4-max. The gain on the car ahead is far beyond chance
 
 ## Windows setup and status
 
-Build the current plugin for Story Mode using [the Windows instructions](README.zh-CN.md#构建-开发者). Disable pausing on focus loss. Run **Start-Navigation.cmd** or **python -m agent.windows** from this repository with Python 3.9+. Skip both keys for offline keyword mode. Configured providers run a potentially billable startup check. Keys entered at the prompts last for the session.
+Build the current plugin for Story Mode using [the Windows instructions](README.zh-CN.md#构建-开发者). Disable pausing on focus loss. Run **Start-Navigation.cmd** or **python -m agent.windows** from this repository with Python 3.9+. Skip both keys for offline keyword mode. Configured providers run a potentially billable startup check. Keys entered at the prompts last for the session. The Qwen key is asked for once and also used for vision; if Qwen rejects it, you can type another one at once.
 
 Press **Num6** to open the conversation. Confirm a proposed route or style before execution. Esc dismisses an unconfirmed change. For local test stops, park at two road locations and run `python tools/smoke_test.py capture A` and `python tools/smoke_test.py capture B` respectively, then restart the assistant. Local captures and logs are excluded from Git.
 
@@ -62,7 +62,7 @@ Press **Num6** to open the conversation. Confirm a proposed route or style befor
 | Recovery and reference destinations | C# and Python | Initial player smoke test reported no major issues. Reverse clearance and all 30 new locations still need individual verification. The car was rescued once in the game. It has not yet had to reverse there. |
 | Random drives over the whole map | C# and Python | The game names an ordinary road in every 500 m square, and squares the car has not been to come first. In the game the car has left the city, reached the northern end of the map and seen 155 squares by the end of 25 December. The whole map has not been covered yet. |
 | "Stop up ahead" | C# and Python | Pulls over, keeps the trip and drives on after "continue". It works against the simulated game and has not been tried in the real one yet. |
-| Automatic tests | Python and C# | 305 Python tests passed on 2026-12-26, as did the C# driving rule tests. They need neither the game nor a key. |
+| Automatic tests | Python and C# | 308 Python tests passed on 2026-12-26, as did the C# driving rule tests. They need neither the game nor a key. |
 | Natural-language understanding accuracy | 60-case evaluation set | Measured 2026-12-01: DeepSeek (`deepseek-flash`) 59/60, median latency 0.96 s; Qwen (`qwen-plus`) 54/60, median 0.56 s, with 8 fallbacks after no valid tool call; keyword fallback (no model) 22/60. Raw results in `eval_results/`. The one case both models failed (new-13) was caused by an over-strict ambiguity check in the program; fixed, re-run pending |
 | Place database `agent/places.json` (81 places) | Yes | The Windows launcher offers [30 approximate destinations](docs/PLACES.md) after confirmation. Other unverified placeholders still require capture. |
 

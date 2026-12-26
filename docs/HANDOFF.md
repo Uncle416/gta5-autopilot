@@ -149,7 +149,7 @@
 | 入口 | 作用与边界 |
 | --- | --- |
 | [Windows 验收](WINDOWS_SMOKE_TEST.md)、[协议](PROTOCOL.md) | GTA V Enhanced 故事模式，关闭失焦暂停。脚本通过本机 TCP 21556 通信，成功写入、ack、到站事件分别判断。 |
-| `Start-Navigation.cmd` / `Start-Vision.cmd` / `Start-Vision-English.cmd` | 三选一，最后一个从英文开始。旧终端输入“退出”或 exit 释放 Num6。密钥由用户在隐藏输入框填写。百炼地域要与 Key 一致。启用视觉后，存图提示回车会保存到本机，N 跳过。 |
+| `Start-Navigation.cmd` / `Start-Vision.cmd` / `Start-Vision-English.cmd` | 三选一，最后一个从英文开始。旧终端输入“退出”或 exit 释放 Num6。密钥由用户在隐藏输入框填写，千问的只问一次，看图共用；启动检测是 401 时当场可重填，直接回车则只用 DeepSeek（存图和检查地点照常，看图提问会失败）。没填千问密钥就不开看图和存图。百炼地域要与 Key 一致。启用视觉后，存图提示回车会保存到本机，N 跳过。 |
 | `agent/windows.py`、`agent/core.py`、`agent/nlu.py`、`agent/llm.py` | 启动与自检、会话及队列、工具校验、模型请求和降级。停止命令保留本地优先，过期模型结果不能执行。 |
 | `agent/language.py`、`agent/places.json` | 语言判断、所有句子的英文版；81 个地点的中英文名和别名。 |
 | `agent/vision.py`、`agent/perception.py` | 游戏窗口滚动采集、选帧、视觉问答、规划器工具和条件调速。图片给百炼，文字摘要可交给导航模型。直接控制仍由程序校验。 |
