@@ -21,7 +21,7 @@ namespace GTA5AutoPilot
         public volatile bool Active;
         public volatile bool Failed;
         public volatile bool Focused;          // the keyboard belongs to the window; otherwise it is only being looked at
-        public volatile string Trip = "";      // one-line trip status, written by the script thread
+        public volatile string Trip = "", Goal;        // trip status in one line, and where to, or null; written by the script thread
         public volatile float Hour = 19.5f, Rain;       // clock and rain in the game, for the top of the window
         public volatile bool English;          // the language the assistant speaks at the moment, likewise
         public volatile bool Sees = true;      // the assistant can look at the game
@@ -301,7 +301,6 @@ namespace GTA5AutoPilot
         {
             english = bridge.English;
             Text = T("GTA5 导航助手", "GTA5 Navigation");
-            header.Text = T("导航助手", "Navigator");
             close.Text = T("Esc 收起", "Esc: close");
             yes.Text = T("确认", "Confirm");
             no.Text = T("放弃", "Cancel");
@@ -315,6 +314,16 @@ namespace GTA5AutoPilot
                 x += width + S(8);
             }
             Invalidate(true);
+        }
+
+        /// <summary>Where the trip goes. Without a trip, a greeting for the hour in the game.</summary>
+        private void Head()
+        {
+            float hour = bridge.Hour;
+            header.Text = bridge.Goal ?? (hour >= 5 && hour < 11 ? T("早上好", "Good morning")
+                                        : hour >= 11 && hour < 18 ? T("下午好", "Good afternoon")
+                                        : T("晚上好", "Good evening"));
+            header.Trip = bridge.Trip;
         }
 
         private void Hint(string chinese, string other)
@@ -510,7 +519,7 @@ namespace GTA5AutoPilot
             bool both = Installed(true) != null && Installed(false) != null;
             Hint("Enter 发送" + (both ? " · Tab 换输入法" : " · ↑ 上一条"), "Enter: send" + (both ? " · Tab: 中/EN" : " · ↑: previous"));
             Relabel();
-            header.Trip = bridge.Trip;
+            Head();
             if (bubbles.Count > 0) return;
             bubbles.Add(Speaker.Agent, T("想去哪儿？", "Where to? ") +
                 (bridge.Sees ? T("也可以问我前面的路况。", "You can also ask me about the road ahead.") : "") +
@@ -604,7 +613,7 @@ namespace GTA5AutoPilot
             bubbles.Animate();
             header.Weather(bridge.Hour, bridge.Rain);
             if (english != bridge.English) Relabel();
-            header.Trip = bridge.Trip;
+            Head();
             if (DateTime.UtcNow >= timeout)
             {
                 timeout = DateTime.MaxValue;

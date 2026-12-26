@@ -1750,19 +1750,24 @@ namespace GTA5AutoPilot
             GTA.UI.Screen.ShowSubtitle(text, 7500);
         }
 
-        private string TripLine()
+        /// <summary>Where the trip goes, or null, and the rest of it in one line.</summary>
+        private (string goal, string line) TripLine()
         {
             string profile = _chat.Text(Profile.Chinese + "档", Profile.English);
             var target = _waypointManager.Current;
             if (target == null || _waypointManager.State == NavigateState.Idle)
-                return _chat.Text("未在导航", "No trip") + " · " + profile;
-            var player = Game.Player.Character;
-            if (player == null || !player.Exists()) return target.Name + " · " + profile;
-            float metres = WaypointManager.Distance2D(player.Position, target.Position);
-            string distance = metres >= 1000 ? (metres / 1000).ToString("F1") + " km" : metres.ToString("F0") + " m";
-            string prefix = _blockedReason != null || _waypointManager.State != NavigateState.Driving
+                return (null, _chat.Text("未在导航", "No trip") + " · " + profile);
+            string line = _blockedReason != null || _waypointManager.State != NavigateState.Driving
                 ? _chat.Text("已暂停 · ", "Paused · ") : "";
-            return prefix + target.Name + " · " + distance + " · " + profile;
+            var player = Game.Player.Character;
+            if (player != null && player.Exists())
+            {
+                float metres = WaypointManager.Distance2D(player.Position, target.Position);
+                line += (metres >= 1000 ? (metres / 1000).ToString("F1") + " km" : metres.ToString("F0") + " m") + " · ";
+            }
+            int left = _waypointManager.TotalCount;
+            if (left > 1) line += _chat.Text($"还剩 {left} 站 · ", $"{left} stops left · ");
+            return (target.Name, line + profile);
         }
 
         private void StartAssistant()
@@ -1806,7 +1811,7 @@ namespace GTA5AutoPilot
 
         private void TellChat()
         {
-            _chat.Trip = TripLine();
+            (_chat.Goal, _chat.Trip) = TripLine();
             _chat.Hour = Function.Call<int>(Hash.GET_CLOCK_HOURS) + Function.Call<int>(Hash.GET_CLOCK_MINUTES) / 60f;
             _chat.Rain = World.RainLevel;
         }
