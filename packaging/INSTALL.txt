@@ -8,7 +8,12 @@ You need
   - Windows, and GTA V Enhanced in Story Mode (tested with the Epic Games version).
     GTA Online and FiveM are not supported. Do not go online with mods installed.
   - A key for DeepSeek or for Qwen (Alibaba Cloud Model Studio). One is enough. Both charge by use.
-    Make one for DeepSeek here: https://platform.deepseek.com/api_keys
+    Make one here, and copy it at once, because it is shown in full only once:
+       DeepSeek                      https://platform.deepseek.com/api_keys
+       Qwen, international           https://modelstudio.console.alibabacloud.com/ap-southeast-1/settings/api-key
+       Qwen, mainland China          https://bailian.console.aliyun.com/
+                                     (choose the Beijing region at the top right, then open the API Key page)
+    For Qwen, use a pay-as-you-go key, which starts with sk-. Plan keys start with sk-sp- and do not work here.
     It also runs without a key, but then it only understands simple sentences.
   You do not have to install Python. It is in the package.
 
@@ -22,7 +27,8 @@ Install
   3. Drag the two folders "scripts" and "GTA5AutoPilot" into your game folder, the one with GTA5_Enhanced.exe.
      If there is a "scripts" folder already, Windows merges them and keeps your other mods.
   4. Open scripts\GTA5AutoPilot.ini in the game folder with Notepad, paste your key after "DeepSeekKey =", and save.
-     You do this only once. For Qwen, use QwenKey and set QwenRegion to where the key was made.
+     You do this only once. For Qwen, use QwenKey. Set QwenRegion to beijing for a key
+     from mainland China, and leave it at singapore for an international one.
 
 Use
   1. Start the game in Story Mode. The assistant starts by itself in the background and ends with the game.

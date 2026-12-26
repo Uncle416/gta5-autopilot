@@ -69,7 +69,15 @@ All of this comes from the real game:
 **You need:**
 
 - A Windows PC with GTA V **Enhanced** (tested with the Epic Games version, not with Steam)
-- A key for an AI service: [DeepSeek](https://platform.deepseek.com/api_keys) or Qwen on Alibaba Cloud Model Studio. Both charge by use. It also runs without a key, but then it only understands simple sentences such as "go to the airport, then the casino"
+- A key for an AI service, DeepSeek or Qwen. One is enough. Both charge by use. It also runs without a key, but then it only understands simple sentences such as "go to the airport, then the casino"
+
+| Key | Where to get it | What to enter in `GTA5AutoPilot.ini` |
+| --- | --- | --- |
+| DeepSeek | [DeepSeek Platform](https://platform.deepseek.com/api_keys) | the key as `DeepSeekKey` |
+| Qwen, Alibaba Cloud international | [Model Studio, Singapore](https://modelstudio.console.alibabacloud.com/ap-southeast-1/settings/api-key) | the key as `QwenKey`, and leave `QwenRegion` at `singapore` |
+| Qwen, Alibaba Cloud in mainland China | [Bailian console](https://bailian.console.aliyun.com/): choose the Beijing region at the top right, then open the API Key page | the key as `QwenKey`, and set `QwenRegion` to `beijing` |
+
+Copy the key at once, because it is shown in full only once. For Qwen, use a pay-as-you-go key, which starts with `sk-`. Keys from a subscription plan start with `sk-sp-` and do not work here. Questions about the screen need a Qwen key.
 
 You do not have to install Python. It comes with the download.
 
@@ -115,6 +123,6 @@ You and the car can be hurt, and the police chase you as usual. For long test dr
 | [Checking the places](docs/PLACES.md) (Chinese) | How the 81 places were verified |
 | [Developer handoff](docs/HANDOFF.md) (Chinese) | People or AI assistants who continue the work |
 
-The code is free to use under the [MIT License](LICENSE). The download also contains [parts by others](packaging/THIRD-PARTY.txt) with their own licences.
+The code is free to use under the [MIT License](LICENSE). The download also contains Python, Newtonsoft.Json and windows-capture. These are open-source software by others, each under [its own licence](packaging/THIRD-PARTY.txt).
 
 This is a personal project and is not affiliated with Rockstar Games.

@@ -69,7 +69,15 @@ flowchart LR
 **你需要：**
 
 - 一台 Windows 电脑，装好 GTA V **增强版**（在 Epic 版上测试过，Steam 版没测过）
-- 一个 AI 服务的密钥：[DeepSeek](https://platform.deepseek.com/api_keys) 或阿里云百炼的千问，按用量收费。没有密钥也能用，但只听得懂“先去机场，再去赌场”这类简单的话
+- 一个 AI 服务的密钥，DeepSeek 或千问，填一家就行，按用量收费。没有密钥也能用，但只听得懂“先去机场，再去赌场”这类简单的话
+
+| 密钥 | 在哪里申请 | 在 `GTA5AutoPilot.ini` 里怎么填 |
+| --- | --- | --- |
+| DeepSeek | [DeepSeek 开放平台](https://platform.deepseek.com/api_keys) | 填在 `DeepSeekKey` |
+| 千问，阿里云国内站 | [阿里云百炼](https://bailian.console.aliyun.com/)，右上角地域选“华北2（北京）”，再打开 API Key 页面 | 填在 `QwenKey`，并把 `QwenRegion` 改成 `beijing` |
+| 千问，阿里云国际站 | [Model Studio（新加坡）](https://modelstudio.console.alibabacloud.com/ap-southeast-1/settings/api-key) | 填在 `QwenKey`，`QwenRegion` 保持 `singapore` |
+
+创建后马上复制，完整的密钥只显示一次。千问要用按量付费的密钥，以 `sk-` 开头；套餐密钥以 `sk-sp-` 开头，这里用不了。想用看图功能，要有千问的密钥。
 
 不用另外装 Python，下载包里自带。
 
@@ -115,6 +123,6 @@ flowchart LR
 | [地点核对](docs/PLACES.md) | 想知道 81 个地点是怎么验证的 |
 | [开发交接](docs/HANDOFF.md) | 接手开发的人或 AI |
 
-代码采用 [MIT 许可证](LICENSE)，可以自由使用和修改。安装包里还有[别人写的部分](packaging/THIRD-PARTY.txt)，各按自己的许可证。
+代码采用 [MIT 许可证](LICENSE)，可以自由使用和修改。安装包里另外带了 Python、Newtonsoft.Json 和 windows-capture，这三个是别人写的开源软件，各按[自己的许可证](packaging/THIRD-PARTY.txt)。
 
 本项目是个人作品，与 Rockstar Games 无关。
