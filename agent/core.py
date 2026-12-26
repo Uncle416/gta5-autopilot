@@ -408,9 +408,16 @@ class Agent:
             self._execute(self._pending["plan"])
             return
         if d.kind == "confirm_no":
+            plan = self._pending["plan"]
             self._pending = None
             self._scope = ""
-            self._say(self.t("好，已放弃这次改动，原行程不变。"))
+            # Answer what was turned down: talk of the trip is out of place after a question about speed.
+            if plan["mode"] == "style":
+                self._say(self.t("好，不换了，还是{style}。", style=self.t(STYLES[self._context().drive_style])))
+            elif plan.get("old"):
+                self._say(self.t("好，已放弃这次改动，原行程不变。"))
+            else:
+                self._say(self.t("好，那先不出发。"))
             return
         if d.kind == "language":
             self._speak(d.text)
@@ -607,8 +614,15 @@ class Agent:
 
     def _offer_style(self, style, notes=None):
         self._scope = ""
+        t, state = self.t, (self.client and self.client.last_state) or {}
+        if state.get("drive_style") == style:       # "faster" at the top of what is offered without asking for it by name
+            more = {"comfort": t("这是最慢的一档。"), "wild": t("这是最快的一档。"),
+                    "sport": t("再快只有狂野 180 km/h，不等红灯，想要就说“狂野模式”。")}.get(style, "")
+            self._say(t("现在已经是{style}。", style=t(STYLES[style])) + more)
+            return
         self._pending = {"kind":"confirm", "plan":{"mode":"style", "drive_style":style}}
-        question = self.t("切换为{style}，保留原路线。确认吗？（好 / 不）", style=self.t(STYLES[style]))
+        question = (t("切换为{style}，保留原路线。确认吗？（好 / 不）", style=t(STYLES[style])) if state.get("queue") else
+                    t("切换为{style}。确认吗？（好 / 不）", style=t(STYLES[style])))
         # Notes describe a past scene. Keep them out of the history, like other visual replies.
         self._say("\n".join([*(notes or []), question]), remember=not notes)
 

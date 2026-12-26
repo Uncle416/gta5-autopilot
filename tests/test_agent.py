@@ -155,7 +155,7 @@ class NewRoute(AgentTest):
         a.submit("去赌场")
         self.wait_said("确认吗")
         a.submit("不")
-        self.wait_said("已放弃")
+        self.wait_said("先不出发")          # there is no trip that could stay as it was
         self.assertEqual((self.game.queue, self.game.nav), ([], "idle"))
 
     def test_new_request_replaces_unconfirmed_plan(self):
@@ -172,6 +172,16 @@ class NewRoute(AgentTest):
 
 class SlowCar(AgentTest):
     speedup = 1.0           # 25 m/s: the car stays on its first leg for the whole test
+
+    def test_declined_change_keeps_the_trip(self):
+        a = self.make(tool("propose_route", stops=["casino"]), tool("propose_route", stops=["golf"]))
+        a.submit("去赌场")
+        a.submit("好")
+        self.wait_said("正在前往")
+        a.submit("改去高尔夫球场")
+        a.submit("不")
+        self.assertEqual(self.said[-1], "好，已放弃这次改动，原行程不变。")
+        self.assertEqual([stop["id"] for stop in self.game.queue], ["casino"])
 
     def start_route(self, *ids):
         a = self.make()

@@ -18,11 +18,11 @@ MAX_STOPS = 20
 STYLES = {"comfort": "舒适 50 km/h", "standard": "标准 80 km/h",
           "sport": "运动 120 km/h", "wild": "狂野 180 km/h（不等红灯）"}
 STYLE_ARG = {"type": "string", "enum": list(STYLES)}
-STYLE_WORDS = {"comfort": ("舒适", "慢慢开", "慢一点", "开慢点",
+STYLE_WORDS = {"comfort": ("舒适", "慢慢开", "慢一点", "开慢点", "慢点", "再慢点", "再慢一点",
                            "comfort", "slow down", "slower", "go slower", "drive slower", "drive slowly", "take it easy"),
                "standard": ("标准", "正常开", "正常开就行", "不要闯红灯",
                             "standard", "normal", "drive normally", "don't run red lights"),
-               "sport": ("运动", "快一点", "开快点", "开快一点", "我赶时间", "我赶时间，开快一点", "我赶时间，开快点",
+               "sport": ("运动", "快一点", "开快点", "开快一点", "快点", "再快点", "再快一点", "我赶时间", "我赶时间，开快一点", "我赶时间，开快点",
                          "sport", "sports", "faster", "go faster", "drive faster", "speed up", "hurry up", "I'm in a hurry",
                          "I'm in a hurry, drive faster"),
                "wild": ("狂野", "疯狂", "wild", "crazy")}
@@ -328,7 +328,7 @@ SYSTEM_TEMPLATE = """你是 GTA5 车载导航助手的"指令理解"模块。你
 9. 停下、取消全部、继续、跳过当前站、重试、询问进度，用 control。stop 会取消整个行程；只想在前面路边停一会儿、之后接着走，用 pull_over。
 10. 和导航无关的话用 say，一句话回应。
 11. 只调驾驶风格用 set_style。目的地和风格一起说用 propose_route 加 drive_style；没要求调风格时省略此字段。
-慢慢开=comfort，正常开或不要闯红灯=standard，赶时间或开快点=sport，只有明确说狂野或疯狂才用 wild，直接调用工具，程序会请用户确认。前三档遵守红灯，狂野不等红灯。
+慢慢开=comfort，正常开或不要闯红灯=standard，赶时间或开快点=sport，只有明确说狂野或疯狂才用 wild，直接调用工具，程序会请用户确认。前三档遵守红灯，狂野不等红灯。当前已经是wild还要更快，就填wild，程序会说明这是最快的一档。
 用户：去机场，开快一点 → propose_route(stops=["lsia"], drive_style="sport")
 用户：慢一点 → set_style(drive_style="comfort")
 
@@ -416,7 +416,8 @@ def _validate(name, args, text, ctx, gazetteer):
     if name == "set_style" or "drive_style" in args:
         if not isinstance(style, str) or style not in STYLES or name not in ("set_style", "propose_route", "roam"):
             return None, "只能指定四种预设驾驶风格。"
-        if style == "wild" and (not WILD.search(text) or NOT_WILD.search(text)):
+        already = name == "set_style" and ctx.drive_style == "wild"     # "faster" in wild style: nothing to switch on
+        if style == "wild" and (NOT_WILD.search(text) or not already and not WILD.search(text)):
             return None, "未明确要求狂野模式，不能开启，也不要询问是否开启。想开快点用 sport。"
     if name == "set_style":
         if args.get("stops"):

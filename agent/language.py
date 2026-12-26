@@ -125,6 +125,13 @@ ENGLISH = {
         'I am not sure you agree, so nothing has been done yet. Say "yes" to go ahead, "no" to drop it, '
         "or tell me what you want instead.",
     "好，已放弃这次改动，原行程不变。": "OK, dropped. The trip stays as it was.",
+    "好，不换了，还是{style}。": "OK, no change. Still {style}.",
+    "好，那先不出发。": "OK, not going then.",
+    "切换为{style}。确认吗？（好 / 不）": "Switch to {style}. OK? (yes / no)",
+    "这是最慢的一档。": " That is the calmest one.",
+    "这是最快的一档。": " That is the fastest one.",
+    "再快只有狂野 180 km/h，不等红灯，想要就说“狂野模式”。":
+        " Only Wild (180 km/h) is faster, and it does not wait at red lights. Say \"wild mode\" if you want it.",
     "好，之后都用中文回答。": "OK, I will answer in English from now on.",
     "刚才的方案还没有执行。回复「好」执行，「不」放弃。": 'The plan is still waiting. Say "yes" to go ahead or "no" to drop it.',
     "刚才的问题还等你回答：": " My question is still open:",

@@ -92,7 +92,7 @@ class KeyboardTests(unittest.TestCase):
         self.propose()
         self.keyboard('不')
         answer = self.next_action()
-        self.assertIn('放弃', answer['text'])
+        self.assertIn('先不出发', answer['text'])
         self.assertEqual(answer['phase'], 'done')
 
     def test_close_discards_confirmation(self):
