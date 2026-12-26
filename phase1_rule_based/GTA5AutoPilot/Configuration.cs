@@ -21,6 +21,9 @@ namespace GTA5AutoPilot
         public const int ReplanMs = 12000;                // stationary this long = plan again, twice this = also try to back up
         public const int CagedMs = 15000;                 // rocking to and fro this long = try to back up, and again each time this passes
         public const float CagedRadius = 5f;              // ... without getting further away than this
+        public const float PenRadius = 40f;               // not further away than this, however much the car moves ...
+        public const int PenMs = 180000;                  // ... for this long without lights and queues = stuck
+        public const int PenAgainMs = 90000;              // the same on the second try, when the car is still in the same trap
         public const float SlowMps = 7f;                  // below this on an open road all the time = the car is broken
         public const int SlowMs = 45000;                  // ... repair it after this
         public const int SlowAgainMs = 120000;            // and not again before this

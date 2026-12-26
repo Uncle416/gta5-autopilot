@@ -335,6 +335,28 @@ class DrivingRulesTest
         r.Reset();
         for (int t=0;t<80000;t+=100)
             Require(r.Update(t,t/5000%2*2.5f,0,0,30,false)==RecoveryStep.None,"arrival has priority while rocking");
+        // Seen in the game: behind a guard rail the car slid 35 m in three and a half minutes, rocking all the time.
+        var pen = new PenWatch();
+        r.Reset();
+        long penAt = -1;
+        for (int t=0;t<=240000 && penAt<0;t+=100)
+        {
+            float x = t/1000f*0.16f + t/5000%2*2.5f;
+            Require(r.Update(t,x,0,t%5000<1000 ? 1 : 0,800,false)!=RecoveryStep.Stuck,"the small circle misses it");
+            if (pen.Update(t,x,0,false,false)) penAt = t;
+        }
+        Require(penAt==180000,"slides along a rail: stuck after 3 minutes, not " + penAt);
+        pen.Reset(); penAt = -1;
+        for (int t=0;t<=240000 && penAt<0;t+=100) if (pen.Update(t,0,0,false,true)) penAt = t;
+        Require(penAt==90000,"sooner on the second try: " + penAt);
+        pen.Reset();
+        for (int t=0;t<=900000;t+=100) Require(!pen.Update(t,t/1000f*0.25f,0,false,false),"slow, but it gets away");
+        pen.Reset();
+        for (int t=0;t<=900000;t+=100) Require(!pen.Update(t,0,0,true,false),"lights and queues do not count");
+        pen.Reset();
+        for (int t=0;t<=170000;t+=100) pen.Update(t,0,0,false,false);
+        Require(!pen.Update(600000,0,0,false,false) && pen.HeldMs==170000,"nor does time parked at the roadside");
+        Require(!pen.Update(600100,41,0,false,false) && pen.HeldMs==0,"got away from the rail");
         var slow = new SlowWatch();
         var repairs = new System.Collections.Generic.List<int>();
         for (int t=0;t<=300000;t+=100) if (slow.Update(t, 4, false)) repairs.Add(t);

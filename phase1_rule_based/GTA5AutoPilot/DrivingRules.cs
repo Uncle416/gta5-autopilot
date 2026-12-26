@@ -197,6 +197,31 @@ namespace GTA5AutoPilot
         }
     }
 
+    /// <summary>
+    /// Stuck although the car keeps moving: it slides along a guard rail and leaves the small circle of
+    /// <see cref="RecoveryWatch"/> again and again. A new order to the driver or another driving style does not
+    /// restart this one. Time at lights, in a queue or without updates does not count.
+    /// </summary>
+    internal sealed class PenWatch
+    {
+        private long lastAt = -1;
+        private float ax, ay;
+        internal long HeldMs { get; private set; }
+        internal void Reset() { lastAt = -1; HeldMs = 0; }
+
+        internal bool Update(long now, float x, float y, bool waiting, bool again)
+        {
+            float dx = x - ax, dy = y - ay;
+            if (lastAt < 0 || dx * dx + dy * dy >= Configuration.PenRadius * Configuration.PenRadius)
+            {
+                ax = x; ay = y; HeldMs = 0;
+            }
+            else if (!waiting && now - lastAt < 1000) HeldMs += now - lastAt;
+            lastAt = now;
+            return HeldMs >= (again ? Configuration.PenAgainMs : Configuration.PenMs);
+        }
+    }
+
     /// <summary>A damaged car creeps along at 15 km/h, even though it cannot be destroyed.</summary>
     internal sealed class SlowWatch
     {

@@ -38,6 +38,7 @@ namespace GTA5AutoPilot
         private long _windowStartMs;
         private Vector3 _windowStartPos;
         private readonly RecoveryWatch _recovery = new RecoveryWatch();
+        private readonly PenWatch _pen = new PenWatch();
         private readonly SlowWatch _slow = new SlowWatch();
         private readonly LineFollower _line = new LineFollower();
         private readonly PullOver _pull = new PullOver();
@@ -264,6 +265,8 @@ namespace GTA5AutoPilot
                     }
                     var step = _recovery.Update(_clockMs, pos.X, pos.Y, vehicle.Speed, distToDest, atLight,
                                                 !atLight && QueuedBehindDriver(vehicle));
+                    if (_pen.Update(_clockMs, pos.X, pos.Y, atLight || _recovery.Queuing, _legRetries > 0))
+                        step = RecoveryStep.Stuck;
                     if (_slow.Update(_clockMs, vehicle.Speed, atLight || _recovery.Queuing)) Repair(vehicle, "slow");
                     bool driverDone = driver.GetScriptTaskStatus(ScriptTaskNameHash.VehicleDriveToCoordLongrange)
                                       == ScriptTaskStatus.Finished;
@@ -804,10 +807,11 @@ namespace GTA5AutoPilot
             {
                 ["stop"] = StopJson(target),
                 ["dist_m"] = Round1(distToDest),
-                ["stationary_ms"] = _recovery.HeldMs,
+                ["stationary_ms"] = System.Math.Max(_recovery.HeldMs, _pen.HeldMs),
                 ["retries"] = _legRetries,
             });
             ResetRecovery();
+            _pen.Reset();
             GTA.UI.Screen.ShowSubtitle($"Stuck on the way to {target.Name}. Num1 retry / Num2 stop", 5000);
             _suppressStatusTicks = 150;
         }
@@ -841,6 +845,7 @@ namespace GTA5AutoPilot
             _pull.Stop();
             _needsIssue = true;
             ResetRecovery();
+            _pen.Reset();
             _arrivalStopping = false;
             _arrivalDisplayTimer = 0; // reset so status shows again
             SetGpsToCurrent();
@@ -905,6 +910,7 @@ namespace GTA5AutoPilot
                         // Resume a paused leg.
                         _needsIssue = true;
                         ResetRecovery();
+                        _pen.Reset();
                         _arrivalStopping = false;
                         SetGpsToCurrent();
                         Emit("resumed");
