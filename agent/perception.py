@@ -158,7 +158,7 @@ class SceneTurn:
                 if summary.kind == "say":
                     answer = summary.text
             return Decision("clarify", source="vision", question=answer + "\n" + t(
-                "还不能把画面目标定位到可停车的路边。原行程保留，请说具体地点或在地图上标点。"))
+                "还不能把画面目标定位到可停车的路边。原行程保留，请说具体地点或在地图上标点；只想就近停一会儿，说「靠边停」。"))
         if not self.llm or self.explicit:
             return Decision("say", text=answer, source="vision")
         return self.summarize(answer, focus)

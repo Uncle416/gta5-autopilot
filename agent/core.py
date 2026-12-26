@@ -53,6 +53,7 @@ class Agent:
         self._optional = set()          # stops the agent chose itself; one that cannot be reached is skipped
         self._roam_until = None         # a long random drive: keep adding stops until this time
         self._halted_at = None          # since when that drive has been standing at a stop or stuck
+        self._hold = False              # the user wants to stand: do not go on before they say so
         self._scene_memory = None
         self._num6_retry_at = None
         self.game_input = game_input
@@ -403,7 +404,7 @@ class Agent:
             d = Decision("say", text=self.t("好，之后都用中文回答。"))
 
         waiting = self._pending or {}
-        if d.kind in ("say", "failed") or d.kind == "control" and d.action == "status":
+        if d.kind in ("say", "failed") or d.kind == "control" and d.action in ("status", "pull_over"):
             # Small talk or a question in between. What was being arranged stays open, and the user is told so.
             if d.kind == "control":
                 self._control(d.action)
@@ -701,6 +702,7 @@ class Agent:
             if ack is None:
                 self._say(problem + self.t(" 如果车还在走，请直接按小键盘 2 或小数点键停车。"))
             elif ack.get("ok"):
+                self._hold = False
                 self._say(self.t("已停止，行程已清空。"))
             else:
                 self._say(self.t("停止指令被拒绝：{error}。请按小键盘 2 停车。", error=ack.get("error")))
@@ -710,6 +712,13 @@ class Agent:
         if ack is None:
             self._say(problem)
             return
+        if action == "pull_over":
+            self._pulling_over(ack)
+            return
+        if ack.get("ok") and self._hold and action == "continue":
+            self._hold = False
+            self._say(self.t("好，继续走。"))
+            return
         if ack.get("ok"):
             self._say(self.t({"continue": "好，继续前往下一站。", "retry": "好，再试一次。", "skip": "好，跳过这一站。"}[action]))
             return
@@ -718,6 +727,20 @@ class Agent:
             hint = self.t({"continue": "现在没有停在中途站等待，所以没有可以「继续」的。",
                            "retry": "现在没有卡住，不需要重试。"}.get(action, ERROR_TEXT[err]))
             self._say(hint + self.t("（当前状态：{nav}）", nav=ack.get("nav")))
+        else:
+            self._say(self._error(ack))
+
+    def _pulling_over(self, ack):
+        nav, t = ack.get("nav"), self.t
+        if ack.get("ok"):
+            self._hold = True
+            self._say(t("好，先停在这里，行程保留。" if nav == "waiting" else "好，我在前面找地方靠边停，行程保留。想马上停车就按小键盘 2，行程会清空。"))
+        elif ack.get("error") == "unknown_type":
+            self._say(t("当前插件还不会靠边停车，请更新插件。行程没有改动。说「停下」可以马上停车，但会清空行程。"))
+        elif ack.get("error") == "invalid_state":
+            self._say(t("车已经靠边停着了。说「继续」接着走。" if nav == "parked" else
+                        "现在没有在自动驾驶，不用靠边停。" if nav in ("idle", "driving") else
+                        "车现在卡住停着，不用靠边停。可以说「重试」「跳过」或「停下」。"))
         else:
             self._say(self._error(ack))
 
@@ -732,8 +755,10 @@ class Agent:
             return t("当前没有在导航。") + (t("已装载但未出发的行程：{route}。", route=" → ".join(names)) if names else "")
         rest = t("之后：{route}。", route=" → ".join(names[1:])) if len(names) > 1 else t("这是最后一站。")
         left = t("，还有约 {metres} 米", metres=f"{dist:.0f}") if isinstance(dist, (int, float)) else ""
+        if nav == "parked":
+            return t("已靠边停着，目标是{stop}{left}。说「继续」接着走。", stop=stop, left=left) + rest
         if nav == "driving":
-            return t("正在前往{stop}{left}。" if state.get("autopilot", True) else
+            return (t("正在找地方靠边停。") if state.get("pulling_over") else "") + t("正在前往{stop}{left}。" if state.get("autopilot", True) else
                      "导航被游戏内热键暂停了，目标是{stop}{left}。", stop=stop, left=left) + rest
         if nav == "waiting":
             return t("已停在中途站，下一站是{stop}。", stop=stop) + rest
@@ -780,7 +805,7 @@ class Agent:
     def _keep_roaming(self, state):
         """Nobody watches a long drive, so a lost command or event must not end it."""
         halted = {"waiting": "continue", "stuck": "skip"}.get(state.get("nav"))
-        if not (self._roam_until and halted and state.get("mission_id") == self.mission_id):
+        if not (self._roam_until and halted and not self._hold and state.get("mission_id") == self.mission_id):
             self._halted_at = None
             return
         self._halted_at = self._halted_at or time.monotonic()
@@ -868,6 +893,8 @@ class Agent:
             mine = True
             self._say(t("刚才那条没收到回执的指令，游戏其实已经执行了。"))
 
+        if name in ("leg_started", "resumed", "stuck", "cancelled", "pull_over_failed"):
+            self._hold = False
         place = self.gaz.get((ev.get("stop") or {}).get("id"))
         if place and name in ("arrived", "skipped"):
             self.roads.done_with(place)
@@ -886,7 +913,9 @@ class Agent:
                 self._say(here)
             else:
                 nxt = self._name(ev.get("next"), t("下一站"))
-                if self.auto_continue and mine:
+                if self._hold:
+                    self._say(here)         # "parked" follows
+                elif self.auto_continue and mine:
                     self._say(here + t("{seconds} 秒后前往{stop}，说「停下」可以取消。", seconds=f"{self.dwell_s:g}", stop=nxt))
                     timer = threading.Timer(self.dwell_s, self._auto_continue, args=(ev.get("mission_id"), client))
                     timer.daemon = True
@@ -921,16 +950,23 @@ class Agent:
         elif name == "paused":
             self._say(t("自动驾驶被游戏内热键关闭了，行程保留。按小键盘 0 或说「继续」恢复。"))
         elif name == "resumed":
-            self._say(t("自动驾驶已恢复。"))
+            self._say(t("继续前往{stop}。", stop=stop) if ev.get("stop") else t("自动驾驶已恢复。"))
+        elif name == "parked":
+            self._hold = True
+            self._say((t("车停在这一站不走。") if ev.get("at_stop") else t("已靠边停好。") if ev.get("at_side") else
+                       t("车停下了，但没能靠到路边，可能会挡住后面的车。")) + t("行程保留，说「继续」接着前往{stop}。", stop=stop))
+        elif name == "pull_over_failed":
+            self._say(t("一直没找到能靠边停的地方，我继续往前开，行程没变。可以过一会儿再说一次。"))
         elif name == "rescued":
             self._say(t("车已经挪回路上。" if ev.get("ok") else "附近没找到空的路面，车留在原地。"))
         elif name == "mission_completed":
             last = (client.last_state or {}).get("pos")
-            if mine and last and self._roam_until and time.monotonic() < self._roam_until:
+            if mine and last and self._roam_until and not self._hold and time.monotonic() < self._roam_until:
                 self._roam_on(last)     # the next batch did not get through earlier
                 return
             if mine:
                 self._roam_until = None
+            self._hold = False
             skipped = ev.get("skipped") or 0
             self._say(t("全部行程结束。") + (t("其中有 {count} 站是跳过的，没有到达。", count=skipped) if skipped else
                                        t("所有站点都已到达。")))
@@ -948,7 +984,7 @@ class Agent:
 
     def _auto_continue(self, mission_id, client):
         with self._lock:
-            if self._closed or client is not self.client or mission_id != self.mission_id:
+            if self._closed or client is not self.client or mission_id != self.mission_id or self._hold:
                 return
             ack, problem = self._request("continue", mission_id=mission_id)
             if ack is None:

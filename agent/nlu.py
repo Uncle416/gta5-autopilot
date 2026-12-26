@@ -46,7 +46,7 @@ class Decision:
                                     # clarify: the stops that this answer settled
     question: str = None            # clarify
     option_ids: list = None         # clarify: candidate place ids, if the question is "which one?"
-    action: str = None              # control: stop | continue | skip | retry | status
+    action: str = None              # control: stop | pull_over | continue | skip | retry | status
     text: str = None                # say / failed; language: zh | en
     count: int = None               # roam: how many stops
     minutes: int = None             # roam: keep choosing new stops for this long
@@ -57,7 +57,7 @@ class Decision:
 
 @dataclass
 class Context:
-    nav: str = "idle"                               # idle | driving | waiting | stuck
+    nav: str = "idle"                               # idle | driving | waiting | parked | stuck
     queue: list = field(default_factory=list)       # [{"id": str|None, "name": str}] remaining stops, in order
     history: list = field(default_factory=list)     # [(role, text)], oldest first, short
     pending: str = None                             # None | "confirm" | "clarify"
@@ -87,6 +87,18 @@ STOP = _set("停", "停下", "停车", "停止", "停下来", "快停", "快停�
 CANCEL_WORD = _set("取消", "cancel", "cancel it", "cancel that")
 CONTINUE = _set("继续", "继续走", "继续开", "继续吧", "下一站", "去下一站", "continue", "next", "next stop", "go on", "carry on",
                 "keep going", "keep driving", "resume", "go to the next stop", "continue to the next stop")
+# Halt at the roadside and keep the trip. "At that petrol station" or "over there" needs a look, so it is not covered.
+_HERE = "(?:(?:前面|前方|前边|前头|路边|路旁|边上|旁边|附近|这里|这儿|这边)的?)*"
+PULL_OVER = re.compile(f"""(?=.*(?:停|靠边|靠右|靠路边))
+    (?:请|麻烦|你|帮我|给我|可不可以|可以|能不能|能|那|就|先|现在|我想|我要)*(?:在|到|去|往|把车)*{_HERE}
+    (?:找?一?个?(?:安全|方便|合适|空|能停车?)?的?(?:地方|位置|空位))?
+    (?:临时|暂时|先|再|把车|靠边|靠右|靠路边|{_HERE[3:-2]})*(?:停(?:一?[下会停]儿?|车|靠|在|到)*{_HERE})?
+    (?:吧|啊|呗|好吗|好不好|行吗|可以吗|吗)?""", re.X)
+_HERE_EN = r"""(?:\ (?:(?:just\ |right\ |up\ )?ahead|(?:over\ |right\ )?here|(?:somewhere|anywhere|(?:some|any)place)(?:\ safe)?|briefly
+    |(?:at|on|by|to)\ the\ (?:side|roadside|kerb|curb|shoulder)(?:\ of\ the\ road)?|when\ (?:you\ can|(?:its|it\ is)\ safe)
+    |(?:for\ )?(?:a|one)\ (?:little\ |short\ )?(?:bit|moment|minute|second|sec|while)))"""
+PULL_OVER_EN = re.compile(rf"""(?:pull|move)(?:\ the\ car)?(?:\ (?:over|aside|off\ the\ road)|\ to\ the\ side(?:\ of\ the\ road)?){_HERE_EN}*
+    |(?:stop|halt|park|pull\ up|pull\ in)(?:\ the\ car)?{_HERE_EN}+|wait\ here{_HERE_EN}*""", re.X)
 GO = _set("出发", "走", "走吧", "开车", "go", "let's go", "start", "start driving", "drive")
 RETRY = _set("重试", "再试一次", "再试试", "再试一下", "retry", "try again", "try it again", "try once more")
 SKIP = _set("跳过", "跳过这站", "跳过这一站", "跳过当前站", "这站不去了", "skip", "skip it", "skip this", "skip this one",
@@ -167,6 +179,15 @@ def roam_in_english(text):
     return Decision("roam", count=ROAM_STOPS, minutes=minutes and min(max(minutes, 1), ENDLESS))
 
 
+def wants_to_pull_over(text):
+    """"在前面停一下" or "pull over up ahead". Plain "停下" ends the trip and was looked for before."""
+    if CHINESE.search(text):
+        return bool(PULL_OVER.fullmatch(norm(text)))
+    words = " ".join(re.findall("[a-z0-9]+", re.sub("['’]", "", text.lower())))
+    words = re.sub(r"^(?:(?:just|please|lets|now|can you|could you|i want to|id like to|ok|okay) )+| (?:please|now)$", "", words)
+    return bool(PULL_OVER_EN.fullmatch(words))
+
+
 def local_rule(text, ctx):
     t = norm(text)
     if not t:
@@ -188,6 +209,8 @@ def local_rule(text, ctx):
         return Decision("say", text=ctx.t("现在没有等你确认的操作，需要什么可以直接说。"))
     if t in CANCEL_WORD:
         return Decision("control", action="stop")
+    if wants_to_pull_over(text):
+        return Decision("control", action="pull_over")
     roam = ROAM.fullmatch(t)
     if roam:
         count = to_number(roam.group(1)) if roam.group(1) not in (None, "几") else ROAM_STOPS
@@ -217,6 +240,7 @@ def local_rule(text, ctx):
 # 2. LLM
 # --------------------------------------------------------------------------
 
+CONTROLS = ["stop", "pull_over", "continue", "skip", "retry", "status"]
 TOOLS = [
     {"type": "function", "function": {
         "name": "set_style", "description": "只调整驾驶风格，不改变路线。",
@@ -247,7 +271,7 @@ TOOLS = [
         "name": "control",
         "description": "不改变行程内容的控制指令。",
         "parameters": {"type": "object", "properties": {
-            "action": {"type": "string", "enum": ["stop", "continue", "skip", "retry", "status"]},
+            "action": {"type": "string", "enum": CONTROLS},
         }, "required": ["action"]}}},
     {"type": "function", "function": {
         "name": "say",
@@ -294,7 +318,7 @@ SYSTEM_TEMPLATE = """你是 GTA5 车载导航助手的"指令理解"模块。你
 6. 指令自相矛盾（例如"先去X，又不要去X"）或看不出想去哪：调用 ask_user，说清楚哪里不确定。
 7. 出现在否定里的地点不是目的地（"不去机场了"不代表要去机场）。
 8. 注意顺序词："去A之前先去B"的顺序是 B、A；"最后去C"表示C在末尾。
-9. 停下、取消全部、继续、跳过当前站、重试、询问进度，用 control。
+9. 停下、取消全部、继续、跳过当前站、重试、询问进度，用 control。stop 会取消整个行程；只想在前面路边停一会儿、之后接着走，用 pull_over。
 10. 和导航无关的话用 say，一句话回应。
 11. 只调驾驶风格用 set_style。目的地和风格一起说用 propose_route 加 drive_style；没要求调风格时省略此字段。
 慢慢开=comfort，正常开或不要闯红灯=standard，赶时间或开快点=sport，只有明确说狂野或疯狂才用 wild，直接调用工具，程序会请用户确认。前三档遵守红灯，狂野不等红灯。
@@ -413,8 +437,8 @@ def _validate(name, args, text, ctx, gazetteer):
 
     if name == "control":
         action = args.get("action")
-        if action not in ("stop", "continue", "skip", "retry", "status"):
-            return None, "control.action 必须是 stop/continue/skip/retry/status 之一"
+        if action not in CONTROLS:
+            return None, "control.action 必须是 " + "/".join(CONTROLS) + " 之一"
         return Decision("control", action=action, source="llm"), None
 
     if name == "ask_user":

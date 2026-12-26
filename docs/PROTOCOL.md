@@ -79,10 +79,11 @@ Windows 扩展更新于 2026-12-25。
 | `type` | 前置状态 | 作用 |
 | --- | --- | --- |
 | `start` | 队列非空，玩家在车内 | 从第一站出发；若任务被热键暂停（Num0 关闭），则恢复 |
-| `continue` | `waiting` | 中途站停靠后前往下一站 |
+| `continue` | `waiting`、`parked` 或正在靠边 | 中途站停靠后前往下一站；靠边停着时接着开往原来那一站；正在找地方靠边时取消靠边，继续开 |
 | `retry` | `stuck` | 对当前站重新下发驾驶任务 |
 | `skip` | 队列非空 | 放弃当前目标站，前往下一站；没有下一站则任务结束。带 `"rescue": true` 且当前是 stuck 时，先把车挪到附近空着的路面并修好，发出 `rescued` |
 | `follow_gps` | `driving` 且自动驾驶开着 | 这一站剩下的路沿地图上的紫色导航线开：每次只让司机去线上约 350 米外的一点，每开 150 米换下一点。换站后恢复平常开法，`retry` 不影响。找不到线超过 5 秒会自动关掉。不在行驶时返回 `invalid_state` |
+| `pull_over` | `driving` 且自动驾驶开着，或 `waiting` | 在前方找一处路边停下，行程不变，等 `continue`。先降到 40 km/h 以内，每 0.5 秒在本车所在的路上往前找一次，不越过路口，不停在隧道里、已有车或行人的地方。停好后发 `parked`；1.5 公里或 3 分钟内找不到就照常开，发 `pull_over_failed`。先到了站就停在站上。`waiting` 时立即算停好 |
 | `stop` | 任意 | 停车并清空队列，幂等 |
 
 ### 旧版兼容
@@ -126,12 +127,14 @@ Windows 扩展更新于 2026-12-25。
 | `rescued` | `ok` | 跳过卡住的一站前挪过车；`ok` 为 false 表示附近没有空路面，车没动 |
 | `repaired` | `reason`, `engine_health`, `body_health` | 车修好了，数值是修之前的；`reason` 为 `slow`（没有等灯排队却一直开不快）或 `arrived`（到站时车有损伤） |
 | `gps_follow` | `on`, `stop` | 开始沿导航线开；`on` 为 false 表示没有线可跟，已改回平常开法 |
-| `drive_order` | `reason`, `x`, `y` | 给司机发了一次驾驶指令。`reason`：`start`（出发、换档或恢复）、`gps_line`（线上的下一点）、`driver_done`（司机自己停了）、`standing`（停了 30 秒以上）、`replan`、`reversed` |
+| `drive_order` | `reason`, `x`, `y` | 给司机发了一次驾驶指令。`reason`：`start`（出发、换档或恢复）、`gps_line`（线上的下一点）、`driver_done`（司机自己停了）、`standing`（停了 30 秒以上）、`replan`、`reversed`、`pull_over`（去选好的路边）、`park`（靠边停进去，带 `edge`：路沿位置来自 `boundary`、`side` 还是按车道数估算的 `lanes`） |
+| `parked` | `stop`（接下来去哪一站）, `at_stop`, `at_side`, `off_m` | 应 `pull_over` 停好了。`at_stop` 为 true 表示停在站上；`at_side` 为 false 表示停下了，但离选好的路边超过 5 米；`off_m` 是相差的距离 |
+| `pull_over_failed` | `stop` | 一直没找到能靠边的地方，车继续开 |
 | `skipped` | `stop`, `remaining` | 某一站被跳过 |
 | `blocked` | `reason`（`no_vehicle` / `vehicle_destroyed` / `player_dead`） | 行驶中前置条件丢失，任务保留并暂停 |
 | `unblocked` | 无 | 前置条件恢复，mod 会重新下发驾驶任务 |
 | `style_changed` | `from`, `to`, `source`（`agent` / `hotkey`） | 档位确实改变时；`hotkey` 指小键盘 4 / 5 |
-| `paused` / `resumed` | 无 | 玩家用热键关闭 / 重新打开自动驾驶，队列保留 |
+| `paused` / `resumed` | `resumed` 在靠边后继续时带 `stop` | 玩家用热键关闭 / 重新打开自动驾驶，队列保留；靠边停过之后继续开 |
 | `mission_completed` | `skipped`（被跳过的站数） | 最后一站到达或被跳过 |
 | `cancelled` | `reason`（`stop` / `replaced` / `hotkey`） | 任务被取消 |
 
@@ -153,7 +156,7 @@ Windows 扩展更新于 2026-12-25。
 }
 ```
 
-`nav` 取值：`idle`、`driving`、`waiting`（已到中途站，等 `continue`）、`stuck`。距离均为水平（2D）距离。
+`nav` 取值：`idle`、`driving`、`waiting`（已到中途站，等 `continue`）、`parked`（在路上靠边停着，等 `continue`）、`stuck`。`pulling_over` 为 true 表示正在找地方或正在靠边。距离均为水平（2D）距离。
 
 ## 需要在 Windows 上标定的参数
 

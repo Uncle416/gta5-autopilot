@@ -41,7 +41,8 @@ class Chinese:
     stop = ["停下", "停车！", "别开了", "都不去了", "先别走了，靠边停一下"]
     interruptions = {"status": ["还有多远", "到哪了", "大概还要多久能到"],
                      "chat": ["你叫什么名字", "今天天气不错", "等等，让我想想"],
-                     "style": ["开快点", "我赶时间，开快一点"]}
+                     "style": ["开快点", "我赶时间，开快一点"],
+                     "pull_over": ["在前面停一下", "靠边停车", "麻烦找个地方停一会儿"]}
     unknown = ("火星基地", "白金汉宫", "我表哥的店")
     narrowed = ("市中心{}", "城西{}", "最大的{}")
     sure, unsure = "好", "不确定你是不是同意"
@@ -79,7 +80,8 @@ class English:
     stop = ["stop", "stop the car!", "stop driving", "cancel the whole trip", "don't go anywhere, pull over for a bit"]
     interruptions = {"status": ["how far is it?", "where are we?", "roughly how long will it take?"],
                      "chat": ["what's your name?", "nice weather today", "wait, let me think"],
-                     "style": ["drive faster", "I'm in a hurry, drive faster"]}
+                     "style": ["drive faster", "I'm in a hurry, drive faster"],
+                     "pull_over": ["pull over, please", "stop up ahead for a minute"]}
     unknown = ("the Mars base", "Buckingham Palace", "my cousin's shop")
     narrowed = ("{} downtown", "biggest {}", "{} on the west side")
     sure, unsure = "yes", "not sure you agree"

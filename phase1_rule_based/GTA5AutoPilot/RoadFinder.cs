@@ -70,7 +70,7 @@ namespace GTA5AutoPilot
             return null;
         }
 
-        private static VehiclePathNodePropertyFlags Properties(Vector3 node)
+        internal static VehiclePathNodePropertyFlags Properties(Vector3 node)
         {
             using (var density = new OutputArgument())
             using (var flags = new OutputArgument())

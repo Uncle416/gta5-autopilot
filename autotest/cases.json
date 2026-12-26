@@ -1041,6 +1041,69 @@
      }
     }
    ]
+  },
+  {
+   "id": "pull-over",
+   "title": "在前面停一下：行程保留，方案也不丢",
+   "why": "以前说这句话只会追问，车不停。“停下”会清空行程，两者不能混。",
+   "start": "del_perro_pier",
+   "steps": [
+    {
+     "say": "改去洛圣都国际机场",
+     "model": [
+      [
+       "propose_route",
+       {
+        "stops": [
+         "lsia"
+        ]
+       }
+      ]
+     ],
+     "expect": {
+      "phase": "confirm",
+      "dest": "del_perro_pier"
+     }
+    },
+    {
+     "say": "在前面停一下",
+     "expect": {
+      "phase": "confirm",
+      "dest": "del_perro_pier",
+      "nav": "driving",
+      "reply_has": [
+       "行程保留"
+      ]
+     },
+     "vary": {
+      "intent": "想在前面路边停一会儿，之后接着走，行程不变"
+     },
+     "model": [
+      [
+       "control",
+       {
+        "action": "pull_over"
+       }
+      ]
+     ],
+     "variants": [
+      "靠边停一下",
+      "麻烦找个地方停一会儿",
+      "前面路边停一下可以吗",
+      "我想在前面歇一会儿再走"
+     ]
+    },
+    {
+     "say": "停下",
+     "expect": {
+      "phase": "done",
+      "nav": "idle",
+      "reply_has": [
+       "行程已清空"
+      ]
+     }
+    }
+   ]
   }
  ]
 }

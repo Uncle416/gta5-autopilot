@@ -218,6 +218,25 @@ ENGLISH = {
     "自动驾驶被游戏内热键关闭了，行程保留。按小键盘 0 或说「继续」恢复。":
         'The autopilot was switched off with a key in the game. The trip is kept. Press numpad 0 or say "continue" to go on.',
     "自动驾驶已恢复。": "The autopilot is on again.",
+    "继续前往{stop}。": "Going on to {stop}.",
+    "好，继续走。": "OK, going on.",
+    "好，先停在这里，行程保留。": "OK, staying here. The trip is kept.",
+    "好，我在前面找地方靠边停，行程保留。想马上停车就按小键盘 2，行程会清空。":
+        "OK, I will pull over where there is room ahead. The trip is kept. To stop at once, press numpad 2; that clears the trip.",
+    "当前插件还不会靠边停车，请更新插件。行程没有改动。说「停下」可以马上停车，但会清空行程。":
+        'This plugin cannot pull over yet, please update it. The trip has not changed. "stop" stops the car at once but clears the trip.',
+    "车已经靠边停着了。说「继续」接着走。": 'The car is already standing at the roadside. Say "continue" to go on.',
+    "现在没有在自动驾驶，不用靠边停。": "The autopilot is not driving right now, so there is nothing to pull over.",
+    "车现在卡住停着，不用靠边停。可以说「重试」「跳过」或「停下」。":
+        'The car is stuck and standing already. You can say "retry", "skip" or "stop".',
+    "已靠边停着，目标是{stop}{left}。说「继续」接着走。": 'Standing at the roadside on the way to {stop}{left}. Say "continue" to go on. ',
+    "正在找地方靠边停。": "Looking for a place to pull over. ",
+    "车停在这一站不走。": "Staying at this stop. ",
+    "已靠边停好。": "Parked at the roadside. ",
+    "车停下了，但没能靠到路边，可能会挡住后面的车。": "The car has stopped but did not make it to the roadside, so it may block the cars behind. ",
+    "行程保留，说「继续」接着前往{stop}。": 'The trip is kept. Say "continue" to go on to {stop}.',
+    "一直没找到能靠边停的地方，我继续往前开，行程没变。可以过一会儿再说一次。":
+        "I found no place to pull over, so I am driving on. The trip has not changed. You can ask again in a while.",
     "车在去{stop}的路上兜圈，我让它沿着地图上的紫色导航线开。":
         "The car is driving in circles on the way to {stop}. I am making it follow the purple GPS line on the map.",
     "车在去{stop}的路上一直兜圈，可能开不到。你可以说「跳过」或「停下」。":
@@ -242,9 +261,9 @@ ENGLISH = {
     "画面分析失败，原行程不变。": "I could not analyse the picture. The trip stays as it is.",
     "没有获得画面。": "I got no picture.",
     "画面答复：": "What I see: ",
-    "还不能把画面目标定位到可停车的路边。原行程保留，请说具体地点或在地图上标点。":
+    "还不能把画面目标定位到可停车的路边。原行程保留，请说具体地点或在地图上标点；只想就近停一会儿，说「靠边停」。":
         "I cannot turn something in the picture into a place to stop yet. The trip stays as it is. "
-        "Please name a place or set a point on the map.",
+        'Please name a place or set a point on the map. To stop nearby for a while, say "pull over".',
     "现在已经是{style}。": "The car is already in {style}.",
     "上一个画面请求还在处理中，请稍后再问。": "I am still looking at the previous picture. Please ask again in a moment.",
     "没有新鲜的游戏画面，请确认 GTA 增强版窗口未最小化，稍后再问。":

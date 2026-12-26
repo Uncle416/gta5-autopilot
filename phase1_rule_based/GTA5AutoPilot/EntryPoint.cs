@@ -40,6 +40,8 @@ namespace GTA5AutoPilot
         private readonly RecoveryWatch _recovery = new RecoveryWatch();
         private readonly SlowWatch _slow = new SlowWatch();
         private readonly LineFollower _line = new LineFollower();
+        private readonly PullOver _pull = new PullOver();
+        private string _edgeFrom;          // how the edge of the road was found, for the logs
         private long _reverseUntil;
         private int _legRetries;
 
@@ -247,12 +249,13 @@ namespace GTA5AutoPilot
                     bool atLight = vehicle.Speed < 1f &&
                         Function.Call<bool>(Hash.IS_VEHICLE_STOPPED_AT_TRAFFIC_LIGHTS, vehicle);
                     _atLight = atLight;
-                    if (_needsIssue) ResetRecovery();
+                    if (_needsIssue) { ResetRecovery(); _pull.Again(); }
+                    if (_pull.On && PullingOver(driver, vehicle, distToDest)) { _statusCounter++; return; }
                     if (_reverseUntil != 0)
                     {
                         if (_clockMs < _reverseUntil && !atLight && vehicle.Speed < 2.5f) return;
                         _reverseUntil = 0;
-                        IssueDriveTask(driver, vehicle, dest, "reversed");
+                        IssueDriveTask(driver, vehicle, Aim(dest), "reversed");
                         StartProgressWindow(pos);
                         Emit("recovery", new JObject { ["action"] = "resume" });
                     }
@@ -299,7 +302,7 @@ namespace GTA5AutoPilot
                         Emit("recovery", new JObject { ["action"] = "replan",
                             ["stationary_ms"] = _recovery.HeldMs });
                     }
-                    if (order != null) IssueDriveTask(driver, vehicle, dest, order);
+                    if (order != null) IssueDriveTask(driver, vehicle, Aim(dest), order);
 
                     bool reached = !atLight && distToDest < Configuration.DestinationArrivalRadius;
                     bool nearAndParked = _near.Update(_clockMs, distToDest, vehicle.Speed, pos.X, pos.Y, atLight,
@@ -474,9 +477,14 @@ namespace GTA5AutoPilot
                                                    GetClosestVehicleNodeFlags.IncludeSwitchedOffNodes)
                 ? spot.To(node.X, node.Y) : float.MaxValue;
 
-        private void IssueDriveTask(Ped driver, Vehicle vehicle, Vector3 dest, string reason)
+        private Vector3 Aim(Vector3 dest) => _line.On ? ToVector(_line.Aim) : dest;
+        private static Vector3 ToVector(Spot spot) => new Vector3(spot.X, spot.Y, spot.Z);
+        private static Spot ToSpot(Vector3 at) => new Spot(at.X, at.Y, at.Z);
+        private float CruiseMps => (_pull.On ? System.Math.Min(Profile.Kmh, Configuration.PullKmh) : Profile.Kmh) / 3.6f;
+
+        private void IssueDriveTask(Ped driver, Vehicle vehicle, Vector3 dest, string reason,
+                                    float stopWithinM = Configuration.DestinationArrivalRadius)
         {
-            if (_line.On) dest = new Vector3(_line.Aim.X, _line.Aim.Y, _line.Aim.Z);
             // Not guesswork any more when the car does something odd: every order is in the logs.
             Emit("drive_order", new JObject { ["reason"] = reason, ["x"] = dest.X, ["y"] = dest.Y });
             Function.Call(Hash.SET_DRIVER_ABILITY, driver, 1.0f);
@@ -484,10 +492,152 @@ namespace GTA5AutoPilot
             Function.Call(Hash.TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE,
                 driver, vehicle,
                 dest.X, dest.Y, dest.Z,
-                Profile.Kmh / 3.6f,
+                CruiseMps,
                 Profile.Flags,
-                Configuration.DestinationArrivalRadius);
+                stopWithinM);
             _lastIssueMs = _clockMs;
+        }
+
+        // =====================================================================
+        //  "Stop up ahead"
+        // =====================================================================
+
+        private bool StartPullOver(out string error)
+        {
+            error = null;
+            if (_waypointManager.State == NavigateState.Waiting)
+            {
+                EmitParked(true, true);     // at a stop already: just do not go on by itself
+                return true;
+            }
+            if (_waypointManager.State != NavigateState.Driving || !_autoPilotEnabled) { error = "invalid_state"; return false; }
+            error = DriveBlocker();
+            if (error != null) return false;
+            if (_pull.On) return true;
+            _pull.Start(_clockMs);
+            // A new order would make the driver plan the whole way afresh. This only slows them down.
+            if (!_arrivalStopping) SetCruiseSpeed();
+            return true;
+        }
+
+        private void SetCruiseSpeed() =>
+            Function.Call(Hash.SET_DRIVE_TASK_CRUISE_SPEED, Game.Player.Character, CruiseMps);
+
+        /// <summary>True while the car is on its way to the roadside: the usual rules must not interfere then.</summary>
+        private bool PullingOver(Ped driver, Vehicle vehicle, float distToDest)
+        {
+            Vector3 pos = vehicle.Position;
+            var step = _pull.Update(_clockMs, pos.X, pos.Y, vehicle.Speed, (float from, float to, out RoadSpot place) =>
+            {
+                place = default;
+                // Shortly before a stop, that is where the car stops. FinishArrival keeps it there.
+                if (distToDest < to) return false;
+                try
+                {
+                    return Roadside.Find(ToSpot(pos), vehicle.Heading, from, to, NodesNear,
+                                         (Spot lane, float heading, float edgeM, out Spot side) =>
+                                             FreeRoadside(vehicle, lane, heading, edgeM, out side), out place);
+                }
+                catch (Exception ex)        // no reason to end the drive: it reports in the end that there is no place
+                {
+                    _logError = _logError ?? "roadside: " + ex.GetType().Name + ": " + ex.Message;
+                    return false;
+                }
+            });
+            switch (step)
+            {
+                case PullStep.Search:
+                    return false;
+                case PullStep.Approach:
+                    IssueDriveTask(driver, vehicle, ToVector(_pull.Place.Lane), "pull_over", 5f);
+                    return true;
+                case PullStep.Park:
+                    driver.Task.ParkVehicle(vehicle, ToVector(_pull.Place.Side), _pull.Place.Heading, ParkType.PullOver, 20f, true);
+                    Emit("drive_order", new JObject { ["reason"] = "park", ["x"] = _pull.Place.Side.X, ["y"] = _pull.Place.Side.Y,
+                                                      ["edge"] = _edgeFrom });
+                    return true;
+                case PullStep.Again:
+                    _needsIssue = true;     // the driver still has the order to go to that place
+                    return false;
+                case PullStep.Brake:
+                    Function.Call(Hash.TASK_VEHICLE_TEMP_ACTION, driver, vehicle, 1, 500);
+                    return true;
+                case PullStep.GaveUp:
+                    SetCruiseSpeed();
+                    Emit("pull_over_failed", new JObject { ["stop"] = StopJson(_waypointManager.Current) });
+                    return false;
+                case PullStep.Stopped:
+                    Function.Call(Hash.CLEAR_PED_TASKS, driver);
+                    Function.Call(Hash.SET_VEHICLE_FORWARD_SPEED, vehicle, 0f);
+                    _waypointManager.Park();
+                    ResetRecovery();
+                    EmitParked(false, _pull.AtSide, _pull.Place.Side.To(pos.X, pos.Y));
+                    return true;
+                default:
+                    return true;
+            }
+        }
+
+        private void EmitParked(bool atStop, bool atSide, float offM = 0f)
+        {
+            Emit("parked", new JObject
+            {
+                ["stop"] = StopJson(_waypointManager.Current),      // where the trip goes on to
+                ["at_stop"] = atStop,
+                ["at_side"] = atSide,
+                ["off_m"] = Round1(offM),
+            });
+        }
+
+        private static RoadNode[] NodesNear(Spot about)
+        {
+            var found = new List<RoadNode>();
+            for (int nth = 1; nth <= 8; nth++)
+            {
+                if (!PathFind.GetNthClosestVehicleNodePositionWithHeading(ToVector(about), nth, out Vector3 node, out float heading,
+                        out int lanes, GetClosestVehicleNodeFlags.IncludeSwitchedOffNodes, 3f, 0f) ||
+                    about.To(node.X, node.Y) > 35f) break;
+                const VehiclePathNodePropertyFlags unfit = VehiclePathNodePropertyFlags.Junction |
+                    VehiclePathNodePropertyFlags.TunnelOrInterior | VehiclePathNodePropertyFlags.Boat;
+                found.Add(new RoadNode(ToSpot(node), heading, lanes, (RoadFinder.Properties(node) & unfit) != 0));
+            }
+            return found.ToArray();
+        }
+
+        // The game's two functions for the edge of a road are not documented. Whatever they answer has to be a bit to the
+        // right of our lane, or the number of lanes decides.
+        private bool FreeRoadside(Vehicle car, Spot lane, float heading, float edgeM, out Spot side)
+        {
+            float? right = null;
+            using (var found = new OutputArgument())
+            {
+                foreach (float way in new[] { heading - 90f, heading })
+                    if (right == null && Function.Call<bool>(Hash.GET_ROAD_BOUNDARY_USING_HEADING, lane.X, lane.Y, lane.Z, way, found))
+                        right = RightOf(lane, heading, found.GetResult<Vector3>(), "boundary");
+                foreach (int which in new[] { 0, 1, -1 })
+                    if (right == null && Function.Call<bool>(Hash.GET_POSITION_BY_SIDE_OF_ROAD, lane.X, lane.Y, lane.Z, which, found))
+                        right = RightOf(lane, heading, found.GetResult<Vector3>(), "side");
+            }
+            if (right == null) { right = edgeM; _edgeFrom = "lanes"; }
+            side = lane;
+            if (right < 1f || right > 20f) return false;
+            side = Roadside.Move(lane, heading, 0, System.Math.Max(0f, right.Value - car.Model.Dimensions.Item2.X - 0.3f));
+            Vector3 stand = ToVector(side);
+            foreach (var other in World.GetNearbyVehicles(stand, 6f))
+                if (other != null && other != car && other.Speed < 2f) return false;    // parked there already
+            foreach (var ped in World.GetNearbyPeds(stand, 3f))
+                if (ped != null && !ped.IsInVehicle()) return false;
+            return true;
+        }
+
+        private float? RightOf(Spot lane, float heading, Vector3 edge, string from)
+        {
+            Spot at = ToSpot(edge);
+            float right = Roadside.Right(lane, at, heading);
+            if (right < 1f || right > 20f || System.Math.Abs(Roadside.Ahead(lane, at, heading)) > 10f ||
+                System.Math.Abs(edge.Z - lane.Z) > 5f) return null;
+            _edgeFrom = from;
+            return right;
         }
 
         /// <summary>The car is stopped at (or near) the stop: update the queue and tell everyone.</summary>
@@ -507,6 +657,8 @@ namespace GTA5AutoPilot
                 ["next"] = next != null ? StopJson(next) : null,
             };
             Emit("arrived", data);
+            if (_pull.On && !isFinal) EmitParked(true, true);
+            _pull.Stop();
 
             string name = arrived != null ? arrived.Name : "";
             string note = _arrivedNear ? $" (near, {_arrivedDist:F0}m)" : "";
@@ -537,6 +689,7 @@ namespace GTA5AutoPilot
         private void EnterStuck(Ped driver, Waypoint target, float distToDest)
         {
             if (!_waypointManager.MarkStuck()) return;
+            _pull.Stop();
             Function.Call(Hash.CLEAR_PED_TASKS, driver);
             Emit("stuck", new JObject
             {
@@ -576,6 +729,7 @@ namespace GTA5AutoPilot
         private void BeginLeg(bool isRetry)
         {
             if (!isRetry) { _legRetries = 0; _line.Stop(); }
+            _pull.Stop();
             _needsIssue = true;
             ResetRecovery();
             _arrivalStopping = false;
@@ -596,6 +750,7 @@ namespace GTA5AutoPilot
             bool owning = _autoPilotEnabled &&
                           (_waypointManager.State == NavigateState.Driving || _arrivalStopping);
             _arrivalStopping = false;
+            _pull.Stop();
             if (!owning) return;
             var ped = Game.Player.Character;
             if (ped != null && ped.Exists())
@@ -665,6 +820,16 @@ namespace GTA5AutoPilot
             if (state == NavigateState.Stuck)
             {
                 RetryLeg(out _);
+                return;
+            }
+            if (state == NavigateState.Parked || state == NavigateState.Driving && _pull.On)
+            {
+                _pull.Stop();
+                _waypointManager.Retry();
+                _autoPilotEnabled = true;
+                _needsIssue = true;
+                SetGpsToCurrent();
+                Emit("resumed", new JObject { ["stop"] = StopJson(_waypointManager.Current) });
                 return;
             }
             if (state == NavigateState.Idle)
@@ -891,7 +1056,7 @@ namespace GTA5AutoPilot
 
             // Control commands: refuse ones addressed to a mission that is no longer current.
             if (type == "start" || type == "continue" || type == "retry" || type == "skip" ||
-                type == "follow_gps")
+                type == "follow_gps" || type == "pull_over")
             {
                 if (reqMission != null && reqMission != _missionId)
                 {
@@ -920,7 +1085,7 @@ namespace GTA5AutoPilot
                     return;
 
                 case "continue":
-                    if (_waypointManager.State != NavigateState.Waiting)
+                    if (_waypointManager.State != NavigateState.Waiting && _waypointManager.State != NavigateState.Parked && !_pull.On)
                     {
                         Reply(clientId, id, "invalid_state", "not waiting at a stop");
                         return;
@@ -940,6 +1105,11 @@ namespace GTA5AutoPilot
                     bool rescue = obj["rescue"]?.Type == JTokenType.Boolean && obj["rescue"].Value<bool>();
                     if (SkipCurrentStop(out error, rescue)) ReplyOk(clientId, id, null);
                     else Reply(clientId, id, error, "cannot skip");
+                    return;
+
+                case "pull_over":
+                    if (StartPullOver(out error)) ReplyOk(clientId, id, null);
+                    else Reply(clientId, id, error, "cannot pull over");
                     return;
 
                 case "follow_gps":
@@ -1186,6 +1356,7 @@ namespace GTA5AutoPilot
                 ["at_light"] = _atLight,
                 ["queuing"] = _recovery.Queuing,
                 ["gps_follow"] = _line.On,
+                ["pulling_over"] = _pull.On,
                 ["near_parked_ms"] = _near.ParkedMs,
                 ["log_error"] = _logError,
             };
@@ -1234,6 +1405,7 @@ namespace GTA5AutoPilot
             {
                 case NavigateState.Driving: return "driving";
                 case NavigateState.Waiting: return "waiting";
+                case NavigateState.Parked: return "parked";
                 case NavigateState.Stuck: return "stuck";
                 default: return "idle";
             }

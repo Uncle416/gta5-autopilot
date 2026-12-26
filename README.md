@@ -61,7 +61,8 @@ Press **Num6** to open the conversation. Confirm a proposed route or style befor
 | Driving profiles and near-arrival timer | C# and Python | Observed comfort and sport changes, including a style-only request that kept the route. The car resumed after a red light. Num4/5 select comfort, standard, sport or wild (50/80/120/180 km/h targets). Only wild omits the traffic light flag. |
 | Recovery and reference destinations | C# and Python | Initial player smoke test reported no major issues. Reverse clearance and all 30 new locations still need individual verification. The car was rescued once in the game. It has not yet had to reverse there. |
 | Random drives over the whole map | C# and Python | The game names an ordinary road in every 500 m square, and squares the car has not been to come first. In the game the car has left the city, reached the northern end of the map and seen 155 squares by the end of 25 December. The whole map has not been covered yet. |
-| Automatic tests | Python and C# | 280 Python tests passed on 2026-12-26, as did the C# driving rule tests. They need neither the game nor a key. |
+| "Stop up ahead" | C# and Python | Pulls over, keeps the trip and drives on after "continue". It works against the simulated game and has not been tried in the real one yet. |
+| Automatic tests | Python and C# | 295 Python tests passed on 2026-12-26, as did the C# driving rule tests. They need neither the game nor a key. |
 | Natural-language understanding accuracy | 60-case evaluation set | Measured 2026-12-01: DeepSeek (`deepseek-flash`) 59/60, median latency 0.96 s; Qwen (`qwen-plus`) 54/60, median 0.56 s, with 8 fallbacks after no valid tool call; keyword fallback (no model) 22/60. Raw results in `eval_results/`. The one case both models failed (new-13) was caused by an over-strict ambiguity check in the program; fixed, re-run pending |
 | Place database `agent/places.json` (81 places) | Yes | The Windows launcher offers [30 approximate destinations](docs/PLACES.md) after confirmation. Other unverified placeholders still require capture. |
 
@@ -77,6 +78,10 @@ The assistant understands both languages at any time and answers in the one you 
 - Test reports and most of `docs/` are in Chinese.
 
 The 60 evaluation requests also exist in English (`agent/evalset.en.jsonl`). They have not been run with a real model yet, so its accuracy in English is unknown. The assistant was first used in English in the game on 26 December 2026. The keyword fallback alone gets 26 of 60.
+
+## Stopping on the way
+
+Say "pull over" or "stop up ahead" while driving. The car stops at the roadside further on and keeps the trip, and "continue" drives on. Plain "stop" is different: it ends the trip. To stop at once, press Num2.
 
 ## Architecture
 
