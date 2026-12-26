@@ -8,7 +8,7 @@
 | GitHub | 2026-12-26 20:27 用户同意后，`feature/pull-over` 合并进 main 并推送，main 是 `f70d75a`，包含长跑、英文、靠边停和新首页。2.0 安装包在 `feature/v2-package`，只在本地 |
 | 文档分工 | 首页 `README.md` 和 `README.zh-CN.md` 写给不了解项目的人，只讲能做什么、怎么装，不放开发细节。原来的内容在 [TECHNICAL.md](TECHNICAL.md) 和 [TECHNICAL.zh-CN.md](TECHNICAL.zh-CN.md)，实测数据和待办改那里 |
 | 2.0 安装包（`feature/v2-package`，最新见 `git log`） | 解压后把 `scripts` 和 `GTA5AutoPilot` 两个文件夹拖进游戏文件夹，密钥在 `scripts/GTA5AutoPilot.ini` 里填一次，助手随游戏自动启动、一起退出，没有命令行窗口。自带官方 Python 3.12.10。保护默认关闭。说明见“2.0：拖进去就能用”。带看图（默认关闭）。发布到 GitHub 要等用户点头 |
-| 本机游戏里的插件 | 2.0 拖入版，`2fadcad` 编译，2026-12-26 21:33 装好：带看图，ini 里 `Vision = true`，密钥是用户自己填的，不要显示或覆盖。**还没进过游戏**，小窗口还是旧样式。上一版（`0619650`，21:14 进过游戏）备份在 `D:\GTA_drive\backup-20261226-2133`，里面的 ini 也有密钥。更早的备份：`backup-before-drag-in-20261226`、`backup-before-v2-20261226` |
+| 本机游戏里的插件 | 2.0 拖入版，`2fadcad` 编译，2026-12-26 21:33 装好：带看图，ini 里 `Vision = true`，密钥是用户自己填的，不要显示或覆盖。**还没进过游戏**，小窗口还是旧样式。圆角、随时间变色、键盘更可靠的新窗口已在 `272369a` 打包，等用户点头再装。上一版（`0619650`，21:14 进过游戏）备份在 `D:\GTA_drive\backup-20261226-2133`，里面的 ini 也有密钥。更早的备份：`backup-before-drag-in-20261226`、`backup-before-v2-20261226` |
 
 若分支后来已合并，以当前历史为准。先看 `git status -sb` 和 `git log -8 --oneline`，保留用户当前改动和本机采点。
 
