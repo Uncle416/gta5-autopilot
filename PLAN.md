@@ -1,6 +1,6 @@
 # GTA V 自然语言自动驾驶 Mod 开发文档
 
-> 历史文档：其中的 LlamaSharp、`Modules/`、`Debug/`、`NativeWrappers/` 等旧模块已于 2026-12-24 删除，现状以 README 为准。
+> 历史文档：其中的 LlamaSharp、`Modules/`、`Debug/`、`NativeWrappers/` 等旧模块已于 2026-12-24 删除，现状以 docs/TECHNICAL.zh-CN.md 为准。
 
 ## 项目概述
 

@@ -1,6 +1,6 @@
 # 导航 Agent
 
-Windows 实测进度见 [中文说明](../README.zh-CN.md)。Num6 使用 python -m agent.windows，支持 set_style 和带 drive_style 的 propose_route。
+Windows 实测进度见 [技术说明](TECHNICAL.zh-CN.md)。Num6 使用 python -m agent.windows，支持 set_style 和带 drive_style 的 propose_route。
 
 ## 运行
 
