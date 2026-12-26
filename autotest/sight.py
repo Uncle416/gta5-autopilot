@@ -262,14 +262,14 @@ def image_library():
     return cv2
 
 
-def prepare(jpg, aspect):
+def prepare(jpg, aspect, covered=COVERED):
     """The picture without the title bar, and with the subtitles covered: they give the speed away."""
     cv2 = image_library()
     import numpy as np
     img = cv2.imdecode(np.frombuffer(jpg, dtype=np.uint8), cv2.IMREAD_COLOR)
     height, width = img.shape[:2]
     img = img[max(0, round(height - width / aspect)):]
-    img[int(len(img) * (1 - COVERED)):] = 0
+    img[int(len(img) * (1 - covered)):] = 0
     ok, data = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 90])
     if not ok:
         raise ValueError("JPEG encoding failed")
@@ -298,7 +298,11 @@ def connect():
     return model and (lambda name=None: vision_model(model.base_url, model.api_key, name))
 
 
-def ask_all(pictures, ways, new_model, file):
+def _compose(picture, wording):
+    return messages(list(picture.answers), prepare(picture.path.read_bytes(), picture.aspect), wording)
+
+
+def ask_all(pictures, ways, new_model, file, compose=_compose):
     """Writes one line per answer as soon as it arrives. Returns {model name, or "" for all: why it stopped early}."""
     local, lock, stop, done = threading.local(), threading.Lock(), {}, 0
     jobs = [(p, w) for p in pictures for w in ways]     # side by side, so an interrupted run still compares
@@ -311,7 +315,7 @@ def ask_all(pictures, ways, new_model, file):
         if not hasattr(local, "models"):
             local.models = {}
         model = local.models.get(name) or local.models.setdefault(name, new_model(name))
-        question = messages(list(picture.answers), prepare(picture.path.read_bytes(), picture.aspect), wording)
+        question = compose(picture, wording)
         reply = error = None
         for attempt in range(2):
             started = time.monotonic()
@@ -342,6 +346,44 @@ def ask_all(pictures, ways, new_model, file):
         pool.shutdown()
         print()
     return stop
+
+
+def ask_live(pictures, wordings, names, out, compose=_compose):
+    """Asks only after YES. Returns (replies file, {model: why it stopped early}), or None if nothing was sent."""
+    try:
+        image_library()
+    except ImportError:
+        print("缺少图像库 cv2，请用启动助手的那个 Python 运行。")
+        return None
+    new_model = connect()
+    if not new_model:
+        print("没有密钥，未提问。")
+        return None
+    model = new_model()
+    region = {QWEN_SINGAPORE: "新加坡", QWEN_BEIJING: "北京"}.get(model.base_url) or urlsplit(model.base_url).hostname
+    names = names or [model.model]
+    ways = list(dict.fromkeys([(w, names[0]) for w in wordings] + [(wordings[-1], n) for n in names[1:]]))
+    print(f"将把 {len({p.path for p in pictures})} 张游戏画面发给阿里云百炼（{region}，{'、'.join(names)}），"
+          f"共 {len(pictures) * len(ways)} 次调用，断线时个别会重发，可能计费。")
+    if len(ways) > 1:
+        print("每张图依次这样问：" + "；".join(_label(way) for way in ways))
+    if input("输入 YES 开始，回车取消 > ").strip() != "YES":
+        print("已取消，没有发送图片。")
+        return None
+    out.mkdir(parents=True, exist_ok=True)
+    replies = out / "replies.jsonl"
+    with replies.open("w", encoding="utf-8") as file:
+        return replies, ask_all(pictures, ways, new_model, file, compose)
+
+
+def finish(text, stopped, records, out):
+    """Saves and prints the report. Returns the exit code."""
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "report.md").write_text(text, encoding="utf-8")
+    print("\n" + text + f"\n报告：{out / 'report.md'}")
+    for name, why in stopped.items():
+        print(f"提前停止{name and f'（{name}）'}：{why}。" + ("请核对密钥、地域和模型名。" if why.startswith("HTTP") else ""))
+    return 0 if any(r["reply"] is not None for by_name in records.values() for r in by_name.values()) else 1
 
 
 # --------------------------------------------------------------------------
@@ -388,7 +430,7 @@ def wilson(right, total):
 def _rate(marks):
     if not marks:
         return "—"
-    low, high = wilson(sum(marks), len(marks))
+    low, high = (min(1, max(0, end)) for end in wilson(sum(marks), len(marks)))     # no "-0%" from rounding
     return f"{sum(marks)}/{len(marks)}（{sum(marks) / len(marks):.0%}，区间 {low:.0%}–{high:.0%}）"
 
 
@@ -467,7 +509,7 @@ def _speed(ways, records):
 
 
 def _label(way):
-    return f"{WORDING_NAMES[way[0]]}，{way[1]}"
+    return f"{WORDING_NAMES.get(way[0], way[0])}，{way[1]}"
 
 
 def _by_scene(pictures, records):
@@ -572,38 +614,12 @@ def main(argv=None):
     out = args.out or ROOT / "tools" / "logs" / time.strftime("sight-%Y%m%d-%H%M%S")
     stopped = {}
     if args.live:
-        try:
-            image_library()
-        except ImportError:
-            print("缺少图像库 cv2，请用启动助手的那个 Python 运行。")
+        asked = ask_live(pictures, wordings, names, out)
+        if not asked:
             return 1
-        new_model = connect()
-        if not new_model:
-            print("没有密钥，未提问。")
-            return 1
-        model = new_model()
-        region = {QWEN_SINGAPORE: "新加坡", QWEN_BEIJING: "北京"}.get(model.base_url) or urlsplit(model.base_url).hostname
-        names = names or [model.model]
-        ways = list(dict.fromkeys([(w, names[0]) for w in wordings] + [(wordings[-1], n) for n in names[1:]]))
-        print(f"将把 {len(pictures)} 张游戏画面发给阿里云百炼（{region}，{'、'.join(names)}），"
-              f"共 {len(pictures) * len(ways)} 次调用，断线时个别会重发，可能计费。")
-        if len(ways) > 1:
-            print("每张图依次这样问：" + "；".join(_label(way) for way in ways))
-        if input("输入 YES 开始，回车取消 > ").strip() != "YES":
-            print("已取消，没有发送图片。")
-            return 1
-        out.mkdir(parents=True, exist_ok=True)
-        args.replies = out / "replies.jsonl"
-        with args.replies.open("w", encoding="utf-8") as file:
-            stopped = ask_all(pictures, ways, new_model, file)
+        args.replies, stopped = asked
     records = read_replies(args.replies)
-    text = report(pictures, records)
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "report.md").write_text(text, encoding="utf-8")
-    print("\n" + text + f"\n报告：{out / 'report.md'}")
-    for name, why in stopped.items():
-        print(f"提前停止{name and f'（{name}）'}：{why}。" + ("请核对密钥、地域和模型名。" if why.startswith("HTTP") else ""))
-    return 0 if any(r["reply"] is not None for by_name in records.values() for r in by_name.values()) else 1
+    return finish(report(pictures, records), stopped, records, out)
 
 
 if __name__ == "__main__":
