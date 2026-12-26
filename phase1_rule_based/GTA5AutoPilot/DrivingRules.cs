@@ -11,12 +11,13 @@ namespace GTA5AutoPilot
         {
             Id = id; Chinese = chinese; English = english; Aggression = aggression; Kmh = kmh; Flags = flags;
         }
-        // Swerve makes the driver go round every car that slows down, also in a queue at a red light. Only for the wild one.
+        // Swerve makes the driver go round every car that slows down, also in a queue at a red light. Shortcuts also
+        // lets them cross the middle of a motorway, where the car got stuck behind the guard rail. Both only for the wild one.
         internal static readonly DriveProfile[] All =
         {
             new DriveProfile("comfort", "舒适", "Comfort", .05f, 50, StopCars | StopPeds | Avoid | Lights),
             new DriveProfile("standard", "标准", "Standard", .20f, 80, StopCars | StopPeds | Avoid | Lights | ChangeLanes),
-            new DriveProfile("sport", "运动", "Sport", .40f, 120, StopCars | StopPeds | Avoid | Lights | ChangeLanes | Shortcuts),
+            new DriveProfile("sport", "运动", "Sport", .40f, 120, StopCars | StopPeds | Avoid | Lights | ChangeLanes),
             new DriveProfile("wild", "狂野", "Wild", .95f, 180, StopPeds | Avoid | ChangeLanes | Shortcuts | Swerve)
         };
         internal static int Find(string id) => System.Array.FindIndex(All, p => p.Id == id);

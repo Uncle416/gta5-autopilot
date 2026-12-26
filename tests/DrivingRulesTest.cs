@@ -384,6 +384,7 @@ class DrivingRulesTest
             Require(DriveProfile.Find(p.Id)==i && p.Kmh==targets[i] && p.Aggression==levels[i], "profile");
             Require(((p.Flags & 128)!=0)==(i<3),"traffic lights");
             Require(((p.Flags & 4)!=0)==(i==3) && ((p.Flags & 1)!=0)==(i<3),"queues behind others");
+            Require(((p.Flags & 262144)!=0)==(i==3),"stays on its side of a motorway");
         }
         Require(DriveProfile.Find("invalid")==-1, "reject unknown");
         Console.WriteLine("Driving profiles + recovery + arrival regression PASS");
