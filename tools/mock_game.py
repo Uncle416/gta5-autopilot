@@ -292,6 +292,8 @@ class MockGame:
         if type_ == "skip":
             if not self.queue:
                 return self._nack(cid, rid, "empty_queue", "cannot skip")
+            if obj.get("stop_id") not in (None, self.queue[0].get("id")):
+                return self._nack(cid, rid, "stale_stop", f"current stop is {self.queue[0].get('id')}")
             was_active = self.nav != "idle"
             if obj.get("rescue") is True and self.nav == "stuck":
                 self._emit("rescued", ok=True)

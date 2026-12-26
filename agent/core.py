@@ -28,6 +28,7 @@ ERROR_TEXT = {
     "empty_queue": "行程是空的。",
     "invalid_state": "当前状态下不能这样做。",
     "stale_mission": "游戏里的任务已经变了，我的信息过期了。",
+    "stale_stop": "车已经不是在去那一站的路上了。",
     "invalid_stop": "有站点的坐标不合法，游戏拒绝了这条路线。",
     "invalid_route": "游戏拒绝了这条路线。",
 }
@@ -37,8 +38,10 @@ BLOCK_TEXT = {
     "player_dead": "角色死亡，导航已暂停，行程保留。",
 }
 
+NO_POSITION = "游戏还在加载，暂时不知道你在哪，过一会儿再说一次。行程没有改动。"
 IN_SIGHT_M = 150            # a car stuck this close to a place may still get a picture of it
 MORE_STOPS = 3              # added at a time on a long random drive; few, because the car learns new roads on the way
+SILENT_S = 5.0              # without a heartbeat this long the game is paused, and its last state is out of date
 SURVEY_S = 1.0              # pause between two questions about the roads around the car
 
 
@@ -464,6 +467,9 @@ class Agent:
         if state is None:
             self._say(problem + t(" 行程没有改动。"))
             return
+        if not state.get("pos"):
+            self._say(t(NO_POSITION))
+            return
         stops = self._random_stops([state["pos"][k] for k in "xyz"], state.get("queue"), d.count)
         if not stops:
             self._say(t("附近没有我认识的路边点，暂时没法随机选站。行程没有改动。"))
@@ -491,6 +497,9 @@ class Agent:
         state, problem = self._game_state()
         if state is None:
             self._say(problem + t(" 行程没有改动。"))
+            return
+        if not state.get("pos"):
+            self._say(t(NO_POSITION))
             return
         stops = self._unchecked([state["pos"][k] for k in "xyz"], (), ROAM_STOPS)
         if not stops:
@@ -849,6 +858,9 @@ class Agent:
                         if client.connected:
                             self._check_heartbeat(client)
                             state = client.last_state or {}
+                            if time.monotonic() - (client.last_state_at or 0) > SILENT_S:
+                                self._halted_at = None      # an order now would wait in the game and come too late
+                                continue
                             self.roads.learn(state)
                             self._keep_roaming(state)
                             self._leave_circle(state)
@@ -870,7 +882,10 @@ class Agent:
         if time.monotonic() - self._halted_at > self.dwell_s + 30:
             self._halted_at = None
             self._say(self.t("车停了一会儿没有继续，我再发一次指令。"))
-            self._request(halted, mission_id=self.mission_id, **({"rescue": True} if halted == "skip" else {}))
+            if halted == "skip":
+                self._skip(state.get("current"), rescue=True)
+            else:
+                self._request(halted, mission_id=self.mission_id)
 
     def _leave_circle(self, state):
         """The plugin only notices a car that stands still, not one that drives round and round."""
@@ -880,7 +895,9 @@ class Agent:
             ack, _ = self._request("follow_gps", mission_id=self.mission_id)
             if ack and ack.get("ok"):
                 self._say(self.t("车在去{stop}的路上兜圈，我让它沿着地图上的紫色导航线开。", stop=self._name(state["current"])))
-                return              # an older plugin cannot
+            # Only an older plugin cannot do it at all. No answer or a refusal means that something changed just now.
+            if not ack or ack.get("error") != "unknown_type":
+                return
         self._give_up(state["current"])
 
     def _give_up(self, stop):
@@ -889,9 +906,13 @@ class Agent:
             self._say(t("车在去{stop}的路上一直兜圈，可能开不到。你可以说「跳过」或「停下」。", stop=self._name(stop)))
             return
         self._say(t("车在去{stop}的路上一直兜圈，开不到。这不是你点名的站，我跳过它。", stop=self._name(stop)))
-        ack, problem = self._request("skip", mission_id=self.mission_id)
-        if ack is None or not ack.get("ok"):
-            self._say(t("没能跳过。") + (problem or self._error(ack)) + t(" 可以说「重试」「跳过」或「停下」。"))
+        self._skip(stop)
+
+    def _skip(self, stop, **fields):
+        """Skip a stop without being asked to. The game refuses if the car is on its way to another one by now."""
+        ack, problem = self._request("skip", mission_id=self.mission_id, stop_id=(stop or {}).get("id"), **fields)
+        if ack is None or not ack.get("ok") and ack.get("error") not in ("stale_stop", "stale_mission"):
+            self._say(self.t("没能跳过。") + (problem or self._error(ack)) + self.t(" 可以说「重试」「跳过」或「停下」。"))
 
     def _check_heartbeat(self, client):
         """Heartbeat silence with the socket still up means the script thread is not ticking."""
@@ -995,9 +1016,7 @@ class Agent:
                     self._say(t("自动重试没有成功。") + (problem or self._error(ack)) + t(" 可以说「重试」「跳过」或「停下」。"))
             elif mine and (ev.get("stop") or {}).get("id") in self._optional:
                 self._say(t("还是开不到{stop}。这不是你点名的站，我把车挪回路上，跳过它。", stop=stop))
-                ack, problem = self._request("skip", mission_id=ev.get("mission_id"), rescue=True)
-                if ack is None or not ack.get("ok"):
-                    self._say(t("没能跳过。") + (problem or self._error(ack)) + t(" 可以说「重试」「跳过」或「停下」。"))
+                self._skip(ev["stop"], rescue=True)
             else:
                 self._say((t("去{stop}的路上又卡住了，已重试 {count} 次，我不再自动重试。", stop=stop, count=retries) if retries
                            else t("去{stop}的路上卡住了（很久没有移动）。", stop=stop))

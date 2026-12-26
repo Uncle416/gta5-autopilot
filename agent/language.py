@@ -84,6 +84,9 @@ ENGLISH = {
     "角色当前不可用（死亡或正在重生）。": "Your character is dead or respawning.",
     "行程是空的。": "The trip is empty.",
     "当前状态下不能这样做。": "That is not possible right now.",
+    "车已经不是在去那一站的路上了。": "The car is no longer on its way to that stop.",
+    "游戏还在加载，暂时不知道你在哪，过一会儿再说一次。行程没有改动。":
+        "The game is still loading, so I do not know where you are yet. Say it again in a moment. The trip has not changed.",
     "游戏里的任务已经变了，我的信息过期了。": "The trip in the game has changed meanwhile, so my information is out of date.",
     "有站点的坐标不合法，游戏拒绝了这条路线。": "One of the stops has invalid coordinates. The game rejected the route.",
     "游戏拒绝了这条路线。": "The game rejected the route.",
@@ -291,7 +294,7 @@ ENGLISH = {
         "Vision keeps only the last 6 seconds of the GTA window. When the assistant needs to look, it sends your question and "
         "1 to 4 pictures to Alibaba Model Studio (Qwen). A text summary may go to the navigation model (DeepSeek included). This may cost money.",
     "输入 YES 开启本次会话，回车跳过 > ": "Type YES to turn it on for this session, or press Enter to skip > ",
-    "没有千问密钥，本次不开看图，也不存图。": "No Qwen key, so vision is off this time and no pictures are saved.",
+    "没有能用的千问密钥，本次不开看图，也不存图。": "No Qwen key that works, so vision is off this time and no pictures are saved.",
     "百炼视觉 API Key（回车关闭）> ": "Qwen vision API key (Enter to turn vision off) > ",
     "未能加载窗口采集依赖，本次仅提供导航。": "The window capture packages could not be loaded, so there is only navigation this time.",
     "视觉已开启（{model}）。按 Num6 问「前面有什么？」或「看图：刚才发生了什么？」":

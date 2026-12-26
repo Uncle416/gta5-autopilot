@@ -65,7 +65,7 @@ class WindowsAgentTests(unittest.TestCase):
                 patch("getpass.getpass", side_effect=typed) as asked, patch("builtins.input", return_value="b"):
             chain = windows.select_models(self.gaz, log.append)
         self.assertEqual(asked.call_count, len(typed))
-        self.assertIs(chain.qwen, qwen)
+        self.assertIs(chain.qwen, qwen if "right" in typed else None)     # nothing may go on using the rejected key
         if "right" in typed:
             self.assertEqual(qwen.base_url, QWEN_BEIJING)
         return chain, log

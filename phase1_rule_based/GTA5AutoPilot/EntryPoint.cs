@@ -1336,6 +1336,13 @@ namespace GTA5AutoPilot
                     return;
 
                 case "skip":
+                    // An automatic skip names its stop: by now the car may be on its way to the next one.
+                    string only = Str(obj["stop_id"]);
+                    if (only != null && _waypointManager.Current != null && _waypointManager.Current.Id != only)
+                    {
+                        Reply(clientId, id, "stale_stop", "current stop is " + (_waypointManager.Current.Id ?? "from the map"));
+                        return;
+                    }
                     bool rescue = obj["rescue"]?.Type == JTokenType.Boolean && obj["rescue"].Value<bool>();
                     if (SkipCurrentStop(out error, rescue)) ReplyOk(clientId, id, null);
                     else Reply(clientId, id, error, "cannot skip");

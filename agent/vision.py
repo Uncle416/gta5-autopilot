@@ -223,7 +223,7 @@ def start(qwen=None, metrics=None):
     """Opens the eyes with the Qwen key that was typed for navigation. There is no second question for a key."""
     t = speaker(preferred())
     if qwen is None:
-        print(t("没有千问密钥，本次不开看图，也不存图。"))
+        print(t("没有能用的千问密钥，本次不开看图，也不存图。"))
         return None
     print(t("视觉功能仅缓存 GTA 增强版窗口最近 6 秒。需要观察时助手会自动将问题及 1–4 张截图发给百炼，文字摘要可交给当前导航模型（含 DeepSeek），可能计费。"))
     if input(t("输入 YES 开启本次会话，回车跳过 > ")).strip() != "YES":

@@ -39,11 +39,9 @@ class RoadMap:
 
     def learn(self, message):
         """Take in a message of the game: a heartbeat on the way, or the answer to find_roads."""
-        if message.get("type") == "state":
-            self.here = xyz(message["pos"])
-        if message.get("type") == "state" and message["nav"] == "driving" and message["speed_mps"] > 3:
-            point = xyz(message["pos"])
-            if not closed(point):
+        if message.get("type") == "state" and message.get("pos"):       # no position while the game is loading
+            point = self.here = xyz(message["pos"])
+            if message["nav"] == "driving" and message["speed_mps"] > 3 and not closed(point):
                 self.driven[square(point, CELL)] = point
                 self.seen.add(square(point, AREA))
         for answer in message.get("roads") or ():
@@ -57,6 +55,8 @@ class RoadMap:
 
     def unknown(self):
         """Centres of the areas around the car the game has not told about, nearest first."""
+        if self.here is None:
+            return []
         west, east, south, north = (round(edge / AREA) for edge in ISLAND)
         centres = [(x * AREA, y * AREA) for x in range(west, east + 1) for y in range(south, north + 1)
                    if (x, y) not in self.named]
@@ -96,8 +96,8 @@ class Laps:
 
     def again(self, state):
         """True when the car passes the same spot in the same direction for the fourth time on one leg."""
-        if state.get("nav") != "driving" or not state.get("current"):
-            return False
+        if state.get("nav") != "driving" or not state.get("current") or not state.get("pos") or not state.get("autopilot", True):
+            return False        # with the autopilot off, somebody else is driving
         here, now = xyz(state["pos"])[:2], state["clock_ms"] / 1000
         leg = state["mission_id"], state["current"]["id"]
         if leg != self.leg:

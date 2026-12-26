@@ -4,10 +4,11 @@ import math
 import random
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agent.core import NoAck  # noqa: E402
@@ -337,14 +338,15 @@ class Circles(OnGrid):
         away = [dict(lap(s, "roam3"), pos={"x": s * 20, "y": 0, "z": 0}) for s in range(500, 1500)]
         self.assertFalse(any(map(laps.again, away)))
 
-    def circling(self, optional):
+    def circling(self, optional, answer=({"ok": True}, ""), **state):
         a, sent = self.make(), []
         a.mission_id, a._optional = "m", {"roam1"} if optional else set()
-        a._request = lambda *args, **kw: (sent.append((args, kw)) or {"ok": True}, "")
+        a._request = lambda *args, **kw: sent.append((args, kw)) or answer
         for s in range(0, 300):
-            state = lap(s, "roam1")
-            a._leave_circle(dict(state, gps_follow=bool(sent)))
-        return [args[0] for args, kw in sent if kw == {"mission_id": "m"}]
+            a._leave_circle(dict(lap(s, "roam1"), gps_follow=bool(sent) and answer[0] is not None, **state))
+        for args, kw in sent:
+            self.assertEqual(kw, {"mission_id": "m", **({"stop_id": "roam1"} if args[0] == "skip" else {})})
+        return [args[0] for args, kw in sent]
 
     def test_first_the_gps_line_then_a_random_stop_is_skipped(self):
         self.assertEqual(self.circling(True)[:2], ["follow_gps", "skip"])
@@ -354,6 +356,90 @@ class Circles(OnGrid):
     def test_a_stop_named_by_the_user_is_left_to_them(self):
         self.assertEqual(self.circling(False), ["follow_gps"])
         self.wait_said("你可以说「跳过」")
+
+    def test_no_answer_is_no_reason_to_skip(self):
+        self.assertEqual(set(self.circling(True, (None, "没有回执"))), {"follow_gps"})
+        self.assertNeverSaid("我跳过它")
+
+    def test_somebody_else_at_the_wheel_may_go_round_in_circles(self):
+        self.assertEqual(self.circling(True, autopilot=False), [])
+
+
+class LateOrders(OnGrid):
+    """An automatic skip must never hit the stop after the one it was meant for."""
+    speedup = 1.0
+
+    def under_way(self):
+        a = self.make()
+        a.submit("随机跑3个点")
+        a.submit("好")
+        self.wait_said("正在前往")
+        first = self.game.queue[0]["id"]
+        self.assertTrue(a._request("skip", mission_id=a.mission_id)[0]["ok"])
+        self.wait_until(lambda: self.game.queue[0]["id"] != first)
+        return a, first, [s["id"] for s in self.game.queue]
+
+    def test_news_about_the_last_stop_does_not_skip_this_one(self):
+        a, first, left = self.under_way()
+        with a._lock:
+            a._on_event({"type": "event", "event": "gps_follow", "on": False, "stop": {"id": first}, "mission_id": a.mission_id}, a.client)
+            a._on_event({"type": "event", "event": "stuck", "retries": 9, "stop": {"id": first}, "mission_id": a.mission_id}, a.client)
+        self.assertEqual([s["id"] for s in self.game.queue], left)
+        self.assertNeverSaid("没能跳过")
+        a._skip({"id": left[0]})                                # and the right one still goes
+        self.assertEqual([s["id"] for s in self.game.queue], left[1:])
+
+    def test_nothing_is_decided_while_the_game_is_paused(self):
+        for age, orders in ((60, []), (0, ["skip"])):
+            with self.subTest(age=age):
+                a, sent = self.make(), []
+                a.mission_id, a._roam_until, a.dwell_s = "m", time.monotonic() + 999, -31      # overdue at the second look
+                state = {"type": "state", "nav": "stuck", "mission_id": "m", "current": {"id": "roam1"}, "queue": []}
+                a._request = lambda *args, **kw: (sent.append((args[0], kw["stop_id"])) or {"ok": True}, "")
+                client = Mock(connected=True, last_state=state, last_state_at=time.monotonic() - age)
+                looks = iter([None] * 3)
+                client.next_event.side_effect = lambda timeout: next(looks, {"event": "disconnected"})
+                a._detach()
+                a.client, a.reconnect = client, False
+                a._event_loop(client)
+                self.assertEqual([o for o, _ in sent][:1], orders)
+                self.assertTrue(all(stop == "roam1" for _, stop in sent))
+
+
+class NoPosition(OnGrid):
+    """While the game loads or changes the character, it does not say where the player is."""
+    LOADING = {"type": "state", "nav": "driving", "pos": None, "speed_mps": 0, "clock_ms": 0, "mission_id": "m", "current": {"id": "x"}}
+
+    def test_exploring_goes_on(self):
+        roads = RoadMap()
+        roads.learn(self.LOADING)
+        self.assertEqual(roads.unknown(), [])
+        roads.learn(dict(self.LOADING, pos={"x": 0, "y": 0, "z": 20}))
+        near = roads.unknown()
+        roads.learn(self.LOADING)
+        self.assertTrue(near)
+        self.assertEqual(roads.unknown(), near)
+        self.assertFalse(Laps().again(self.LOADING))
+
+    def test_the_thread_lives_on(self):
+        a = self.make()
+        client = Mock(connected=True, last_state=self.LOADING)
+        client.request.return_value = {"ok": True, "roads": []}
+        with patch("agent.core.SURVEY_S", .01):
+            thread = threading.Thread(target=a._survey, args=(client,), daemon=True)
+            thread.start()
+            time.sleep(.1)
+            self.assertTrue(thread.is_alive())
+            client.last_state = dict(self.LOADING, pos={"x": 0, "y": 0, "z": 20})
+            self.wait_until(lambda: client.request.called)
+            client.connected = False
+            thread.join(2)
+
+    def test_a_random_drive_has_to_wait(self):
+        a = self.make()
+        a._game_state = lambda: (self.LOADING, None)
+        a.submit("随机跑3个点")
+        self.wait_said("过一会儿再说一次")
 
 
 class LedAlong(OnGrid):

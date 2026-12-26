@@ -123,6 +123,8 @@ def select_models(gaz, record):
                 record(p.name + ' ' + result)
             if result == 'PASS':
                 valid.append(p)
+            elif p is chain.qwen and result == 'HTTP 401':
+                chain.qwen = None       # looking at the screen would only use the same rejected key
         if valid:
             chain.providers = valid
             return chain
