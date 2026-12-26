@@ -6,6 +6,7 @@ All shared state is guarded by self._lock. Model calls run outside the lock, and
 results are applied only if no newer user input arrived in the meantime (self._epoch).
 """
 import json
+import math
 import os
 import random
 import sys
@@ -16,7 +17,7 @@ from .language import language, speaker
 from .perception import SceneTurn
 from .roam import BATCH, Laps, RoadMap, xyz
 from .spatial import describe, snapshot
-from .nlu import Context, Decision, ENDLESS, interpret, local_rule, not_measured, queue_token, spell_out, STYLES
+from .nlu import Context, Decision, ENDLESS, interpret, local_rule, not_measured, queue_token, ROAM_STOPS, spell_out, STYLES
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 from gta_client import GameClient, GameConnectionError, NoAck  # noqa: E402
@@ -36,6 +37,7 @@ BLOCK_TEXT = {
     "player_dead": "角色死亡，导航已暂停，行程保留。",
 }
 
+IN_SIGHT_M = 150            # a car stuck this close to a place may still get a picture of it
 MORE_STOPS = 3              # added at a time on a long random drive; few, because the car learns new roads on the way
 SURVEY_S = 1.0              # pause between two questions about the roads around the car
 
@@ -44,13 +46,15 @@ class Agent:
     def __init__(self, gazetteer, llm, say, host="127.0.0.1", port=21556, log_path=None,
                  allow_unverified=False, confirm=True, auto_continue=True, dwell_s=3.0,
                  max_auto_retry=1, async_llm=True, reconnect=True, ack_timeout=3.0, game_input=False,
-                 preview_places=False, vision=None, roads=None, lang="zh"):
+                 preview_places=False, vision=None, roads=None, lang="zh", survey=None):
         self.lang = lang                # what the user reads; follows the language they write in
         self._lang_fixed = False        # they asked for a language by name, so stop following
         self.vision = vision
         self.roads = roads or RoadMap()         # where a drive without a destination can stop
         self._roam_number = 0
         self._optional = set()          # stops the agent chose itself; one that cannot be reached is skipped
+        self.survey = survey            # photographs places nobody has checked; None without pictures
+        self._surveying = False         # the current trip visits such places
         self._roam_until = None         # a long random drive: keep adding stops until this time
         self._halted_at = None          # since when that drive has been standing at a stop or stuck
         self._hold = False              # the user wants to stand: do not go on before they say so
@@ -449,6 +453,9 @@ class Agent:
         elif d.kind == "roam":
             self._scope = ""
             self._roam(d)
+        elif d.kind == "survey":
+            self._scope = ""
+            self._start_survey()
 
     def _roam(self, d):
         """The user has no destination: pick stops at random and offer them like any other trip."""
@@ -475,6 +482,49 @@ class Agent:
         self._propose(Decision("route", stops=stops, minutes=d.minutes, drive_style=d.drive_style, source="roam",
                                notes=[note]))
 
+    def _start_survey(self):
+        """Offer a trip to the places whose coordinates nobody has checked."""
+        t = self.t
+        if self.survey is None:
+            self._say(t("检查地点要拍画面，请用 Start-Vision.cmd 启动助手再说一次。行程没有改动。"))
+            return
+        state, problem = self._game_state()
+        if state is None:
+            self._say(problem + t(" 行程没有改动。"))
+            return
+        stops = self._unchecked([state["pos"][k] for k in "xyz"], (), ROAM_STOPS)
+        if not stops:
+            self._say(t("没有剩下要检查的地点了：都验证过，或者已经拍过图。行程没有改动。"))
+            return
+        left = len(self._unchecked((0, 0, 0), (), None))
+        self._propose(Decision("route", stops=stops, minutes=ENDLESS, source="survey", notes=[
+            t("还有 {count} 个地点的坐标没人检查过，我从近的开始去，到点后镜头转一圈拍四张图，只存本地。"
+              "坐标可能不准；开不到的站重试一次，再不行就把车挪回路上并跳过。说「停下」可以提前结束", count=left)]))
+
+    def _unchecked(self, here, queue, count):
+        """Ids of the next places to photograph: always the nearest one to the last."""
+        queued = {s.get("id") for s in queue}
+        todo = {pid: xyz(p) for pid, p in self.gaz.places.items() if not p.get("verified")
+                and pid not in queued and pid not in self.survey.done}
+        stops, here = [], tuple(here)
+        while todo and (count is None or len(stops) < count):
+            stops.append(min(todo, key=lambda pid: math.dist(todo[pid][:2], here[:2])))
+            here = todo.pop(stops[-1])
+        return stops
+
+    def _photograph(self, pid):
+        """In the background: it takes some seconds, and "stop" must not wait for it."""
+        client, place = self.client, self.gaz.get(pid)
+
+        def work():
+            count = self.survey.photograph(client, place)
+            with self._lock:
+                if not self._closed:
+                    name = self.gaz.name(pid, self.lang)
+                    self._say(self.t("已拍下{place}，{count} 张。", place=name, count=count) if count else
+                              self.t("没能拍下{place}。", place=name))
+        threading.Thread(target=work, name="agent-survey", daemon=True).start()
+
     def _random_stops(self, here, queue, count):
         """Ids of up to `count` stops, chosen by the road map. New points join the place table."""
         queued = {s.get("id") for s in queue or []}
@@ -500,13 +550,19 @@ class Agent:
             self._roam_until = None
             self._say(self.t("时间到了，这是最后一站。"))
             return
-        stops = self._random_stops([last[k] for k in "xyz"], [last], MORE_STOPS)
+        here = [last[k] for k in "xyz"]
+        stops = self._unchecked(here, [last], MORE_STOPS) if self._surveying else self._random_stops(here, [last], MORE_STOPS)
+        if self._surveying and not stops:
+            self._roam_until = None
+            self._say(self.t("要检查的地点都安排完了，这是最后一站。"))
+            return
         ack, problem = (None, self.t("附近没有我认识的路边点。")) if not stops else self._request(
             "set_route", mode="append", autostart=True, mission_id=self.mission_id,
             stops=[self.gaz.stop(s, self.lang) for s in stops])
         if ack and ack.get("ok"):
             self._optional |= set(stops)
-            self._say(self.t("接着随机选了 {count} 站。", count=len(stops))
+            self._say(self.t("接着去下 {count} 个没检查过的地点。", count=len(stops)) if self._surveying else
+                      self.t("接着随机选了 {count} 站。", count=len(stops))
                       + self.t("到现在跑过 {count} 格地图，每格 500 米见方。", count=len(self.roads.seen)))
         else:       # tried again at the next event of this last leg, if there is one
             self._say(self.t("没能接上下一批随机站。") + (problem or self._error(ack)))
@@ -552,12 +608,12 @@ class Agent:
         active = state.get("nav") != "idle"
 
         places = [p for p in dict.fromkeys(new) if not p.startswith("@")]
-        refused = [p for p in places if not self._can_drive_to(p)]
+        refused = [p for p in places if not self._can_drive_to(p) and d.source != "survey"]
         if refused:
             self._say(not_measured(refused, self.gaz, t))
             self._scope = ""
             return
-        preview = [p for p in places if self.preview_places and not self.gaz.get(p).get("verified")
+        preview = [p for p in places if d.source != "survey" and self.preview_places and not self.gaz.get(p).get("verified")
                    and self.gaz.get(p).get("approximate")]
 
         def label(token):
@@ -612,7 +668,8 @@ class Agent:
             summary += "\n" + t("试导航：{places}。坐标未实测，可能只能到附近。", places=labels(preview))
         plan = {"mode": mode, "new": new, "old": old_tokens, "added": added if mode == "append" else None,
                 "drive_style": d.drive_style, "summary": summary, "wild_now": state.get("drive_style") == "wild",
-                "optional": set(new) if d.source == "roam" else self._optional & set(new), "minutes": d.minutes}
+                "optional": set(new) if d.source in ("roam", "survey") else self._optional & set(new),
+                "minutes": d.minutes, "survey": d.source == "survey"}
         if preview or self.confirm or d.source == "fallback" or d.drive_style:
             self._ask(plan)
         else:
@@ -685,6 +742,7 @@ class Agent:
         self._scope = ""
         if plan["mode"] == "replace":
             self._optional = plan["optional"]
+            self._surveying = plan["survey"]
             self._roam_until = time.monotonic() + plan["minutes"] * 60 if plan["minutes"] else None
         self._unconfirmed = None
         self.mission_id = ack.get("mission_id") or sent_mission
@@ -909,6 +967,10 @@ class Agent:
         elif name == "arrived":
             here = (t("已到达{stop}附近（离目标点约 {metres} 米，车开不到更近的位置）。", stop=stop,
                       metres=f"{ev.get('dist_m', 0):.0f}") if ev.get("near") else t("已到达{stop}。", stop=stop))
+            dwell = self.dwell_s
+            if mine and self._surveying and place and not place.get("verified"):
+                self._photograph(place["id"])
+                dwell = max(dwell, self.survey.seconds)
             if ev.get("final"):
                 self._say(here)
             else:
@@ -916,14 +978,16 @@ class Agent:
                 if self._hold:
                     self._say(here)         # "parked" follows
                 elif self.auto_continue and mine:
-                    self._say(here + t("{seconds} 秒后前往{stop}，说「停下」可以取消。", seconds=f"{self.dwell_s:g}", stop=nxt))
-                    timer = threading.Timer(self.dwell_s, self._auto_continue, args=(ev.get("mission_id"), client))
+                    self._say(here + t("{seconds} 秒后前往{stop}，说「停下」可以取消。", seconds=f"{dwell:g}", stop=nxt))
+                    timer = threading.Timer(dwell, self._auto_continue, args=(ev.get("mission_id"), client))
                     timer.daemon = True
                     timer.start()
                 else:
                     self._say(here + t("说「继续」前往{stop}。", stop=nxt))
         elif name == "stuck":
             retries = ev.get("retries") or 0
+            if mine and self._surveying and place and not retries and ev.get("dist_m", 1e9) < IN_SIGHT_M:
+                self._photograph(place["id"])       # this may be as close as the car gets
             if mine and retries < self.max_auto_retry:
                 self._say(t("去{stop}的路上卡住了（很久没有移动）。", stop=stop) + t("我先自动重试一次。"))
                 ack, problem = self._request("retry", mission_id=ev.get("mission_id"))

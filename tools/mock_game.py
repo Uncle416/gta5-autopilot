@@ -36,6 +36,7 @@ class MockGame:
         self.gps_line = gps_line            # False: there is none; None: a plugin that cannot follow it
         self.gps_follow = False
         self.roadside = roadside            # metres to the next place at the roadside; 0: none; None: an older plugin
+        self.looked = []                    # where the camera was turned: (x, y, turn)
         self.pulling = None                 # metres left to that place
         self.mute_acks = mute_acks          # scenario: accept commands but never answer
         self.drop_after_events = drop_after_events  # scenario: close all connections after N events
@@ -237,6 +238,9 @@ class MockGame:
             return self._ack(cid, rid, roads=[
                 {"place": p, "road": self.roads(p["x"], p["y"]) if math.dist(self.pos[:2], (p["x"], p["y"])) < 2000 else None}
                 for p in places])
+        if type_ == "look_at" and self.roadside is not None:
+            self.looked.append((obj["x"], obj["y"], obj.get("turn", 0)))
+            return self._ack(cid, rid, street="Mock Street", zone="Mock Area", markers=[])
         if type_ == "set_route":
             return self._set_route(cid, rid, obj, legacy=False)
         if type_ == "set_waypoints":

@@ -174,6 +174,8 @@ namespace GTA5AutoPilot
             Ped self = Game.Player.Character;
             _protection.Update(_autoPilotEnabled, _clockMs, self, self?.CurrentVehicle);
 
+            if (_clockMs < _lookUntil) TurnCamera(self);
+
             if (!_autoPilotEnabled)
             {
                 _near.Reset();
@@ -587,6 +589,41 @@ namespace GTA5AutoPilot
                 ["at_side"] = atSide,
                 ["off_m"] = Round1(offM),
             });
+        }
+
+        // =====================================================================
+        //  Pictures of places
+        // =====================================================================
+
+        private const int LookMs = 2500;
+        private long _lookUntil;
+        private Vector3 _lookAt;
+        private float _lookTurn;
+
+        /// <summary>Every tick, because the game keeps turning the camera back behind the car.</summary>
+        private void TurnCamera(Ped self)
+        {
+            if (self == null || !self.Exists()) return;
+            Entity body = self.CurrentVehicle ?? (Entity)self;
+            Vector3 way = _lookAt - body.Position;
+            float turn = (float)(System.Math.Atan2(-way.X, way.Y) * 180 / System.Math.PI) + _lookTurn - body.Heading;
+            GameplayCamera.RelativeHeading = (float)System.Math.IEEERemainder(turn, 360);
+            GameplayCamera.RelativePitch = 0f;
+        }
+
+        /// <summary>What the game itself says about a place: a picture alone may not tell which branch of a shop it is.</summary>
+        private static JObject Describe(Vector3 place)
+        {
+            var markers = new JArray();
+            foreach (Blip blip in World.GetAllBlips())
+            {
+                if (blip == null || !blip.Exists() || blip.Sprite == BlipSprite.Waypoint) continue;
+                Vector3 at = blip.Position;
+                if (WaypointManager.Distance2D(at, place) > 150f || markers.Count >= 20) continue;
+                markers.Add(new JObject { ["sprite"] = (int)blip.Sprite, ["name"] = blip.Sprite.ToString(),
+                                          ["x"] = Round1(at.X), ["y"] = Round1(at.Y), ["z"] = Round1(at.Z) });
+            }
+            return new JObject { ["street"] = World.GetStreetName(place), ["zone"] = World.GetZoneLocalizedName(place), ["markers"] = markers };
         }
 
         private static RoadNode[] NodesNear(Spot about)
@@ -1015,6 +1052,20 @@ namespace GTA5AutoPilot
                     var snapshot = SpatialSnapshot.Read(_clockMs);
                     if (snapshot == null) Reply(clientId, id, "unavailable", "no player");
                     else ReplyOk(clientId, id, new JObject { ["spatial"] = snapshot });
+                    return;
+                }
+
+                case "look_at":
+                {
+                    if (!TryNumber(obj["x"], out float x) || !TryNumber(obj["y"], out float y) || !TryNumber(obj["z"], out float z))
+                    {
+                        Reply(clientId, id, "invalid_places", "x, y and z must be numbers");
+                        return;
+                    }
+                    TryNumber(obj["turn"], out _lookTurn);
+                    _lookAt = new Vector3(x, y, z);
+                    _lookUntil = _clockMs + LookMs;
+                    ReplyOk(clientId, id, Describe(_lookAt));
                     return;
                 }
 

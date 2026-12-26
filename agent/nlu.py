@@ -40,7 +40,7 @@ def explicit_style(text):
 
 @dataclass
 class Decision:
-    kind: str                       # route | roam | clarify | control | style | say | failed | language |
+    kind: str                       # route | roam | survey | clarify | control | style | say | failed | language |
                                     # confirm_yes | confirm_no | confirm_unsure
     stops: list = None              # route: the full remaining itinerary after the change (place ids / "@n");
                                     # clarify: the stops that this answer settled
@@ -99,6 +99,11 @@ _HERE_EN = r"""(?:\ (?:(?:just\ |right\ |up\ )?ahead|(?:over\ |right\ )?here|(?:
     |(?:for\ )?(?:a|one)\ (?:little\ |short\ )?(?:bit|moment|minute|second|sec|while)))"""
 PULL_OVER_EN = re.compile(rf"""(?:pull|move)(?:\ the\ car)?(?:\ (?:over|aside|off\ the\ road)|\ to\ the\ side(?:\ of\ the\ road)?){_HERE_EN}*
     |(?:stop|halt|park|pull\ up|pull\ in)(?:\ the\ car)?{_HERE_EN}+|wait\ here{_HERE_EN}*""", re.X)
+# Visit the places whose coordinates nobody has checked, and photograph them.
+SURVEY = re.compile("(?:请|帮我|你|自动|去|开车|开去|逐个|挨个|一个个|把)*(?:检查|验证|核对|核实)(?:一下|一遍)?"
+                    "(?:所有|全部|那些|剩下的?|其他|还?没有?(?:验证|检查|核对)过?的?|未验证的?|的)*(?:地点|标点|坐标|点位)的?(?:坐标|位置)?吧?")
+SURVEY_EN = re.compile("(?:please )?(?:check|verify|survey)(?: all| the| other| remaining| unverified| unchecked)* "
+                       "(?:places|coordinates|locations|points)(?: please)?")
 GO = _set("出发", "走", "走吧", "开车", "go", "let's go", "start", "start driving", "drive")
 RETRY = _set("重试", "再试一次", "再试试", "再试一下", "retry", "try again", "try it again", "try once more")
 SKIP = _set("跳过", "跳过这站", "跳过这一站", "跳过当前站", "这站不去了", "skip", "skip it", "skip this", "skip this one",
@@ -211,6 +216,8 @@ def local_rule(text, ctx):
         return Decision("control", action="stop")
     if wants_to_pull_over(text):
         return Decision("control", action="pull_over")
+    if SURVEY.fullmatch(t) or t.isascii() and SURVEY_EN.fullmatch(" ".join(re.findall("[a-z0-9]+", text.lower()))):
+        return Decision("survey")
     roam = ROAM.fullmatch(t)
     if roam:
         count = to_number(roam.group(1)) if roam.group(1) not in (None, "几") else ROAM_STOPS

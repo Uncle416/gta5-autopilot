@@ -160,6 +160,7 @@ def main():
     vision, save_scenes, collector = None, False, None
     if os.getenv("GTA_VISION_START") == "1":
         from .collect import FOLDER, SceneCollector, wanted
+        from .survey import Survey
         from .vision import start
         qwen = next((p for p in chain.providers if p.name == "qwen"), None)
         metrics = folder / ('vision-' + stamp + '.jsonl')
@@ -171,7 +172,7 @@ def main():
     agent = Agent(gaz, chain if chain.providers else None, lambda s: print('\n' + t('导航> ') + s, flush=True),
                   log_path=str(folder / ('agent-' + stamp + '.jsonl')),
                   confirm=True, reconnect=True, dwell_s=4, game_input=True, preview_places=True, vision=vision,
-                  roads=from_logs(folder), lang=lang)
+                  roads=from_logs(folder), lang=lang, survey=Survey(vision, FOLDER / stamp / "places") if vision else None)
     if save_scenes:
         collector = SceneCollector(vision, lambda: agent.client, FOLDER / stamp).start()
         print(t("行驶时会自动存图，位置"), collector.folder)

@@ -8,13 +8,13 @@
 | --- | --- | --- |
 | 加油站 | 小首尔加油站 | `fuel_seoul` |
 | 加油站 | 市中心加油站 | `fuel_city` |
-| 加油站 | 镜湖公园加油站 | `fuel_mirror` |
+| 加油站 | 镜湖公园加油站（2026-12-26 已验证） | `fuel_mirror` |
 | 加油站 | 桑迪海岸加油站 | `fuel_sandy` |
 | 加油站 | 葡萄籽加油站 | `fuel_grape` |
 | 加油站 | 佩立托湾加油站 | `fuel_paleto` |
 | 便利店 | 好麦坞便利店 | `shop_vinewood` |
 | 便利店 | 小首尔便利店 | `shop_seoul` |
-| 便利店 | 镜湖公园便利店 | `shop_mirror` |
+| 便利店 | 镜湖公园便利店（2026-12-26 已验证） | `shop_mirror` |
 | 便利店 | 葡萄籽便利店 | `shop_grape` |
 | 便利店 | 格罗夫街便利店 | `shop_grove` |
 | 便利店 | 东部高速便利店 | `shop_east` |
@@ -44,3 +44,12 @@
 - [LegacyFuel 加油站位置](https://github.com/InZidiuZ/LegacyFuel/blob/master/config.lua)
 - [QBCore 商店及武器店位置](https://github.com/qbcore-framework/qb-shops/blob/main/config.lua)
 - [QBCore 服饰、理发店位置](https://github.com/qbcore-framework/qb-clothing/blob/main/config.lua)
+
+## 自动检查标点
+
+用 Start-Vision.cmd 启动助手，说“检查地点”或 “check the places”，确认后车会从近的开始，依次去还没验证过的地点。每到一处，镜头先转向标点，再转一圈，共拍四张。图和坐标、街道名、区域名、150 米内的游戏地图图标一起存到 `tools/scenes/<时间>/places/`，只在本机。
+
+- 拍过不等于验证过。看图确认后才把 `agent/places.json` 里的 `verified` 改成 true，并去掉 `approximate`。
+- 拍过的地点下次不再去。想重拍，删掉 `places.jsonl` 里对应的行。
+- 开不到的站重试一次后跳过；卡在 150 米以内时，会从那里拍。
+- 需要新插件才能转镜头。旧插件每处只拍正前方一张。

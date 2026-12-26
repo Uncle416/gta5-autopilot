@@ -219,6 +219,19 @@ ENGLISH = {
         'The autopilot was switched off with a key in the game. The trip is kept. Press numpad 0 or say "continue" to go on.',
     "自动驾驶已恢复。": "The autopilot is on again.",
     "继续前往{stop}。": "Going on to {stop}.",
+    "检查地点要拍画面，请用 Start-Vision.cmd 启动助手再说一次。行程没有改动。":
+        "Checking places needs pictures. Please start the assistant with Start-Vision.cmd and ask again. The trip has not changed.",
+    "没有剩下要检查的地点了：都验证过，或者已经拍过图。行程没有改动。":
+        "No places are left to check: all are verified or already photographed. The trip has not changed.",
+    "还有 {count} 个地点的坐标没人检查过，我从近的开始去，到点后镜头转一圈拍四张图，只存本地。"
+    "坐标可能不准；开不到的站重试一次，再不行就把车挪回路上并跳过。说「停下」可以提前结束":
+        "Nobody has checked the coordinates of {count} place{s} yet. I start with the nearest. At each one the camera turns once "
+        "around for four pictures, kept on this computer only. The coordinates may be off. A stop I cannot reach is tried once "
+        'more, then the car is put back on the road and the stop skipped. Say "stop" to end it early',
+    "已拍下{place}，{count} 张。": "Photographed {place}: {count} picture{s}.",
+    "没能拍下{place}。": "I could not take a picture of {place}.",
+    "要检查的地点都安排完了，这是最后一站。": "That was the last place to check. This is the final stop.",
+    "接着去下 {count} 个没检查过的地点。": "Going on to the next {count} unchecked place{s}.",
     "好，继续走。": "OK, going on.",
     "好，先停在这里，行程保留。": "OK, staying here. The trip is kept.",
     "好，我在前面找地方靠边停，行程保留。想马上停车就按小键盘 2，行程会清空。":

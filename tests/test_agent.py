@@ -102,7 +102,7 @@ class AgentTest(unittest.TestCase):
 class PreviewPlaces(AgentTest):
     def test_all_reference_names_and_aliases(self):
         refs = [p for p in self.gaz.places.values() if p.get("approximate")]
-        self.assertEqual(len(refs), 30)
+        self.assertTrue(0 < len(refs) <= 30)          # fewer with every place that gets verified
         for p in refs:
             for name in self.gaz.names_of(p["id"]):
                 self.assertEqual(self.gaz.find_in_text("去" + name), ([p["id"]], []), name)
