@@ -1,8 +1,6 @@
 # GTA5 AutoPilot
 
-**[Developer handoff · 2026-12-25](docs/HANDOFF.md)** · [Automated testing and roaming](docs/AUTOTEST.md) · [Vision evaluation](docs/VISION.md) (Chinese)
-
-This branch includes unattended driving, local scene collection, paired vision evaluations and conversations in English as well as Chinese. Next, compare image-only and telemetry-assisted decisions on new traffic sequences.
+**[Developer handoff](docs/HANDOFF.md)** · [Automated testing and roaming](docs/AUTOTEST.md) · [Vision evaluation](docs/VISION.md) (Chinese)
 
 English | [简体中文](README.zh-CN.md)
 
@@ -10,7 +8,47 @@ A natural-language navigation agent for **GTA V (Enhanced)**. You tell it where 
 
 The longer-term goal is a **multimodal game agent** that perceives the game screen with a vision-language model and decides what to do next. This repository is the language and control layer that such an agent needs.
 
-## Windows update · 2026-12-24
+## Results so far
+
+### Long drives in the real game
+
+Say "drive the whole map" once and confirm. The car then goes from stop to stop, and places it has not seen come first. The assistant adds new stops, notices trouble and deals with it. These are the five drives of more than 45 minutes on 25 December 2026:
+
+| Start | Length | Stops reached | Trouble on the way |
+| --- | --- | --- | --- |
+| 13:14 | 57 min, 18.9 km | 10 | One false "stuck" alarm in a queue, since fixed |
+| 14:21 | 89 min, 31.5 km | 17 | None |
+| 16:02 | 199 min, 109.7 km | 19 | Drove in circles for over 30 minutes, skipped by hand. Automatic detection was added after this |
+| 22:23 | 66 min, 44.2 km | 14 | Boxed in on a narrow mountain road, rescued without help |
+| 23:37 | 93 min, 54.0 km | 18 | Drove in circles, detected and skipped without help after about 2.5 minutes |
+
+During these drives the plugin makes the car and the player invincible. The steering is done by the game's own driver, not by this project.
+
+### Stuck, or driving in circles
+
+- **Stuck.** Waiting at a red light or in a queue is told apart from being stuck. If trying again does not help, the car is put back on a road, repaired and sent to the next stop.
+- **In circles.** Passing the same spot in the same direction for the fourth time on the way to one stop counts as circling. One cause was in the plugin: on a detour it sent the driver off again every six seconds. That is fixed, but the car circled once more afterwards, so it is not the whole explanation.
+- **Next step, not yet seen working in the game.** After circling, the plugin leads the driver along the purple GPS line in hops of about 350 m. Only if that fails is a random stop skipped. For a stop you named yourself, the assistant tells you instead.
+
+### Picture tests marked by the game
+
+While driving, the assistant can save a picture every 20 seconds together with what the game itself knows: where the cars and people are, and whether we are waiting at a red light. That gives questions with known answers and no labelling by hand. Questions the measurement cannot settle are left out.
+
+1. **First 88 pictures.** The model took cars in other lanes for the car ahead. Explaining the lanes in the question raised its score on that question from 70% to 83%.
+2. **120 new pictures**, half city and half country, half light and half dark. The country and the dark were no harder. The real weakness was distance: cars looked closer to the model than they were.
+3. **120 more new pictures**, asked with a reworded question to three models, all without thinking:
+
+| Score (always giving the same answer = 50%) | qwen3-vl-plus | qwen3.7-plus | qwen4-max |
+| --- | --- | --- | --- |
+| Car ahead within 30 m? | 78% | 98% | **97%** |
+| Waiting at a red light? | 90% | 86% | 89% |
+| Pedestrian within 20 m? | 96% | 84% | **97%** |
+| Near or far, when there is a car | 22 of 55 | 43 of 53 | **45 of 51** |
+| Median time per picture | 1.1 s | 1.8 s | 1.6 s |
+
+The assistant now uses qwen4-max. The gain on the car ahead is far beyond chance, while the differences between the two larger models are not. The pictures come from only a few drives, and these are multiple-choice questions, so the scores do not carry over to free descriptions. Details are in [docs/VISION.md](docs/VISION.md) (Chinese).
+
+## Windows setup and status
 
 Build the current plugin for Story Mode using [the Windows instructions](README.zh-CN.md#构建-开发者). Disable pausing on focus loss. Run **Start-Navigation.cmd** or **python -m agent.windows** from this repository with Python 3.9+. Skip both keys for offline keyword mode. Configured providers run a potentially billable startup check. Keys entered at the prompts last for the session.
 
@@ -21,8 +59,9 @@ Press **Num6** to open the conversation. Confirm a proposed route or style befor
 | TCP v2, Windows chat and multi-stop navigation | C# and Python | Tested in Enhanced Story Mode with two captured stops, confirmation, four-second dwell, automatic continuation and final stop. |
 | DeepSeek and Qwen | Python | Both passed startup checks. DeepSeek handled appending a stop, replacing the destination and changing speed through Num6 in Enhanced Story Mode. |
 | Driving profiles and near-arrival timer | C# and Python | Observed comfort and sport changes, including a style-only request that kept the route. The car resumed after a red light. Num4/5 select comfort, standard, sport or wild (50/80/120/180 km/h targets). Only wild omits the traffic light flag. |
-| Recovery and reference destinations | C# and Python | Initial player smoke test reported no major issues. Reverse clearance and all 30 new locations still need individual verification. The 2026-12-25 Python test run passed all 260 tests. |
-| Random drives over the whole map | C# and Python | The game names an ordinary road in every 500 m square, and squares the car has not been to come first. So far this is tested against the simulated game only. Unattended drives on known roads ran for over an hour in the game. |
+| Recovery and reference destinations | C# and Python | Initial player smoke test reported no major issues. Reverse clearance and all 30 new locations still need individual verification. The car was rescued once in the game. It has not yet had to reverse there. |
+| Random drives over the whole map | C# and Python | The game names an ordinary road in every 500 m square, and squares the car has not been to come first. In the game the car has left the city, reached the northern end of the map and seen 155 squares by the end of 25 December. The whole map has not been covered yet. |
+| Automatic tests | Python and C# | 280 Python tests passed on 2026-12-26, as did the C# driving rule tests. They need neither the game nor a key. |
 | Natural-language understanding accuracy | 60-case evaluation set | Measured 2026-12-01: DeepSeek (`deepseek-flash`) 59/60, median latency 0.96 s; Qwen (`qwen-plus`) 54/60, median 0.56 s, with 8 fallbacks after no valid tool call; keyword fallback (no model) 22/60. Raw results in `eval_results/`. The one case both models failed (new-13) was caused by an over-strict ambiguity check in the program; fixed, re-run pending |
 | Place database `agent/places.json` (81 places) | Yes | The Windows launcher offers [30 approximate destinations](docs/PLACES.md) after confirmation. Other unverified placeholders still require capture. |
 
@@ -37,7 +76,7 @@ The assistant understands both languages at any time and answers in the one you 
 - The window and the subtitles need the plugin built from this branch. With an older plugin their labels stay Chinese, and everything else works.
 - Test reports and most of `docs/` are in Chinese.
 
-The 60 evaluation requests also exist in English (`agent/evalset.en.jsonl`). They have not been run with a real model yet, so its accuracy in English is unknown. The keyword fallback alone gets 26 of 60.
+The 60 evaluation requests also exist in English (`agent/evalset.en.jsonl`). They have not been run with a real model yet, so its accuracy in English is unknown. The assistant was first used in English in the game on 26 December 2026. The keyword fallback alone gets 26 of 60.
 
 ## Architecture
 
@@ -101,6 +140,7 @@ API keys are read from environment variables only. Never commit them.
 | `agent/` | Navigation agent: place database, LLM client, intent parsing, dialogue and execution, CLI, coordinate capture, evaluation |
 | `tools/` | Protocol client, Windows smoke test, mock game server |
 | `tests/` | Protocol and agent unit / integration tests |
+| `autotest/` | A [test agent](docs/AUTOTEST.md) that talks to the assistant in place of a person, and the picture tests (`python -m autotest.sight`) |
 | `docs/` | Protocol spec, agent behaviour, Windows acceptance checklist (in Chinese) |
 | `nlu_sidecar/` | Legacy external NLU, to be removed once `agent/` is verified |
 
