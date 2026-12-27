@@ -1,5 +1,5 @@
-GTA5 AutoPilot 2.0
-==================
+GTA5 AutoPilot 2.0.1
+====================
 
 Type "go to the airport, then the casino" in GTA V, and the car drives there.
 More about it: https://github.com/Uncle416/gta5-autopilot
@@ -33,12 +33,14 @@ Install
 Use
   1. Start the game in Story Mode. The assistant starts by itself in the background and ends with the game.
      The first time, turn off pausing when the window loses focus in the game's settings.
-  2. Get into a car, press 6 on the number pad, type "go to the casino", then "ok".
+  2. Get into a car, press 6 on the number pad, or F9 if you have none, type "go to the casino", then "ok".
 
-Keys, all on the number pad
+Keys, on the number pad with Num Lock on
   6 chat    0 autopilot on or off    2 stop and end the trip    4 / 5 calmer / bolder    . emergency stop
+  No number pad: F9 opens the chat, F11 stops and ends the trip. Type everything else into the chat. If another mod uses
+  these keys, choose others under [Keys] in GTA5AutoPilot.ini.
   In the chat window: Enter sends, Tab switches between Chinese and English input, Esc closes it and returns to the
-  game. If you cannot type, press 6 again.
+  game. If you cannot type, press 6 or F9 again.
 
 Good to know
   - You and the car can be hurt, and the police will chase you as usual.
@@ -52,12 +54,17 @@ Good to know
     It is off unless you turn it on.
 
 If nothing happens
-  - No message at all when you press 6: the plugin is not loaded. Check steps 0 and 2.
+  - No message at all when you press 6: turn on Num Lock, or press F9. Still nothing: the plugin is not loaded.
+    Check steps 0 and 2.
   - "The assistant stopped": see the last lines of %LOCALAPPDATA%\GTA5AutoPilot\logs\assistant.log
   - An answer says that the key was rejected or that there is no credit left: check the key in GTA5AutoPilot.ini, or top up.
 
 Update
   Drag the two new folders in. When Windows asks about GTA5AutoPilot.ini, skip it, or you have to enter your key again.
+  F9 and F11 work with the old settings file, too. To change them, add these lines at its end:
+    [Keys]
+    Chat = F9
+    Stop = F11
 
 Remove
   Delete the folder GTA5AutoPilot in the game folder, then GTA5AutoPilot.dll and GTA5AutoPilot.ini in "scripts".

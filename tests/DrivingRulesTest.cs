@@ -1,4 +1,5 @@
 using System;
+using System.Windows.Forms;
 using GTA5AutoPilot;
 
 class DrivingRulesTest
@@ -37,6 +38,30 @@ class DrivingRulesTest
                     Require(named.Contains(english ? ", Ann" : "，Ann") && !named.Contains(english ? "，" : ","), "with a name: " + named);
                 }
             }
+    }
+
+    static void KeysWithoutNumberPad()
+    {
+        void Expect(string chat, string stop, Keys c, Keys s, bool fine)
+        {
+            var k = new Hotkeys(chat, stop);
+            Require(k.Chat == c && k.Stop == s && (k.Problem == null) == fine, $"keys '{chat}' '{stop}': {k.Chat} {k.Stop} {k.Problem}");
+        }
+        Expect(null, null, Keys.F9, Keys.F11, true);            // a settings file from 2.0
+        Expect("", " ", Keys.F9, Keys.F11, true);
+        Expect("F9", "F11", Keys.F9, Keys.F11, true);
+        Expect(" k ", "insert", Keys.K, Keys.Insert, true);
+        Expect("9", "0", Keys.D9, Keys.D0, true);               // the digits, not the keys with these codes
+        Expect("F11", "F9", Keys.F11, Keys.F9, true);
+        foreach (string bad in new[] { "banana", "F9, F10", "-1", "120", "NumPad2", "NumPad6", "Decimal", "Escape", "Shift", "None", "F99" })
+        {
+            Expect(bad, "F7", Keys.F9, Keys.F7, false);
+            Expect("F7", bad, Keys.F7, Keys.F11, false);
+        }
+        Expect("K", "k", Keys.F9, Keys.F11, false);             // the same key twice
+        Expect("F11", "", Keys.F9, Keys.F11, false);            // the key the other one has already
+        Expect("banana", "F9", Keys.F9, Keys.F11, false);
+        Require(Hotkeys.Name(Keys.D9) == "9" && Hotkeys.Name(Keys.F11) == "F11", "names");
     }
 
     static void WaitAtBarriers()
@@ -516,6 +541,7 @@ class DrivingRulesTest
         }
         Require(DriveProfile.Find("invalid")==-1, "reject unknown");
         GreetByTheHour();
+        KeysWithoutNumberPad();
         Console.WriteLine("Driving profiles + recovery + arrival regression PASS");
     }
 }

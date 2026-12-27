@@ -64,6 +64,7 @@ class Agent:
         self._hold = False              # the user wants to stand: do not go on before they say so
         self._scene_memory = None
         self._num6_retry_at = None
+        self._stop_key = None           # the key next to numpad 2, as the plugin names it; None from older plugins
         self.game_input = game_input
         self.preview_places = preview_places
         self._input_client = None
@@ -778,6 +779,10 @@ class Agent:
         self.mission_id = ack.get("mission_id") or sent_mission
         self._say(self.t("好的，已下发。" if plan["mode"] == "replace" else "好的，已追加。"))
 
+    def _stop_keys(self):
+        """The keys that stop the car without the assistant."""
+        return self.t("小键盘 2 或 {key}", key=self._stop_key) if self._stop_key else self.t("小键盘 2")
+
     def _control(self, action):
         if action == "status":
             state, problem = self._game_state()
@@ -788,12 +793,12 @@ class Agent:
         if action == "stop":
             ack, problem = self._request("stop")
             if ack is None:
-                self._say(problem + self.t(" 如果车还在走，请直接按小键盘 2 或小数点键停车。"))
+                self._say(problem + self.t(" 如果车还在走，请直接按{keys} 停车。", keys=self._stop_keys()))
             elif ack.get("ok"):
                 self._hold = False
                 self._say(self.t("已停止，行程已清空。"))
             else:
-                self._say(self.t("停止指令被拒绝：{error}。请按小键盘 2 停车。", error=ack.get("error")))
+                self._say(self.t("停止指令被拒绝：{error}。请按{keys} 停车。", error=ack.get("error"), keys=self._stop_keys()))
             return
 
         ack, problem = self._request(action)
@@ -822,7 +827,8 @@ class Agent:
         nav, t = ack.get("nav"), self.t
         if ack.get("ok"):
             self._hold = True
-            self._say(t("好，先停在这里，行程保留。" if nav == "waiting" else "好，我在前面找地方靠边停，行程保留。想马上停车就按小键盘 2，行程会清空。"))
+            self._say(t("好，先停在这里，行程保留。" if nav == "waiting" else "好，我在前面找地方靠边停，行程保留。想马上停车就按{keys}，行程会清空。",
+                        keys=self._stop_keys()))
         elif ack.get("error") == "unknown_type":
             self._say(t("当前插件还不会靠边停车，请更新插件。行程没有改动。说「停下」可以马上停车，但会清空行程。"))
         elif ack.get("error") == "invalid_state":
@@ -957,6 +963,8 @@ class Agent:
                     self._num6_retry_at = time.monotonic() + 5
                 else:
                     self._num6_retry_at = None
+                    key = ack.get("stop_key")
+                    self._stop_key = key if isinstance(key, str) and 0 < len(key) <= 20 else None
                     self._say(self.t("Num6 已连接。" if self._input_client else
                                      "Num6 注册失败，请检查游戏插件版本。"), remember=False)
         elif client is self._input_client and name == "chat_closed":

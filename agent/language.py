@@ -185,9 +185,11 @@ ENGLISH = {
     "好的，已下发。": "OK, sent to the game.",
     "好的，已追加。": "OK, added.",
     " 当前风格：": " Driving style: ",
-    " 如果车还在走，请直接按小键盘 2 或小数点键停车。": " If the car is still moving, press numpad 2 or the decimal key to stop it.",
+    " 如果车还在走，请直接按{keys} 停车。": " If the car is still moving, press {keys} to stop it.",
     "已停止，行程已清空。": "Stopped. The trip is cleared.",
-    "停止指令被拒绝：{error}。请按小键盘 2 停车。": "The stop command was refused: {error}. Please press numpad 2 to stop.",
+    "停止指令被拒绝：{error}。请按{keys} 停车。": "The stop command was refused: {error}. Please press {keys} to stop.",
+    "小键盘 2": "numpad 2",
+    "小键盘 2 或 {key}": "numpad 2 or {key}",
     "好，继续前往下一站。": "OK, going on to the next stop.",
     "好，再试一次。": "OK, trying again.",
     "好，跳过这一站。": "OK, skipping this stop.",
@@ -259,8 +261,8 @@ ENGLISH = {
     "接着去下 {count} 个没检查过的地点。": "Going on to the next {count} unchecked place{s}.",
     "好，继续走。": "OK, going on.",
     "好，先停在这里，行程保留。": "OK, staying here. The trip is kept.",
-    "好，我在前面找地方靠边停，行程保留。想马上停车就按小键盘 2，行程会清空。":
-        "OK, I will pull over where there is room ahead. The trip is kept. To stop at once, press numpad 2; that clears the trip.",
+    "好，我在前面找地方靠边停，行程保留。想马上停车就按{keys}，行程会清空。":
+        "OK, I will pull over where there is room ahead. The trip is kept. To stop at once, press {keys}; that clears the trip.",
     "当前插件还不会靠边停车，请更新插件。行程没有改动。说「停下」可以马上停车，但会清空行程。":
         'This plugin cannot pull over yet, please update it. The trip has not changed. "stop" stops the car at once but clears the trip.',
     "车已经靠边停着了。说「继续」接着走。": 'The car is already standing at the roadside. Say "continue" to go on.',

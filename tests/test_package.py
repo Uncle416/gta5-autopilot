@@ -53,6 +53,7 @@ class PackageTests(unittest.TestCase):
         ini.read_string((self.game / "scripts" / "GTA5AutoPilot.ini").read_text("utf-8"))
         self.assertFalse(ini.getboolean("Testing", "Protection"))       # nobody is invincible unless they ask
         self.assertTrue(ini.getboolean("Assistant", "AutoStart"))
+        self.assertEqual(dict(ini["Keys"]), {"chat": "F9", "stop": "F11"})
         self.assertEqual((ini["Assistant"]["DeepSeekKey"], ini["Assistant"]["QwenKey"]), ("", ""))
 
     def start(self, prelude="", name=""):

@@ -83,6 +83,7 @@ namespace GTA5AutoPilot
         private readonly ArrivalWatch _near = new ArrivalWatch();
         private readonly Protection _protection = new Protection();
         private readonly bool _protect;     // from GTA5AutoPilot.ini, for test drives
+        private readonly Hotkeys _keys = new Hotkeys(null, null);
         private readonly RoadFinder _roads = new RoadFinder();
         private bool _atLight;
         private bool _queued;
@@ -103,6 +104,7 @@ namespace GTA5AutoPilot
                 _protect = Settings.GetValue("Testing", "Protection", false);
                 _autoStart = Settings.GetValue("Assistant", "AutoStart", true);
                 _language = Settings.GetValue("Assistant", "Language", "auto").Trim().ToLowerInvariant();
+                _keys = new Hotkeys(Settings.GetValue("Keys", "Chat", ""), Settings.GetValue("Keys", "Stop", ""));
             }
             catch (Exception ex) { WriteLog("settings: " + ex.Message); }
             Tick += OnTick;
@@ -117,9 +119,11 @@ namespace GTA5AutoPilot
             _tcpServer = new TcpCommandServer(Configuration.CommandServerPort);
             _tcpServer.Start();
 
-            string version = GetType().Assembly.GetName().Version.ToString(2);
+            string version = GetType().Assembly.GetName().Version.ToString(3);
             WriteLog("GTA5AutoPilot " + version + ", protection for test drives: " + (_protect ? "on" : "off"));
-            GTA.UI.Screen.ShowSubtitle("GTA5AutoPilot " + version + " ready | Num6: Agent" + (_protect ? " | test protection on" : ""), 3000);
+            GTA.UI.Screen.ShowSubtitle("GTA5AutoPilot " + version + " ready | " + ChatKeys + ": Agent" + (_protect ? " | test protection on" : "")
+                                         + (_keys.Problem == null ? "" : "\n" + _keys.Problem), _keys.Problem == null ? 3000 : 10000);
+            if (_keys.Problem != null) WriteLog("settings: " + _keys.Problem);
         }
 
         private void OnAborted(object sender, EventArgs e)
@@ -410,7 +414,7 @@ namespace GTA5AutoPilot
                 else if (_waypointManager.State == NavigateState.Stuck)
                 {
                     GTA.UI.Screen.ShowSubtitle(
-                        $"STUCK -> {_waypointManager.CurrentWaypointName} | Num1 retry / Num2 stop", 1000);
+                        $"STUCK -> {_waypointManager.CurrentWaypointName} | Num1 retry / {StopKeys} stop", 1000);
                 }
                 else
                 {
@@ -942,7 +946,7 @@ namespace GTA5AutoPilot
             });
             ResetRecovery();
             _pen.Reset();
-            GTA.UI.Screen.ShowSubtitle($"Stuck on the way to {target.Name}. Num1 retry / Num2 stop", 5000);
+            GTA.UI.Screen.ShowSubtitle($"Stuck on the way to {target.Name}. Num1 retry / {StopKeys} stop", 5000);
             _suppressStatusTicks = 150;
         }
 
@@ -1242,8 +1246,8 @@ namespace GTA5AutoPilot
                     _chat.Sees = obj["vision"]?.Type != JTokenType.Boolean || obj["vision"].Value<bool>();
                     _chat.Note = Str(obj["note"]);
                     WriteLog("assistant: connected, " + (startedHere ? "started with the game" : "started by hand"));
-                    ReplyOk(clientId, id, null);
-                    AgentSubtitle("Num6: Agent connected");
+                    ReplyOk(clientId, id, new JObject { ["stop_key"] = Hotkeys.Name(_keys.Stop) });
+                    AgentSubtitle(ChatKeys + ": Agent connected");
                     return;
 
                 case "agent_reply":
@@ -1706,16 +1710,20 @@ namespace GTA5AutoPilot
         //  Input
         // =====================================================================
 
+        // How the messages in the game name the keys.
+        private string ChatKeys => "Num6 / " + Hotkeys.Name(_keys.Chat);
+        private string StopKeys => "Num2 / " + Hotkeys.Name(_keys.Stop);
+
         private void OnKeyDown(object sender, KeyEventArgs e)
         {
             if (_chat.Focused) return;      // open but not in use, the window must not take away the keys, least of all "stop"
             if (e.KeyCode == Keys.NumPad0) ToggleAutoPilot();
             else if (e.KeyCode == Keys.NumPad1) ContinueNavigation();
-            else if (e.KeyCode == Keys.NumPad2) StopAutopilot();
+            else if (e.KeyCode == Keys.NumPad2 || e.KeyCode == _keys.Stop) StopAutopilot();
             else if (e.KeyCode == Keys.NumPad3) _showQueue = true;
             else if (e.KeyCode == Keys.NumPad4) SelectProfile(System.Math.Max(0, _profileIndex - 1), "hotkey");
             else if (e.KeyCode == Keys.NumPad5) SelectProfile(System.Math.Min(DriveProfile.All.Length - 1, _profileIndex + 1), "hotkey");
-            else if (e.KeyCode == Keys.NumPad6) OpenChat();
+            else if (e.KeyCode == Keys.NumPad6 || e.KeyCode == _keys.Chat) OpenChat();
             else if (e.KeyCode == Keys.Decimal && _autoPilotEnabled) StopAutopilot();
             e.Handled = true;
         }
@@ -1785,7 +1793,7 @@ namespace GTA5AutoPilot
         {
             if (!_tcpServer.IsConnected(_agentId))
             {
-                if (!_autoStart || !_assistant.Installed) AgentSubtitle("Num6: Start Navigation Agent first");
+                if (!_autoStart || !_assistant.Installed) AgentSubtitle(ChatKeys + ": Start Navigation Agent first");
                 else if (_assistant.Problem() is string problem)
                 {
                     WriteLog("assistant: " + problem);
@@ -1795,7 +1803,7 @@ namespace GTA5AutoPilot
                 }
                 else
                 {
-                    AgentSubtitle(_chat.Text("助手正在启动，过几秒再按 Num6", "The assistant is starting. Press Num6 again in a few seconds"));
+                    AgentSubtitle(_chat.Text("助手正在启动，过几秒再按 " + ChatKeys, "The assistant is starting. Press " + ChatKeys + " again in a few seconds"));
                     if (!_assistant.Running) StartAssistant();
                 }
                 return;

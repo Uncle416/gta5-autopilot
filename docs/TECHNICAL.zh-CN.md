@@ -131,7 +131,7 @@ python -m agent.cli
 | `phase1_rule_based/GTA5AutoPilot/` | C# mod（SHVDN v3）。本轮改了 `Networking/TcpCommandServer.cs`、`EntryPoint.cs`、`WaypointManager.cs`、`Configuration.cs` |
 | `agent/` | 外部导航 Agent：地点库、LLM 客户端、意图解析、对话与执行、终端、采点、评测 |
 | `tools/` | 协议客户端 `gta_client.py`、Windows 打通脚本 `smoke_test.py`、模拟游戏端 `mock_game.py`；运行日志写到 `tools/logs/`（已忽略） |
-| `tests/` | 协议与 Agent 的单元 / 集成测试。C# 规则测试 `DrivingRulesTest.cs` 要和 `Configuration.cs`、`DrivingRules.cs`、`PullOver.cs`、`Greetings.cs` 一起编译 |
+| `tests/` | 协议与 Agent 的单元 / 集成测试。C# 规则测试 `DrivingRulesTest.cs` 要和 `Configuration.cs`、`DrivingRules.cs`、`PullOver.cs`、`Greetings.cs`、`Hotkeys.cs` 一起编译，并引用 `System.Windows.Forms` |
 | `autotest/` | 独立的[自动测试 Agent](AUTOTEST.md)：在模拟游戏里替人输入、确认并判定结果；看图评测是 `python -m autotest.sight` |
 | `docs/` | `PROTOCOL.md` 协议约定、`AGENT.md` Agent 行为、`WINDOWS_SMOKE_TEST.md` Windows 验收表 |
 | `nlu_sidecar/` | 旧外部 NLU，待 `agent/` 实测后移除 |
@@ -263,4 +263,4 @@ PATH="/c/Program Files (x86)/dotnet:$PATH" dotnet build -c Release
 cp bin/Release/net48/GTA5AutoPilot.{dll,ini} "D:/Epic Games/GTAVEnhanced/scripts/"
 ```
 
-给不编译的人做安装包：先提交，再按上面编译，然后在仓库根目录运行 `python tools/package.py`，得到 `dist/GTA5AutoPilot-v2.0.zip`，里面的 `scripts` 和 `GTA5AutoPilot` 直接拖进游戏文件夹。第一次打包前，把脚本里写明的官方 Python 压缩包下载到 `build/python/`，再把 windows-capture 2.0.1 装到 `.vision-deps`（见 [VISION.md](VISION.md)），脚本会核对两者的校验值。安装说明的原文在 `packaging/`。版本号写在 `GTA5AutoPilot.csproj`。
+给不编译的人做安装包：先提交，再按上面编译，然后在仓库根目录运行 `python tools/package.py`，得到 `dist/GTA5AutoPilot-v2.0.1.zip`，里面的 `scripts` 和 `GTA5AutoPilot` 直接拖进游戏文件夹。第一次打包前，把脚本里写明的官方 Python 压缩包下载到 `build/python/`，再把 windows-capture 2.0.1 装到 `.vision-deps`（见 [VISION.md](VISION.md)），脚本会核对两者的校验值。安装说明的原文在 `packaging/`。版本号写在 `GTA5AutoPilot.csproj`。

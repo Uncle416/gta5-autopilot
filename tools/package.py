@@ -78,12 +78,12 @@ def build(target, sources, more=()):
 
 
 def main():
-    version = re.search(r"<Version>(\d+\.\d+)", (PLUGIN / "GTA5AutoPilot.csproj").read_text("utf-8")).group(1)
+    version = re.search(r"<Version>(\d+\.\d+\.\d+)", (PLUGIN / "GTA5AutoPilot.csproj").read_text("utf-8")).group(1)
     if git("status", "--porcelain", "--untracked-files=no").strip():
         sys.exit("There are changes that are not committed.")
     # The build writes the version and the commit into the plugin.
     head, plugin = git("rev-parse", "HEAD").strip(), BUILT / "GTA5AutoPilot.dll"
-    if not plugin.exists() or f"{version}.0+{head}".encode("utf-16-le") not in plugin.read_bytes():
+    if not plugin.exists() or f"{version}+{head}".encode("utf-16-le") not in plugin.read_bytes():
         sys.exit("The plugin was not built from this commit. Build Release first.")
     if not PYTHON_ZIP.exists():
         sys.exit(f"Download {PYTHON_URL} to {PYTHON_ZIP.parent} first.")
