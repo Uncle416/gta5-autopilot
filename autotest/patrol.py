@@ -3,8 +3,8 @@
     python -m autotest.patrol                       # every drive
     python -m autotest.patrol --drive 20261226      # only drives that start like this
 
-Finds the places where the car stood without a red light or a queue, and where it drove in circles. Each finding comes
-with the time, the place, the picture of that moment and what the plugin did about it.
+Finds the places where the car stood without a red light or a queue, where it drove in circles, and where it crawled for
+minutes. A stop comes with the time, the place, the picture of that moment and what the plugin did about it.
 
 The game names cars and people near the car, but no gates, walls or trees. What a picture shows is therefore read by eye
 and kept in tools/scenes/causes.json: {"drive/0001.jpg": ["barrier", "a word on it"], ...}, see CAUSES.
@@ -34,6 +34,7 @@ SAME_M, SAME_S = 50, 90     # two stops this close belong to one finding
 GAP_S = 5                   # no heartbeat for longer: the game was paused or left
 ROUNDS = 3                  # passing one spot this often in one direction, on one leg, is driving in circles
 SPOT_M, ROUND_M, ROUND_S = 40, 250, 1200
+SLOW_MPS, CRAWL_S = 6, 60   # below this speed for this long, without a light or a queue, is crawling
 AGAIN_M = 60                # findings this close are the same place
 
 CAUSES = {"barrier": "关着的门或栏杆", "obstacle": "顶住墙、护栏、柱子或树", "car": "被别的车或人挡住", "queue": "跟在车流后面",
@@ -82,6 +83,16 @@ class Loop:
     rounds: int
     metres: float
     skipped: bool
+
+
+@dataclass
+class Crawl:
+    drive: str
+    start: float
+    end: float
+    at: tuple               # where it began
+    goal: str
+    metres: float = 0
 
 
 # --------------------------------------------------------------------------
@@ -258,6 +269,28 @@ def measured(sample):
     return "，".join(words) or "正前方 12 米内没有车和人"
 
 
+def crawls(drive):
+    """Stretches on which the car never stood and never went faster than SLOW_MPS.
+
+    Not a second of break is allowed: with ten, the time on the first 18 drives grew from 20 to 56 minutes, with thirty
+    to six hours, because ordinary stop and go in the city got in.
+    """
+    found, here, before = [], None, None
+    for t, state in drive.states:
+        slow = _driving(state) and 1 <= state["speed_mps"] < SLOW_MPS and not state.get("at_light") and not state.get("queuing")
+        if here and (not slow or t - here.end > GAP_S):
+            found.append(here)
+            here = None
+        if slow:
+            if here:
+                here.metres += math.dist(_xy(state), before)
+                here.end = t
+            else:
+                here = Crawl(drive.name, t, t, _xy(state), _goal(state).get("name") or "")
+            before = _xy(state)
+    return [c for c in [*found, here] if c and c.end - c.start >= CRAWL_S]
+
+
 def add_pictures(stops, folder):
     """Gives each stop the last picture taken while the car stood, looking ahead if there is one."""
     causes = folder / ANSWERS
@@ -403,7 +436,7 @@ def _finding(number, stop, folder, gaz):
             f"<dl>{''.join(f'<dt>{a}</dt><dd>{b}</dd>' for a, b in rows)}</dl></div></article>")
 
 
-def summary(stops, circles, seconds, metres):
+def summary(stops, circles, slow, seconds, metres):
     """The findings in a few sentences, also printed in the terminal."""
     if not seconds:
         return ["没有可用的驾驶记录。"]
@@ -424,10 +457,13 @@ def summary(stops, circles, seconds, metres):
                      + f"，插件现在给不出这些东西，只有画面能看到；{normal} 次其实是正常等灯或排队，插件没认出来。")
     if circles:
         lines.append(f"兜圈 {len(circles)} 次，最长一次绕了 {max(c.metres for c in circles) / 1000:.1f} 公里。")
+    if slow:
+        lines.append(f"另有 {len(slow)} 段路一直在慢慢开（时速 {3.6 * SLOW_MPS:.0f} 公里以下，不等灯也不排队，每段连续 {CRAWL_S} 秒以上），"
+                     f"共 {sum(c.end - c.start for c in slow) / 60:.0f} 分钟，没有算进停车时间。中间快过一秒就算断开，所以这是下限。")
     return lines
 
 
-def report(drives, left_out, stops, circles, folder, gaz):
+def report(drives, left_out, stops, circles, slow, folder, gaz):
     totals = {d.name: distance(d) for d in drives}
     seconds, metres = (sum(t[i] for t in totals.values()) for i in (0, 1))
     counts = Counter(e["event"] for d in drives for _, e in d.events)
@@ -443,7 +479,7 @@ def report(drives, left_out, stops, circles, folder, gaz):
             f"<p class=soft>{_clock(drives[0].states[0][0])} 到 {_clock(drives[-1].states[-1][0])} 的驾驶日志和存图</p>" if drives else
             f"<!DOCTYPE html><meta charset=utf-8><title>GTA5 自动驾驶巡检报告</title><style>{STYLE}</style><main><h1>GTA5 自动驾驶巡检报告</h1>"]
     page.append("<div class=tiles>" + "".join(f"<div class=tile><b>{a}</b><span>{b}</span></div>" for a, b in tiles) + "</div>")
-    page += [f"<p>{_text(line)}</p>" for line in summary(stops, circles, seconds, metres)[1:]]
+    page += [f"<p>{_text(line)}</p>" for line in summary(stops, circles, slow, seconds, metres)[1:]]
     page += ["<h2>出问题的地方</h2>", _map(drives, stops, circles, gaz)]
 
     judged = {key: [s for _, s in shown if s.cause == key] for key in CAUSES}
@@ -464,6 +500,10 @@ def report(drives, left_out, stops, circles, folder, gaz):
         page += ["<h2>兜圈</h2>", _table(("时间", "要去", "地点", "经过同一处", "绕了", "结果"), [
             (_clock(c.start), _text(c.goal), _text(_where(c.at, gaz)), f"{c.rounds} 次", f"{c.metres / 1000:.1f} 公里",
              "放弃了这一站" if c.skipped else "后来开出去了") for c in circles])]
+    if slow:
+        page += ["<h2>长时间慢慢开</h2>", _table(("时间", "开了", "走了", "从哪里开始", "要去"), [
+            (_clock(c.start), _span(c.end - c.start), f"{c.metres:.0f} 米", _text(_where(c.at, gaz)), _text(c.goal))
+            for c in sorted(slow, key=lambda c: c.start - c.end)], (1, 2))]
     groups = repeated(stops)
     if groups:
         numbers = {id(s): n for n, s in enumerate(stops, 1)}
@@ -487,14 +527,16 @@ def report(drives, left_out, stops, circles, folder, gaz):
     return "".join(page)
 
 
-def as_records(stops, circles):
+def as_records(stops, circles, slow):
     """For programs: the same findings as plain data."""
     return {"stalls": [{"number": n, "drive": s.drive, "time": round(s.start), "seconds": round(s.seconds), "x": round(s.at[0], 1),
                         "y": round(s.at[1], 1), "goal": s.goal, "goal_m": round(s.goal_m), "drive_style": s.style, "ending": ending(s)[0],
                         "picture": s.picture, "measured": s.facts, "cause": s.cause, "note": s.note}
                        for n, s in enumerate(stops, 1)],
             "loops": [{"drive": c.drive, "time": round(c.start), "x": round(c.at[0], 1), "y": round(c.at[1], 1), "goal": c.goal,
-                       "rounds": c.rounds, "metres": round(c.metres), "skipped": c.skipped} for c in circles]}
+                       "rounds": c.rounds, "metres": round(c.metres), "skipped": c.skipped} for c in circles],
+            "crawls": [{"drive": c.drive, "time": round(c.start), "seconds": round(c.end - c.start), "x": round(c.at[0], 1),
+                        "y": round(c.at[1], 1), "goal": c.goal, "metres": round(c.metres)} for c in slow]}
 
 
 def main(argv=None):
@@ -510,14 +552,14 @@ def main(argv=None):
         print("没有可用的驾驶日志。")
         return 1
     stops = sorted((s for d in drives for s in stalls(d)), key=lambda s: -s.seconds)
-    circles = [c for d in drives for c in loops(d)]
+    circles, slow = ([c for d in drives for c in find(d)] for find in (loops, crawls))
     add_pictures(stops, args.scenes)
     out = args.out or args.logs / time.strftime("patrol-%Y%m%d-%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
-    (out / "report.html").write_text(report(drives, len(everything) - len(drives), stops, circles, args.scenes, Gazetteer()), encoding="utf-8")
-    (out / "findings.json").write_text(json.dumps(as_records(stops, circles), ensure_ascii=False, indent=1), encoding="utf-8")
+    (out / "report.html").write_text(report(drives, len(everything) - len(drives), stops, circles, slow, args.scenes, Gazetteer()), encoding="utf-8")
+    (out / "findings.json").write_text(json.dumps(as_records(stops, circles, slow), ensure_ascii=False, indent=1), encoding="utf-8")
     totals = [distance(d) for d in drives]
-    print("\n".join(summary(stops, circles, *(sum(t[i] for t in totals) for i in (0, 1)))))
+    print("\n".join(summary(stops, circles, slow, *(sum(t[i] for t in totals) for i in (0, 1)))))
     unseen = [s.picture for s in stops if s.picture and not s.cause]
     if unseen:
         print(f"还没看图判断原因的有 {len(unseen)} 张，写进 {args.scenes / ANSWERS}：{'、'.join(unseen)}")

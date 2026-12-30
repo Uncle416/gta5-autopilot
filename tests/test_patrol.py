@@ -111,6 +111,17 @@ class Findings(unittest.TestCase):
         self.assertTrue(loop.skipped)
         self.assertGreater(loop.metres, 1400)
 
+    def test_crawling(self):
+        log = Log().drive(20).drive(90, 3).drive(20)
+        crawl, = patrol.crawls(log.read(self.folder))
+        self.assertAlmostEqual(crawl.end - crawl.start, 89, delta=1)
+        self.assertEqual((round(crawl.metres), crawl.goal), (267, "机场"))
+        self.assertEqual(patrol.stalls(log.read(self.folder)), [])
+        self.assertEqual(patrol.crawls(Log().drive(40, 3).drive(5).drive(40, 3).read(self.folder)), [])
+        for ordinary in (Log().drive(50, 3).drive(20), Log().drive(90, 3, queuing=True), Log().drive(90, 3, at_light=True),
+                         Log().drive(90, 8), Log().stand(90), Log().drive(90, 3, autopilot=False)):
+            self.assertEqual(patrol.crawls(ordinary.read(self.folder)), [])
+
     def test_there_and_back_is_no_circle(self):
         log = Log()
         for _ in range(3):          # the same road in both directions, once for each stop
@@ -175,7 +186,7 @@ class Report(unittest.TestCase):
 
     def test_a_drive_without_trouble_or_pictures(self):
         said, page, found = self.run_it(Log().drive(120))
-        self.assertEqual(found, {"stalls": [], "loops": []})
+        self.assertEqual(found, {"stalls": [], "loops": [], "crawls": []})
         self.assertIn("停住 0 次", said)
         self.assertNotIn("<h2>兜圈</h2>", page)
 
