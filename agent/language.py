@@ -314,9 +314,9 @@ ENGLISH = {
     "百炼视觉请求失败（{error}），请检查模型、密钥和区域。": "The vision request failed ({error}). Please check the model, key and region.",
     "游戏窗口采集失败，稍后重试。": "Could not capture the game window. Trying again shortly.",
     "无法写入视觉统计日志。": "Could not write the vision log.",
-    "视觉功能仅缓存 GTA 增强版窗口最近 6 秒。需要观察时助手会自动将问题及 1–4 张截图发给百炼，文字摘要可交给当前导航模型（含 DeepSeek），可能计费。":
-        "Vision keeps only the last 6 seconds of the GTA window. When the assistant needs to look, it sends your question and "
-        "1 to 4 pictures to Alibaba Model Studio (Qwen). A text summary may go to the navigation model (DeepSeek included). This may cost money.",
+    "视觉功能仅缓存 GTA 增强版窗口最近 6 秒。需要观察时助手会自动将问题、1–4 张截图和测到的周围车辆、行人发给百炼，文字摘要可交给当前导航模型（含 DeepSeek），可能计费。":
+        "Vision keeps only the last 6 seconds of the GTA window. When the assistant needs to look, it sends your question, "
+        "1 to 4 pictures and the measured cars and people nearby to Alibaba Model Studio (Qwen). A text summary may go to the navigation model (DeepSeek included). This may cost money.",
     "输入 YES 开启本次会话，回车跳过 > ": "Type YES to turn it on for this session, or press Enter to skip > ",
     "没有能用的千问密钥，本次不开看图，也不存图。": "No Qwen key that works, so vision is off this time and no pictures are saved.",
     "百炼视觉 API Key（回车关闭）> ": "Qwen vision API key (Enter to turn vision off) > ",

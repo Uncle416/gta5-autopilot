@@ -87,7 +87,7 @@ def judge(expect, phase, reply, state, saw, live):
     problems += [f"回复不应出现「{t}」" for t in expect.get("reply_lacks", []) if t in reply]
     if state.get("lang") == "en" and CHINESE.search(reply):
         problems.append("英文对话里出现中文")
-    problems += [f"模型没有收到实测数据「{t}」" for t in expect.get("planner_saw", []) if t not in saw]
+    problems += [f"模型没有收到实测数据「{t}」" for t in expect.get("model_saw", []) if t not in saw]
     # With canned replies this would only test the script itself.
     if live and "live_reply" in expect and not re.search(expect["live_reply"], reply):
         problems.append(f"回复不符合 {expect['live_reply']}")
@@ -114,12 +114,12 @@ def run_case(case, scenes, model, log_path, timeout=40):
     recorder, gaz = Recorder(model), fixed_places()
     result = {"id": case["id"], "title": case["title"], "why": case["why"], "status": "pass", "steps": []}
     game = SimGame().start()
-    agent = None
+    agent, camera = None, SceneCamera(game)
     try:
         # A trip is already under way. Set directly, so a broken planner cannot spoil the starting point.
         game._set_route(0, None, {"stops": [gaz.stop(case["start"])], "autostart": True}, legacy=False)
         agent = Agent(gaz, recorder, lambda text: None, port=game.port, log_path=str(log_path), reconnect=False,
-                      game_input=True, preview_places=True, vision=SceneCamera(game))
+                      game_input=True, preview_places=True, vision=camera)
         deadline = time.monotonic() + 5
         if not agent.connect():
             raise RuntimeError("无法连接模拟游戏")
@@ -131,13 +131,14 @@ def run_case(case, scenes, model, log_path, timeout=40):
             game.scene = scenes[step["scene"]] if "scene" in step else game.scene
             time.sleep(.3)      # let a heartbeat carry the new state to the agent
             recorder.begin()
+            camera.facts = ""
             if not live:
                 model.replies = list(step.get("model", []))
             started = time.monotonic()
             phase, reply = ask(game, step["say"], timeout)
             seconds = round(time.monotonic() - started, 2)
             state = dict(game._state(), lang=game.lang)
-            problems = judge(step["expect"], phase, reply, state, recorder.saw, live)
+            problems = judge(step["expect"], phase, reply, state, recorder.saw + camera.facts, live)
             result["steps"].append({
                 "say": step["say"], "reply": reply, "phase": phase, "seconds": seconds, "problems": problems,
                 "state": {k: state[k] for k in ("nav", "drive_style", "at_light", "speed_mps", "current")},

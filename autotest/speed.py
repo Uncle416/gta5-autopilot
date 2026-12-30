@@ -8,7 +8,8 @@ Every question goes through the assistant's own code in three ways: one step aft
 while the planner is still choosing, and with the vision model wording the answer itself on top of that.
 The questions are in tools/scenes/speed.json, about saved pictures and what was measured with them:
 [{"image": "drive/0001.jpg", "question": "前面有几辆车？", "answer": 2}, ...]
-A number is graded by the first number in the reply, a list of colours by the first colour in it.
+Graded is the first thing the reply says about what was asked: how many cars or people, or which colour. "Cannot tell"
+is not zero, and a look that never reached the model is shown apart from a wrong answer.
 """
 import argparse
 import json
@@ -33,6 +34,10 @@ WAYS = {"原来": {"head_start": False, "one_answer": False}, "提前看": {"hea
 # Fixed before the first run: faster is only better if hardly any answer gets worse.
 FASTER, WORSE = .5, 1       # seconds saved at the median, right answers that may be lost
 COLOURS = "红绿黄黑白灰银蓝橙棕"
+NONE = "(?:没有|没看到|看不到|未见|无)"
+CARS = re.compile(rf"({COUNT})\s*[辆台]|{NONE}前?车")
+PEOPLE = re.compile(rf"({COUNT})\s*(?:[名位]|个?行?人|个(?!\w))|{NONE}行?人|行?人数量?[为是]\s*({COUNT})")
+RIGHT, WRONG, UNSAID, FAILED = "✓", "✗", "？", "—"
 
 
 class Still(Vision):
@@ -99,20 +104,30 @@ def own(p):
 # Grading
 # --------------------------------------------------------------------------
 
-def right(item, reply):
+def said(item, reply):
+    """The number or colour the reply gives for what was asked, None if it gives none."""
     if isinstance(item["answer"], int):
-        number = re.search(rf"({COUNT})\s*(?:辆|个|名|位|人|台)", reply)
-        said = to_number(number.group(1)) if number else 0 if re.search("没有|没看到|未见|无", reply) else None
-        return said == item["answer"]
-    colour = re.search(f"[{COLOURS}]", reply)
-    return bool(colour) and colour.group() in item["answer"]
+        found = (CARS if "车" in item["question"] else PEOPLE).search(reply)
+        return found and to_number(next(filter(None, found.groups()), "0"))
+    # "The red-green light is green", "not red but green": neither names red.
+    found = re.search(f"[{COLOURS}]", re.sub("红黄?绿灯|不是[^，。；]*", "", reply))
+    return found and found.group()
+
+
+def mark(item, record):
+    if record["trigger"] and not record["looked"]:
+        return FAILED           # it asked for a look and got none: no connection, no answer
+    value = said(item, record["reply"])
+    if value is None:
+        return UNSAID
+    return RIGHT if value in (item["answer"] if isinstance(item["answer"], list) else [item["answer"]]) else WRONG
 
 
 def report(found, records):
     items = [item for item, *_ in found]
     by_way = {way: {(r["image"], r["question"]): r for r in records if r["way"] == way} for way in WAYS}
     lines = ["# 看图提速对比", "", f"{len({i['image'] for i in items})} 张图，{len(items)} 个问题，三种做法各问一遍。", "",
-             "| 做法 | 耗时中位数 | 九成在 | 答对 | 真的看了图 |", "|---|---|---|---|---|"]
+             "| 做法 | 耗时中位数 | 九成在 | 最慢 | 答对 | 看图没成功 | 不算没成功的，答对 |", "|---|---|---|---|---|---|---|"]
     middle, marks = {}, {}
     for way, answers in by_way.items():
         rows = [(i, answers[i["image"], i["question"]]) for i in items if (i["image"], i["question"]) in answers]
@@ -120,9 +135,11 @@ def report(found, records):
             continue
         seconds = sorted(r["seconds"] for _, r in rows)
         middle[way] = statistics.median(seconds)
-        marks[way] = {(i["image"], i["question"]): right(i, r["reply"]) for i, r in rows}
-        lines.append(f"| {way} | {middle[way]:.1f} 秒 | {seconds[int(len(seconds) * .9)]:.1f} 秒内 | "
-                     f"{sight._rate(list(marks[way].values()))} | {sum(r['looked'] for _, r in rows)}/{len(rows)} |")
+        graded = [mark(i, r) for i, r in rows]
+        marks[way] = {(i["image"], i["question"]): m == RIGHT for (i, _), m in zip(rows, graded)}
+        lines.append(f"| {way} | {middle[way]:.1f} 秒 | {seconds[int(len(seconds) * .9)]:.1f} 秒内 | {seconds[-1]:.1f} 秒 | "
+                     f"{sight._rate([m == RIGHT for m in graded])} | {graded.count(FAILED)} | "
+                     f"{sight._rate([m == RIGHT for m in graded if m != FAILED])} |")
     lines.append("")
     whole = all(len(marks.get(way, ())) == len(items) for way in WAYS)
     ways = list(WAYS)
@@ -135,13 +152,15 @@ def report(found, records):
         good = middle[old] - middle[new] >= FASTER and worse - better <= WORSE
         lines.append(f"- “{new}”比“{old}”：快 {middle[old] - middle[new]:.1f} 秒，答对的多 {better} 题、少 {worse} 题。"
                      + ("**可以采用。**" if good else "**不采用。**"))
-    lines += ["", f"事先定好的标准：中位数至少快 {FASTER} 秒，答对的题净少不超过 {WORSE} 题。判分只看第一个数字或颜色，下面逐题列出，供人核对。", ""]
+    lines += ["", f"事先定好的标准：中位数至少快 {FASTER} 秒，答对的题净少不超过 {WORSE} 题。看图没成功也算没答对。",
+              "- 问数量的题，答案就写在发给模型的实测文字里。考的是助手会不会照实说，不是模型能不能从图里数出来。",
+              f"- 判分看回答里最先说到的数量或颜色。下面逐题列出，供人核对：{RIGHT} 答对，{WRONG} 答错，{UNSAID} 没说出答案，{FAILED} 看图没成功。", ""]
     for item in items:
         lines += [f"**{item['image']}** {item['question']} 应为 {'或'.join(item['answer']) if isinstance(item['answer'], list) else item['answer']}", ""]
         for way, answers in by_way.items():
             r = answers.get((item["image"], item["question"]))
             if r:
-                lines.append(f"- {'✓' if right(item, r['reply']) else '✗'} {way} {r['seconds']:.1f} 秒：{' '.join(r['reply'].split())}")
+                lines.append(f"- {mark(item, r)} {way} {r['seconds']:.1f} 秒：{' '.join(r['reply'].split())}")
         lines.append("")
     return "\n".join(lines)
 

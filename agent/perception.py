@@ -58,6 +58,7 @@ REFERENCE = re.compile(r"前面|眼前|前方|左边|右边|左侧|右侧|路边
 # "There" means the scene only right after one was described; otherwise it is about the conversation.
 THERE = re.compile(r"那里|那儿|(?<!\bis )(?<!\bare )(?<!\bwas )(?<!\bwere )(?<!n['’]t )(?<!\bwe )(?<!\bget )(?<!\bbe )"
                    r"\bthere\b(?!['’]s| (?:is|are|was|were)\b)", re.I)
+ITINERARY = re.compile(r"下一站|目的地|行程|路线|(?:还要|还有)多[久远]|\b(?:route|trip|destination|how (?:long|far) (?:until|till|to|is it))\b", re.I)
 # About earlier dialogue or the itinerary. The planner has both and can still choose to look.
 DIALOGUE = re.compile(r"(?:刚才|刚刚|之前)(?:你|我|咱们?|我们)?(?:说|提|讲|问|加|选|定|去)|(?:哪一?|几)站|到站|到哪"
                       r"|\b(?:you|i|we)(?:['’]ve| have)?(?: just| already)? (?:said|mentioned|told|asked|added|chose|picked|planned)\b"
@@ -109,7 +110,7 @@ def in_background(work):
 
 class SceneTurn:
     head_start = True       # look while the planner is still choosing
-    one_answer = False      # the vision model words plain answers itself; to be decided by autotest/speed.py
+    one_answer = True       # the vision model words plain answers itself, see autotest/speed.py
 
     def __init__(self, text, ctx, gaz, llm, vision, previous, current, sense=None):
         self.text, self.ctx, self.gaz = text, ctx, gaz
@@ -149,8 +150,9 @@ class SceneTurn:
         return self.likely and decision.kind in ("style", "control")
 
     def finished(self):
-        """True if the vision model's answer can go to the user as it is: no decision hangs on it."""
-        return self.one_answer and not (self.target or WANTS_STYLE.search(self.text) or CONDITIONAL.search(self.text))
+        """True if the vision model's answer can go to the user as it is: only the scene is asked about, no decision hangs on it."""
+        return (self.one_answer and self.likely and not self.target
+                and not any(pattern.search(self.text) for pattern in (WANTS_STYLE, CONDITIONAL, ITINERARY)))
 
     def start_early(self):
         named = TARGET.search(self.text) and self.gaz.find_in_text(self.text)[0]        # "to the airport, then we'll see"

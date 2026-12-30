@@ -182,7 +182,7 @@ def start(qwen=None, metrics=None):
     if qwen is None:
         print(t("没有能用的千问密钥，本次不开看图，也不存图。"))
         return None
-    print(t("视觉功能仅缓存 GTA 增强版窗口最近 6 秒。需要观察时助手会自动将问题及 1–4 张截图发给百炼，文字摘要可交给当前导航模型（含 DeepSeek），可能计费。"))
+    print(t("视觉功能仅缓存 GTA 增强版窗口最近 6 秒。需要观察时助手会自动将问题、1–4 张截图和测到的周围车辆、行人发给百炼，文字摘要可交给当前导航模型（含 DeepSeek），可能计费。"))
     if input(t("输入 YES 开启本次会话，回车跳过 > ")).strip() != "YES":
         return None
     return launch(vision_model(qwen.base_url, qwen.api_key), metrics)

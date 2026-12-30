@@ -109,7 +109,7 @@ You and the car can be hurt, and the police chase you as usual. For long test dr
 ## Where your data goes
 
 - What you type and the current trip are sent to the AI service you chose, so that it can understand you.
-- Game pictures, 1 to 4 at a time, are sent to Qwen only if you turn vision on, and only when it needs to look at the screen.
+- Game pictures, 1 to 4 at a time, are sent to Qwen only if you turn vision on, and only when it needs to look at the screen. The positions and speeds of nearby cars and people in the game may go with them.
 - With the download, your key is stored as plain text in `GTA5AutoPilot.ini` on your computer, so do not pass that file on. If you run the source code with `Start-*.cmd`, the keys you type in are not stored.
 - Chat logs and saved pictures stay on your own computer.
 

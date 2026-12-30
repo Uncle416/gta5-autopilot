@@ -45,17 +45,46 @@ class Eyes(Planner):
     def chat(self, messages, tools=None):
         self.calls.append(messages)
         time.sleep(self.delay)
+        if self.error:
+            raise self.error
         text = str(messages[1]["content"])
         return {"content": "是红色的车。" if "颜色" in text else "一辆车停在前面。"}
 
 
 class Grading(unittest.TestCase):
-    def test_numbers_and_colours(self):
-        for reply, answer, good in (("前面有 2 辆车，另一辆在右侧。", 2, True), ("前方两辆。", 2, True), ("前面有3个行人", 3, True),
-                                    ("前面没有车。", 0, True), ("前面没有行人，右边有 1 辆车", 0, False), ("看不清。", 0, False),
-                                    ("是红灯，不是绿灯。", ["红"], True), ("绿灯", ["红"], False), ("橙色的公交车", ["红", "橙"], True),
-                                    ("看不清颜色", ["红"], False)):
-            self.assertEqual(speed.right({"answer": answer}, reply), good, reply)
+    def check(self, question, rows, **record):
+        for reply, answer, mark in rows:
+            item, looked = {"question": question, "answer": answer}, {"reply": reply, "looked": True, "trigger": "planner"}
+            self.assertEqual(speed.mark(item, {**looked, **record}), mark, reply)
+
+    def test_answers_of_2026_12_30_that_were_marked_wrong(self):
+        self.check("前面的红绿灯是什么颜色？", (("前方红绿灯是绿色的。前面有 1 辆车，在左前方约 7 米处同向行驶。", ["绿"], "✓"),
+                                      ("前方红绿灯为绿色。", ["绿"], "✓"), ("前方红绿灯是绿色。", ["绿"], "✓")))
+        self.check("前面有几辆车？", (("前面没有车，前方有7名行人，本车时速39公里。", 0, "✓"),))
+        self.check("前面有多少个行人？", (("前面没有行人，实测前方行人数为 0。画面里前方只有车辆和红灯；50 米内车外有至少 2 名行人，"
+                                   "但都不在镜头范围内，也不在正前方。", 0, "✓"),))
+
+    def test_cars(self):
+        self.check("前面有几辆车？", (
+            ("前面有 2 辆车，另一辆在右侧。", 2, "✓"), ("前方两辆。", 2, "✓"), ("前面0辆车。本车正前方无车", 0, "✓"), ("前面没有前车。", 0, "✓"),
+            ("前面有 2 辆车，本车道正前方没有前车。", 2, "✓"), ("有 7 名行人，1 辆车。", 1, "✓"), ("前面有 3 辆车。", 2, "✗"),
+            ("前面没有行人。", 0, "？"), ("看不清。", 0, "？"), ("无法判断。", 0, "？")))
+
+    def test_people(self):
+        self.check("前面有多少个行人？", (
+            ("前面有3个行人", 3, "✓"), ("前面有两个人。", 2, "✓"), ("前面有 4 名，其中 1 名在横穿。", 4, "✓"), ("三位行人", 3, "✓"), ("有3个。", 3, "✓"),
+            ("前面没有行人，右边有 1 辆车", 0, "✓"), ("前面有 2 辆车，没有行人。", 0, "✓"), ("行人数量是 5", 5, "✓"), ("前面有 2 个路口。", 2, "？"),
+            ("前面没有车。", 0, "？"), ("无法判断。", 0, "？")))
+
+    def test_colours(self):
+        self.check("前面的红绿灯是什么颜色？", (
+            ("红绿灯是绿色。", ["红"], "✗"), ("红黄绿灯现在亮黄灯", ["黄"], "✓"), ("是红灯，不是绿灯。", ["红"], "✓"), ("不是红灯，是绿灯。", ["红"], "✗"),
+            ("看不清红绿灯。", ["红"], "？"), ("橙色的公交车", ["红", "橙"], "✓")))
+
+    def test_no_connection_is_not_a_wrong_answer(self):
+        lost = "百炼视觉连接中断或超时。可直接重新提问，无需重启或重填密钥。"
+        self.check("前面有几辆车？", ((lost, 0, "—"),), looked=False)
+        self.check("前面有几辆车？", (("前面有 2 辆车。", 2, "✓"),), looked=False, trigger=None)      # it never asked for a look
 
 
 class Run(unittest.TestCase):
@@ -90,12 +119,12 @@ class Run(unittest.TestCase):
             code, report, _ = self.run_main("--live", planner=Planner(self.planned, .2), eyes=Eyes(self.seen, .3))
         self.assertEqual(code, 0)
         self.assertEqual((len(self.planned), len(self.seen)), (2 * (2 + 2 + 1), 2 * 3))
-        took = [float(s) for s in re.findall(r"^\| (?!做法)\S+ \| ([\d.]+) 秒", report, re.M)]
+        took = [float(s) for s in re.findall(r"^\| (?!做法)\S+ \| ([\d.]+) 秒 ", report, re.M)]
         self.assertEqual(len(took), 3)
         self.assertGreater(took[0], took[1])
         self.assertGreater(took[1], took[2])
         self.assertEqual(report.count("**可以采用。**"), 2)
-        self.assertEqual(report.count("| 2/2（100%"), 3)
+        self.assertEqual(report.count("| 2/2（100%"), 6)        # of all, and of those with a picture
 
     def test_the_measurement_goes_to_the_vision_model_only_in_the_last_way(self):
         self.run_main("--live")
@@ -107,7 +136,7 @@ class Run(unittest.TestCase):
         with patch.object(speed, "FASTER", -9), patch.object(speed, "WORSE", 0):
             _, report, _ = self.run_main("--live", eyes=eyes)
         self.assertIn("答对的多 0 题、少 2 题。**不采用。**", report)
-        self.assertIn("- ✗ 提前看＋直接答", report)
+        self.assertIn("- ？ 提前看＋直接答", report)
 
     def test_nothing_is_sent_without_yes(self):
         code, report, shown = self.run_main("--live", typed="y")
@@ -135,7 +164,12 @@ class Run(unittest.TestCase):
 
     def test_a_dead_planner_is_visible(self):
         _, report, _ = self.run_main("--live", planner=Planner(self.planned, error=LLMError("http", "HTTP 401 no")))
-        self.assertIn("2/2 |", report)                  # the assistant then looks on its own and still answers
+        self.assertEqual(report.count("| 0 | 2/2"), 3)      # the assistant then looks on its own and still answers
+
+    def test_a_dead_picture_service_is_counted(self):
+        _, report, _ = self.run_main("--live", eyes=Eyes(self.seen, error=LLMError("network", "gone")))
+        self.assertEqual(report.count("| 2 | — |"), 3)
+        self.assertEqual(report.count("- — "), 6)
 
 
 class Questions(unittest.TestCase):

@@ -101,4 +101,4 @@ python -m autotest.patrol --drive 20261226     # 只看这一天
 - `scene`：切换场景，不写则沿用上一步。
 - `say`：输入的话。
 - `model`：预设模式下模型依次给出的工具调用。建议写入实测中出现过的错误回复。
-- `expect`：`phase`（confirm / clarify / done）、`style`、`dest`、`nav`、`lang`（窗口此时的语言，zh / en）、`reply_has`、`reply_lacks`、`planner_saw`（交给模型的实测数据）、`live_reply`（正则，仅 `--live` 检查）。
+- `expect`：`phase`（confirm / clarify / done）、`style`、`dest`、`nav`、`lang`（窗口此时的语言，zh / en）、`reply_has`、`reply_lacks`、`model_saw`（交给模型的实测数据）、`live_reply`（正则，仅 `--live` 检查）。

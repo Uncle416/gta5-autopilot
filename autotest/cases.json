@@ -259,7 +259,7 @@
      "expect": {
       "phase": "confirm",
       "style": "standard",
-      "planner_saw": [
+      "model_saw": [
        "正前方约 9 米静止"
       ]
      },
@@ -315,7 +315,7 @@
      "expect": {
       "phase": "done",
       "style": "standard",
-      "planner_saw": [
+      "model_saw": [
        "本车正停在红灯前"
       ],
       "reply_has": [
@@ -363,7 +363,7 @@
      ],
      "expect": {
       "phase": "done",
-      "planner_saw": [
+      "model_saw": [
        "“前面”：4 辆车，1 名行人"
       ],
       "live_reply": "(?<!\\d)4\\s*[辆台]|四[辆台]",
@@ -583,7 +583,7 @@
       "reply_lacks": [
        "I will slow"
       ],
-      "planner_saw": [
+      "model_saw": [
        "本车正停在红灯前"
       ]
      },
@@ -697,7 +697,7 @@
      "expect": {
       "phase": "confirm",
       "style": "standard",
-      "planner_saw": [
+      "model_saw": [
        "正前方约 9 米静止"
       ],
       "reply_has": [
@@ -768,7 +768,7 @@
      "expect": {
       "phase": "done",
       "lang": "en",
-      "planner_saw": [
+      "model_saw": [
        "“前面”：4 辆车，1 名行人"
       ],
       "live_reply": "(?i)\\b(?:4|four)\\b",

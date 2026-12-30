@@ -203,8 +203,8 @@ class PlannerTests(unittest.TestCase):
     def test_scene_question_is_not_trip_status(self):
         # Both DeepSeek replies in the 2026-12-24 19:41 run were control(status).
         status = call("control", action="status")
-        self.nav.chat.side_effect = [status, call("say", text="前车刚刚刹车。")]
-        self.assertEqual(self.run_turn("刚才发生了什么").text, "前车刚刚刹车。")
+        self.nav.chat.side_effect = [status]
+        self.assertEqual(self.run_turn("刚才发生了什么").text, "右前方有加油站，招牌模糊。")
         self.camera.answer.assert_called_once()
 
         self.camera.answer.reset_mock()
@@ -213,14 +213,19 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(self.run_turn("我们前面到哪了").action, "status")
         self.camera.answer.assert_not_called()
 
-    def test_measurements_reach_only_the_planner(self):
-        self.nav.chat.side_effect = [call("inspect_scene", focus="车辆"), call("say", text="前方有两辆车。")]
-        scene = SceneTurn("前面有几辆车", self.ctx, self.gaz, self.nav, self.camera, None,
-                          lambda: True, lambda: "游戏实测：镜头范围内 2 辆车。")
-        interpret(scene.text, self.ctx, self.gaz, self.nav, scene)
-        self.assertIn("2 辆车", self.nav.chat.call_args.args[0][-1]["content"])
-        self.assertNotIn("实测", self.camera.answer.call_args.args[0])
-        self.assertNotIn("实测", str(scene.observation))
+    def test_measurements_reach_only_the_model_that_words_the_answer(self):
+        for text, vision_words_it in (("前面有几辆车", True), ("前面有几辆车，下一站是哪", False)):
+            self.nav.chat.reset_mock()
+            self.nav.chat.side_effect = [call("inspect_scene", focus="车辆"), call("say", text="前方有两辆车。")]
+            scene = SceneTurn(text, self.ctx, self.gaz, self.nav, self.camera, None,
+                              lambda: True, lambda: "游戏实测：镜头范围内 2 辆车。")
+            interpret(scene.text, self.ctx, self.gaz, self.nav, scene)
+            question, _, facts = self.camera.answer.call_args.args
+            self.assertEqual("2 辆车" in str(facts), vision_words_it, text)
+            self.assertEqual(self.nav.chat.call_count, 1 if vision_words_it else 2)
+            self.assertEqual("2 辆车" in str(self.nav.chat.call_args.args[0]), not vision_words_it, text)
+            self.assertNotIn("实测", question)
+            self.assertNotIn("实测", str(scene.observation))
 
     def test_measurement_failure_keeps_the_visual_answer(self):
         from agent.core import NoAck
@@ -360,7 +365,7 @@ class FasterTests(unittest.TestCase):
                 return call("inspect_scene", focus="前车")
             return call("say", text="前面有一辆货车。")
         self.camera.answer.side_effect, self.nav.chat.side_effect = picture, planner
-        self.assertEqual(self.ask(self.scene("前面有什么")).text, "前面有一辆货车。")
+        self.assertEqual(self.ask(self.scene("前面有什么", one_answer=False)).text, "前面有一辆货车。")
         self.camera.answer.assert_called_once_with("前面有什么", "zh", None)
 
     def test_an_unused_look_leaves_no_trace_in_the_talk(self):
@@ -390,7 +395,7 @@ class FasterTests(unittest.TestCase):
     def test_one_answer_saves_the_second_call(self):
         self.nav.chat.return_value = call("inspect_scene", focus="车辆")
         self.camera.answer.return_value = "画面答复：前面有 2 辆车，近的是货车。"
-        scene = self.scene("前面有几辆车", lambda: "游戏实测：“前面”：2 辆车", one_answer=True)
+        scene = self.scene("前面有几辆车", lambda: "游戏实测：“前面”：2 辆车")
         out = self.ask(scene)
         self.assertEqual((out.kind, out.source, out.text), ("say", "vision", "前面有 2 辆车，近的是货车。"))
         self.assertEqual(self.nav.chat.call_count, 1)
@@ -400,17 +405,22 @@ class FasterTests(unittest.TestCase):
     def test_one_answer_never_promises_and_keeps_to_the_language(self):
         self.nav.chat.return_value = call("inspect_scene", focus="")
         self.camera.answer.return_value = "画面答复：前面有行人。我会帮你减速。"
-        self.assertEqual(self.ask(self.scene("前面有什么", one_answer=True)).text, "前面有行人。")
+        self.assertEqual(self.ask(self.scene("前面有什么")).text, "前面有行人。")
         self.ctx.lang = "en"
         self.nav.chat.side_effect = [call("inspect_scene", focus=""), call("say", text="People ahead.")]
-        self.assertEqual(self.ask(self.scene("what is ahead?", one_answer=True)).text, "People ahead.")
+        self.assertEqual(self.ask(self.scene("what is ahead?")).text, "People ahead.")
+
+    def test_a_look_nobody_asked_for_is_not_read_out(self):
+        # A real turn: the planner looked although the user had only named a place.
+        self.nav.chat.side_effect = [call("inspect_scene", focus=""), call("say", text="要去游乐园吗？")]
+        self.assertEqual(self.ask(self.scene("去游乐园")).text, "要去游乐园吗？")
 
     def test_decisions_still_go_through_the_planner(self):
         for text in ("如果前面堵车就开慢点", "前面堵的话开慢点", "在前面这个加油站停一下"):
             with self.subTest(text):
                 self.nav.chat.reset_mock()
                 self.nav.chat.side_effect = [call("inspect_scene", focus=""), verdict(False)]
-                out = self.ask(self.scene(text, lambda: "游戏实测：没有车", one_answer=True))
+                out = self.ask(self.scene(text, lambda: "游戏实测：没有车"))
                 self.assertEqual(self.nav.chat.call_count, 2)
                 self.assertIn("没有车", self.nav.chat.call_args.args[0][-1]["content"])
                 self.assertIsNone(self.camera.answer.call_args.args[2])

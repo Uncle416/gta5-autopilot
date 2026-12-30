@@ -4,6 +4,7 @@ A scene is what the plugin would measure (traffic, red light) together with what
 There are no pixels here: "view" stands in for the vision model's answer.
 """
 import queue
+import re
 
 from agent.gazetteer import Gazetteer
 from agent.vision import SEEN
@@ -98,9 +99,15 @@ class SimGame(MockGame):
 
 
 class SceneCamera:
-    """Stands in for agent.vision: returns the scene's written view."""
+    """Stands in for agent.vision: returns the scene's written view. Given the measured surroundings, it also states
+    how many cars are ahead. Whether the real model does so is a matter for autotest/speed.py."""
     def __init__(self, game):
-        self.game = game
+        self.game, self.facts = game, ""
 
     def answer(self, question, lang="zh", facts=None):
-        return SEEN + self.game.scene["view" if lang == "zh" else "view_en"]
+        view = self.game.scene["view" if lang == "zh" else "view_en"]
+        self.facts = facts or ""
+        if facts:
+            cars = re.search(r"“前面”：(\d+) 辆车", facts).group(1)
+            view = (f"前面有 {cars} 辆车。" if lang == "zh" else f"{cars} cars ahead. ") + view
+        return SEEN + view
