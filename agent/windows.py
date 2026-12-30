@@ -155,6 +155,12 @@ def select_models(gaz, record):
     return chain
 
 
+def protected():
+    """In normal play the car and its driver can be hurt. A test drive that nobody watches would end there."""
+    question = speaker(preferred())('测试保护？你和车不会受伤，不会被拉下车，车不会撞坏，警察不追，只在自动驾驶时有效。回车 开启 / N 不开 > ')
+    return input(question).strip().lower() != 'n'
+
+
 def main():
     lang = preferred()
     t = speaker(lang)
@@ -182,6 +188,7 @@ def main():
         with report.open('a', encoding='utf-8') as f:
             print(time.strftime('%H:%M:%S'), provider.name, provider.model, status, file=f)
 
+    protect = protected()
     vision, save_scenes, watch_stops, collector, watch = None, False, False, None, None
     if os.getenv("GTA_VISION_START") == "1":
         from . import standing
@@ -197,7 +204,8 @@ def main():
     agent = Agent(gaz, chain if chain.providers else None, lambda s: print('\n' + t('导航> ') + s, flush=True),
                   log_path=str(folder / ('agent-' + stamp + '.jsonl')),
                   confirm=True, reconnect=True, dwell_s=4, game_input=True, preview_places=True, vision=vision,
-                  roads=from_logs(folder), lang=lang, survey=Survey(vision, FOLDER / stamp / "places") if vision else None)
+                  roads=from_logs(folder), lang=lang, protect=protect,
+                  survey=Survey(vision, FOLDER / stamp / "places") if vision else None)
     if vision:
         album = Album(FOLDER / stamp)
         if save_scenes:

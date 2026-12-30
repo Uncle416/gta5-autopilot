@@ -104,7 +104,7 @@ All on the number pad:
 | 4 / 5 | Drive more calmly / more boldly, four levels |
 | Decimal point | Emergency stop |
 
-You and the car can be hurt, and the police chase you as usual. For long test drives nobody watches, you can turn on protection in `GTA5AutoPilot.ini` in the `scripts` folder.
+You and the car can be hurt, and the police chase you as usual. For long test drives nobody watches, you can say "turn on protection", which lasts until you close the game, or set it for good in `GTA5AutoPilot.ini` in the `scripts` folder. While the autopilot is driving, you and the car then take no damage, nobody can pull you out and the police leave you alone.
 
 ## Where your data goes
 

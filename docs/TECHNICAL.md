@@ -24,7 +24,7 @@ Say "drive the whole map" once and confirm. The car then goes from stop to stop,
 | 22:23 | 66 min, 44.2 km | 14 | Boxed in on a narrow mountain road, rescued without help |
 | 23:37 | 93 min, 54.0 km | 18 | Drove in circles, detected and skipped without help after about 2.5 minutes |
 
-During these drives the plugin made the car and the player invincible. Since version 2.0 this is off unless `Protection` in `GTA5AutoPilot.ini` is set to true. The steering is done by the game's own driver, not by this project.
+During these drives the plugin made the car and the player invincible. Since version 2.0 this is off unless `Protection` in `GTA5AutoPilot.ini` is set to true, or you turn it on when starting from the terminal or by saying "turn on protection". The steering is done by the game's own driver, not by this project.
 
 ### Stuck, or driving in circles
 

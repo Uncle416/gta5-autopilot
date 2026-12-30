@@ -24,7 +24,8 @@ MAX_PLACES = 20
 class MockGame:
     def __init__(self, port=21556, speedup=20.0, speed_mps=25.0, start_pos=(0.0, 0.0, 30.0),
                  in_vehicle=True, stuck_legs=(), stuck_after_m=50.0, mute_acks=False,
-                 drop_after_events=None, heartbeat_s=1.0, roads=None, circling_legs=(), gps_line=True, roadside=60.0):
+                 drop_after_events=None, heartbeat_s=1.0, roads=None, circling_legs=(), gps_line=True, roadside=60.0,
+                 protection=False):
         self.port = port
         self.speedup = speedup              # simulated seconds per real second
         self.speed_mps = speed_mps
@@ -36,6 +37,7 @@ class MockGame:
         self.gps_line = gps_line            # False: there is none; None: a plugin that cannot follow it
         self.gps_follow = False
         self.roadside = roadside            # metres to the next place at the roadside; 0: none; None: an older plugin
+        self.protection = protection        # None: a plugin that cannot switch it
         self.looked = []                    # where the camera was turned: (x, y, turn)
         self.pulling = None                 # metres left to that place
         self.mute_acks = mute_acks          # scenario: accept commands but never answer
@@ -241,6 +243,11 @@ class MockGame:
         if type_ == "look_at" and self.roadside is not None:
             self.looked.append((obj["x"], obj["y"], obj.get("turn", 0)))
             return self._ack(cid, rid, street="Mock Street", zone="Mock Area", markers=[])
+        if type_ == "set_protection" and self.protection is not None:
+            if not isinstance(obj.get("on"), bool):
+                return self._nack(cid, rid, "invalid_protection", "on must be true or false")
+            self.protection = obj["on"]
+            return self._ack(cid, rid, protection=self.protection)
         if type_ == "set_route":
             return self._set_route(cid, rid, obj, legacy=False)
         if type_ == "set_waypoints":
@@ -452,7 +459,8 @@ class MockGame:
                 "pos": {"x": round(self.pos[0], 1), "y": round(self.pos[1], 1), "z": round(self.pos[2], 1)},
                 "speed_mps": self.speed_mps if (self.nav == "driving" and self.autopilot) else 0,
                 "current": cur, "queue": self._queue_json(), "style": 0.15, "gps_follow": self.gps_follow,
-                "pulling_over": self.pulling is not None}
+                "pulling_over": self.pulling is not None, "protection": bool(self.protection),
+                "protected": bool(self.protection) and self.autopilot}
 
     def _ack(self, cid, rid, **extra):
         if self.mute_acks:

@@ -82,7 +82,7 @@ namespace GTA5AutoPilot
         private DriveProfile Profile => DriveProfile.All[_profileIndex];
         private readonly ArrivalWatch _near = new ArrivalWatch();
         private readonly Protection _protection = new Protection();
-        private readonly bool _protect;     // from GTA5AutoPilot.ini, for test drives
+        private bool _protect;      // for test drives: from GTA5AutoPilot.ini, or what the assistant asked for since
         private readonly RoadFinder _roads = new RoadFinder();
         private bool _atLight;
         private bool _queued;
@@ -208,7 +208,9 @@ namespace GTA5AutoPilot
             }
 
             Ped self = Game.Player.Character;
-            _protection.Update(_protect && _autoPilotEnabled, _clockMs, self, self?.CurrentVehicle);
+            Vehicle own = self?.CurrentVehicle;
+            if (_protection.Update(_protect && _autoPilotEnabled, _clockMs, self, own) && own.HasDamageDecals)
+                Repair(own, "protected");
 
             if (_clockMs < _lookUntil) TurnCamera(self);
 
@@ -1305,6 +1307,17 @@ namespace GTA5AutoPilot
                     return;
                 }
 
+                case "set_protection":
+                    if (obj["on"]?.Type != JTokenType.Boolean)
+                    {
+                        Reply(clientId, id, "invalid_protection", "on must be true or false");
+                        return;
+                    }
+                    _protect = obj["on"].Value<bool>();
+                    WriteLog("protection for test drives: " + (_protect ? "on" : "off"));
+                    ReplyOk(clientId, id, new JObject { ["protection"] = _protect });
+                    return;
+
                 case "set_route":
                     HandleSetRoute(clientId, id, obj, false);
                     return;
@@ -1621,6 +1634,7 @@ namespace GTA5AutoPilot
                 ["clock_ms"] = _clockMs,
                 ["nav"] = NavName(_waypointManager.State),
                 ["autopilot"] = _autoPilotEnabled,
+                ["protection"] = _protect,
                 ["protected"] = _protection.On,
                 ["braking"] = _arrivalStopping,
                 ["mission_id"] = _missionId,

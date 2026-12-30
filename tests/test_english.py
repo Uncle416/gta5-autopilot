@@ -340,12 +340,13 @@ class StartupTests(unittest.TestCase):
                 os.environ.pop(key, None)
             windows.credentials()
             llm.ask_qwen_url()
+            windows.protected()
             collect.wanted()
             vision.start()
             windows.another_key(Mock())
             with patch.object(vision, "launch"):
                 vision.start(Mock())
-        self.assertEqual(len(asked), 6)
+        self.assertEqual(len(asked), 7)
         self.assertIsNone(CHINESE.search(repr(asked) + repr(printed)))
 
     def test_network_errors(self):

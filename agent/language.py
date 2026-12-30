@@ -185,6 +185,13 @@ ENGLISH = {
     "好的，已下发。": "OK, sent to the game.",
     "好的，已追加。": "OK, added.",
     " 当前风格：": " Driving style: ",
+    " 测试保护开着。": " Test protection is on.",
+    "测试保护已开：你和车不会受伤，不会被拉下车，车也不会撞坏，警察不追。只在自动驾驶时有效。":
+        "Test protection is on: you and the car cannot be hurt, nobody can pull you out, the car takes no damage and the police "
+        "leave you alone. Only while the autopilot is driving.",
+    "测试保护已关。": "Test protection is off.",
+    "当前插件还不能这样开关测试保护，请更新插件。": "This version of the plugin cannot switch test protection. Please update it.",
+    "测试保护没有设置成。": "Test protection could not be set. ",
     " 如果车还在走，请直接按小键盘 2 或小数点键停车。": " If the car is still moving, press numpad 2 or the decimal key to stop it.",
     "已停止，行程已清空。": "Stopped. The trip is cleared.",
     "停止指令被拒绝：{error}。请按小键盘 2 停车。": "The stop command was refused: {error}. Please press numpad 2 to stop.",
@@ -378,6 +385,9 @@ ENGLISH = {
     "现在连不上游戏 {address}（游戏没开、mod 没加载或游戏暂停中）。我会在你下指令时再提示。":
         "Cannot reach the game at {address} (not running, mod not loaded, or paused). I will tell you again when you give a command.",
     "已退出。注意：退出不会让车停下，行程仍在游戏里继续。": "Closed. Note: this does not stop the car. The trip goes on in the game.",
+    "测试保护？你和车不会受伤，不会被拉下车，车不会撞坏，警察不追，只在自动驾驶时有效。回车 开启 / N 不开 > ":
+        "Test protection? You and the car cannot be hurt, nobody can pull you out, the car takes no damage and the police leave "
+        "you alone, only while the autopilot is driving. Enter: on / N: off > ",
     "顺便存图？行驶中每 {seconds} 秒最多存一张画面和游戏实测数据，只存本地，用于以后测试看图。回车 存图 / N 不存 > ":
         "Save pictures as well? While driving, at most one picture with the game's measurements every {seconds} seconds, "
         "stored on this PC only, for testing vision later. Enter: save / N: do not save > ",

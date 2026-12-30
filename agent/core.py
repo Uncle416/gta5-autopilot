@@ -49,7 +49,7 @@ class Agent:
     def __init__(self, gazetteer, llm, say, host="127.0.0.1", port=21556, log_path=None,
                  allow_unverified=False, confirm=True, auto_continue=True, dwell_s=3.0,
                  max_auto_retry=1, async_llm=True, reconnect=True, ack_timeout=3.0, game_input=False,
-                 preview_places=False, vision=None, roads=None, lang="zh", survey=None, about=None):
+                 preview_places=False, vision=None, roads=None, lang="zh", survey=None, about=None, protect=None):
         self.lang = lang                # what the user reads; follows the language they write in
         self._lang_fixed = False        # they asked for a language by name, so stop following
         self.vision = vision
@@ -57,6 +57,7 @@ class Agent:
         self.roads = roads or RoadMap()         # where a drive without a destination can stop
         self._roam_number = 0
         self._optional = set()          # stops the agent chose itself; one that cannot be reached is skipped
+        self.protect = protect          # test drives without damage: True, False, or None for what the plugin's settings say
         self.survey = survey            # photographs places nobody has checked; None without pictures
         self._surveying = False         # the current trip visits such places
         self._roam_until = None         # a long random drive: keep adding stops until this time
@@ -221,6 +222,9 @@ class Agent:
         while not client.last_state:        # no heartbeat while the game is paused
             if self._stop.wait(.2) or not client.connected:
                 return
+        with self._lock:                    # after a restart the game has forgotten it
+            if client is self.client and self.protect is not None and (self.protect or client.last_state.get("protection")):
+                self._protection(self.protect)
         while not self._stop.wait(SURVEY_S) and client.connected:
             with self._lock:
                 self.roads.learn(client.last_state)
@@ -425,7 +429,7 @@ class Agent:
             d = Decision("say", text=self.t("好，之后都用中文回答。"))
 
         waiting = self._pending or {}
-        if d.kind in ("say", "failed") or d.kind == "control" and d.action in ("status", "pull_over"):
+        if d.kind in ("say", "failed") or d.kind == "control" and d.action in ("status", "pull_over", "protect", "unprotect"):
             # Small talk or a question in between. What was being arranged stays open, and the user is told so.
             if d.kind == "control":
                 self._control(d.action)
@@ -783,7 +787,11 @@ class Agent:
             state, problem = self._game_state()
             label = STYLES.get((state or {}).get("drive_style"))
             self._say(problem if state is None else self._describe_state(state) + self._mission_drift(state)
-                      + (self.t(" 当前风格：") + self.t(label) if label else ""))
+                      + (self.t(" 当前风格：") + self.t(label) if label else "")
+                      + (self.t(" 测试保护开着。") if (state or {}).get("protection") else ""))
+            return
+        if action in ("protect", "unprotect"):
+            self._protection(action == "protect")
             return
         if action == "stop":
             ack, problem = self._request("stop")
@@ -817,6 +825,16 @@ class Agent:
             self._say(hint + self.t("（当前状态：{nav}）", nav=ack.get("nav")))
         else:
             self._say(self._error(ack))
+
+    def _protection(self, on):
+        ack, problem = self._request("set_protection", on=on)
+        if ack and ack.get("ok"):
+            self.protect = on
+            self._say(self.t("测试保护已开：你和车不会受伤，不会被拉下车，车也不会撞坏，警察不追。只在自动驾驶时有效。" if on else "测试保护已关。"))
+        elif ack and ack.get("error") == "unknown_type":
+            self._say(self.t("当前插件还不能这样开关测试保护，请更新插件。"))
+        else:
+            self._say(self.t("测试保护没有设置成。") + (problem or self._error(ack)))
 
     def _pulling_over(self, ack):
         nav, t = ack.get("nav"), self.t
