@@ -23,6 +23,30 @@ class VisionTest(unittest.TestCase):
         self.assertIn("中断", v.answer("现在画面里有什么"))
         self.assertIn("三", v.answer("现在画面里有什么"))
 
+    def test_measured_surroundings_come_with_rules(self):
+        model = Mock()
+        model.chat.return_value = {"content": "两辆"}
+        v = Vision(model)
+        v.frames.append((time.monotonic(), b"test"))
+        for facts in (None, "游戏实测：两辆车"):
+            v.answer("前面有几辆车", "zh", facts)
+            system, user = model.chat.call_args.args[0]
+            self.assertEqual("游戏实测" in system["content"], bool(facts))
+            self.assertEqual([c["text"] for c in user["content"] if c["type"] == "text"][1:],
+                             [facts, "前面有几辆车"] if facts else ["前面有几辆车"])
+
+    def test_a_question_waits_for_a_look_nobody_needs(self):
+        model = Mock()
+        model.chat.return_value = {"content": "有车"}
+        v = Vision(model)
+        v.frames.append((time.monotonic(), b"test"))
+        v.busy.acquire()
+        threading.Timer(.1, v.busy.release).start()
+        self.assertIn("有车", v.answer("前面有什么"))
+        with patch("agent.vision.PATIENCE", .05), v.busy:
+            self.assertIn("还在处理中", v.answer("前面有什么"))
+        self.assertEqual(model.chat.call_count, 1)
+
     @patch("agent.llm.time.sleep")
     def test_connect_retry_only(self, sleep):
         import ssl

@@ -341,9 +341,9 @@ class Agent:
         with self._lock:
             if not current():
                 return
-            if scene.trigger:
-                self._note(type="look", trigger=scene.trigger, seen=bool(scene.observation),
-                           measured=bool(scene.facts))
+            if scene.trigger or scene.early:
+                self._note(type="look", trigger=scene.trigger or "unused", seen=bool(scene.observation),
+                           measured=bool(scene.facts), early=bool(scene.early))
             if scene.observation:
                 self._scene_memory = scene.observation
             self._apply(decision, text)

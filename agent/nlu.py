@@ -553,6 +553,8 @@ def ask_llm(text, ctx, gazetteer, llm, scene=None):
         tools = tools + [ANSWER_PLAN]
         guide += PLAN_GUIDE
     messages = build_messages(text, ctx, gazetteer, guide)
+    if scene:
+        scene.start_early()
     feedback = None
     for attempt in range(2):
         if feedback:

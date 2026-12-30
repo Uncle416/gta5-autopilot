@@ -102,5 +102,5 @@ class SceneCamera:
     def __init__(self, game):
         self.game = game
 
-    def answer(self, question, lang="zh"):
+    def answer(self, question, lang="zh", facts=None):
         return SEEN + self.game.scene["view" if lang == "zh" else "view_en"]

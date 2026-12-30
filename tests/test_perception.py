@@ -88,7 +88,7 @@ class PlannerTests(unittest.TestCase):
     def test_newer_turn_invalidates_image(self):
         alive=threading.Event()
         alive.set()
-        def image(q):
+        def image(*_):
             alive.clear()
             return "画面答复：有车"
         self.camera.answer.side_effect=image
@@ -107,7 +107,8 @@ class PlannerTests(unittest.TestCase):
     def test_planner_may_answer_without_looking(self):
         self.nav.chat.return_value = call("say", text="下一站是机场。")
         self.assertEqual(self.run_turn("前面有什么安排").text, "下一站是机场。")
-        self.camera.answer.assert_not_called()
+        self.assertEqual(self.run_turn("下一站是哪").text, "下一站是机场。")
+        self.camera.answer.assert_called_once()         # started early for the first one, and then not used
 
     def test_blind_actions_look_first(self):
         for text, reply in (("如果前面堵车就开慢点", call("set_style", drive_style="comfort")),
@@ -233,7 +234,7 @@ class PlannerTests(unittest.TestCase):
         self.nav.chat.side_effect = [call("inspect_scene", focus="车辆"), call("say", text="有车。")]
         a.submit("前面有几辆车")
         self.assertEqual(a.client.note.call_args_list[1].kwargs,
-                         {"type": "look", "trigger": "planner", "seen": True, "measured": False})
+                         {"type": "look", "trigger": "planner", "seen": True, "measured": False, "early": True})
 
     def test_known_destination_is_routed_even_if_planner_wants_to_look(self):
         # 2026-12-24 20:21: "go to the amusement park" was answered with a scene description.
@@ -331,3 +332,86 @@ class PlannerTests(unittest.TestCase):
         self.nav.chat.return_value = call("answer_plan", agree=True)
         self.assertEqual(self.run_turn("听你的").kind, "failed")
         self.assertNotIn("answer_plan", [t["function"]["name"] for t in self.nav.chat.call_args.args[1]])
+
+
+class FasterTests(unittest.TestCase):
+    """The look that starts early, and the answer that needs no second language call."""
+
+    setUp = PlannerTests.setUp
+
+    def scene(self, text, sense=None, **settings):
+        scene = SceneTurn(text, self.ctx, self.gaz, self.nav, self.camera, None, lambda: True, sense)
+        vars(scene).update(settings)
+        return scene
+
+    def ask(self, scene):
+        return interpret(scene.text, self.ctx, self.gaz, self.nav, scene)
+
+    def test_the_look_does_not_wait_for_the_planner(self):
+        looking = threading.Event()
+
+        def picture(question, lang, facts):
+            looking.set()
+            return "画面答复：有一辆货车。"
+
+        def planner(messages, tools):
+            if len(self.nav.chat.call_args_list) == 1:
+                self.assertTrue(looking.wait(5))        # only comes true if both run at the same time
+                return call("inspect_scene", focus="前车")
+            return call("say", text="前面有一辆货车。")
+        self.camera.answer.side_effect, self.nav.chat.side_effect = picture, planner
+        self.assertEqual(self.ask(self.scene("前面有什么")).text, "前面有一辆货车。")
+        self.camera.answer.assert_called_once_with("前面有什么", "zh", None)
+
+    def test_an_unused_look_leaves_no_trace_in_the_talk(self):
+        self.nav.chat.return_value = call("say", text="下一站是机场。")
+        a = Agent(self.gaz, self.nav, lambda s: None, async_llm=False, vision=self.camera)
+        self.addCleanup(a.close)
+        a.client = Mock(connected=True, last_state={"nav": "idle"})
+        a.submit("前面有什么安排")
+        self.assertIsNone(a._scene_memory)
+        self.assertIn({"type": "look", "trigger": "unused", "seen": False, "measured": False, "early": True},
+                      [c.kwargs for c in a.client.note.call_args_list])
+
+    def test_a_look_that_fails_early_is_reported_and_not_repeated(self):
+        self.nav.chat.return_value = call("inspect_scene", focus="")
+        self.camera.answer.return_value = "没有新鲜的游戏画面"
+        self.assertEqual(self.ask(self.scene("前面有什么")).text, "没有新鲜的游戏画面")
+        self.camera.answer.side_effect = RuntimeError("broken")
+        self.assertIn("画面分析失败", self.ask(self.scene("前面有什么")).text)
+        self.assertEqual(self.camera.answer.call_count, 2)
+
+    def test_when_not_to_look_early(self):
+        self.nav.chat.return_value = call("say", text="好。")
+        for text, settings in (("去机场，看情况再去码头", {}), ("你刚才说什么", {}), ("前面有什么", {"head_start": False})):
+            self.ask(self.scene(text, **settings))
+            self.camera.answer.assert_not_called()
+
+    def test_one_answer_saves_the_second_call(self):
+        self.nav.chat.return_value = call("inspect_scene", focus="车辆")
+        self.camera.answer.return_value = "画面答复：前面有 2 辆车，近的是货车。"
+        scene = self.scene("前面有几辆车", lambda: "游戏实测：“前面”：2 辆车", one_answer=True)
+        out = self.ask(scene)
+        self.assertEqual((out.kind, out.source, out.text), ("say", "vision", "前面有 2 辆车，近的是货车。"))
+        self.assertEqual(self.nav.chat.call_count, 1)
+        self.assertIn("2 辆车", self.camera.answer.call_args.args[2])
+        self.assertTrue(scene.observation)
+
+    def test_one_answer_never_promises_and_keeps_to_the_language(self):
+        self.nav.chat.return_value = call("inspect_scene", focus="")
+        self.camera.answer.return_value = "画面答复：前面有行人。我会帮你减速。"
+        self.assertEqual(self.ask(self.scene("前面有什么", one_answer=True)).text, "前面有行人。")
+        self.ctx.lang = "en"
+        self.nav.chat.side_effect = [call("inspect_scene", focus=""), call("say", text="People ahead.")]
+        self.assertEqual(self.ask(self.scene("what is ahead?", one_answer=True)).text, "People ahead.")
+
+    def test_decisions_still_go_through_the_planner(self):
+        for text in ("如果前面堵车就开慢点", "前面堵的话开慢点", "在前面这个加油站停一下"):
+            with self.subTest(text):
+                self.nav.chat.reset_mock()
+                self.nav.chat.side_effect = [call("inspect_scene", focus=""), verdict(False)]
+                out = self.ask(self.scene(text, lambda: "游戏实测：没有车", one_answer=True))
+                self.assertEqual(self.nav.chat.call_count, 2)
+                self.assertIn("没有车", self.nav.chat.call_args.args[0][-1]["content"])
+                self.assertIsNone(self.camera.answer.call_args.args[2])
+                self.assertNotEqual(out.kind, "route")
