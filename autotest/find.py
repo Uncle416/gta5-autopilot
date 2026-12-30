@@ -9,20 +9,13 @@ The answers in tools/scenes/find.json were read off the pictures by eye, because
 with 0 to 1000 across the game picture (without the title bar). Kinds with a box: "clear", and "hard" for a place that
 is tiny, dark or mostly hidden. Without: "trap" (something similar, or the place is near but out of sight) and "none".
 """
-import argparse
-import base64
-import json
-import re
 import statistics
 import sys
-import time
 from dataclasses import dataclass
-from pathlib import Path
 
 from agent.vision import OWN_CAR
 from autotest import sight
 
-ANSWERS = "find.json"       # in sight.SCENES
 WORDING = "找地点"
 COVERED = .1                # with two lines of subtitles the upper one names the destination
 MARGIN = 30                 # a box centre this far outside the labelled box still counts, 0 to 1000
@@ -47,40 +40,15 @@ class Task(sight.Picture):
 
 def load(folder):
     """(tasks, how many are left out because the picture is gone)"""
-    answers = folder / ANSWERS
-    if not answers.exists():
-        return [], 0
-    aspects, tasks, gone = {}, [], 0
-    for item in json.loads(answers.read_text(encoding="utf-8")):
-        drive, _, file = item["image"].partition("/")
-        if drive not in aspects:
-            aspects[drive] = _aspects(folder / drive / "samples.jsonl")
-        path = folder / drive / file
-        if file not in aspects[drive] or not path.exists():
-            gone += 1
-            continue
-        # One picture may be asked about twice, so the target is part of the name.
-        tasks.append(Task(f"{item['image']} {item['target']}", path, aspects[drive][file],
-                          {item["target"]: item["kind"]}, target=item["target"], kind=item["kind"], box=item["box"]))
-    return tasks, gone
-
-
-def _aspects(listing):
-    found = {}
-    for line in listing.read_text(encoding="utf-8").splitlines() if listing.exists() else ():
-        try:
-            sample = json.loads(line)
-        except ValueError:
-            continue                # being written right now
-        found[sample["image"]] = sample["spatial"]["camera"]["aspect"]
-    return found
+    found, gone = sight.by_eye(folder, "find.json")
+    # One picture may be asked about twice, so the target is part of the name.
+    return [Task(f"{item['image']} {item['target']}", path, sample["spatial"]["camera"]["aspect"], {item["target"]: item["kind"]},
+                 target=item["target"], kind=item["kind"], box=item["box"]) for item, path, sample in found], gone
 
 
 def compose(task, wording=WORDING):
     jpg = sight.prepare(task.path.read_bytes(), task.aspect, COVERED)
-    return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": [
-        {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpg).decode("ascii")}},
-        {"type": "text", "text": QUESTION.format(target=task.target)}]}]
+    return sight.ask_about(SYSTEM, jpg, QUESTION.format(target=task.target))
 
 
 # --------------------------------------------------------------------------
@@ -89,11 +57,7 @@ def compose(task, wording=WORDING):
 
 def read(reply):
     """(found, box): "yes", "no", "unsure" or "unreadable", and four numbers or None"""
-    match = re.search(r"\{[\s\S]*\}", reply)
-    try:
-        data = json.loads(match.group()) if match else {}
-    except ValueError:
-        data = {}
+    data = sight.fields(reply)
     found, box = data.get("found"), data.get("box")
     found = found.strip().lower() if isinstance(found, str) else None
     whole = isinstance(box, list) and len(box) == 4 and all(type(n) in (int, float) for n in box)
@@ -105,10 +69,6 @@ def points_at(box, label):
     if not box or max(box) > 1000:          # pixels instead of thousandths would point anywhere
         return False
     return all(label[i] - MARGIN <= (box[i] + box[i + 2]) / 2 <= label[i + 2] + MARGIN for i in (0, 1))
-
-
-def _verdict(value, limit, at_least):
-    return "合格" if (value >= limit if at_least else value <= limit) else "不合格"
 
 
 def _section(tasks, records):
@@ -125,10 +85,10 @@ def _section(tasks, records):
     for title, marks, limit, at_least in (("看得清的地点，找到了", found["clear"], FOUND, True),
                                           ("画面里没有，却说有", alarm, FALSE_ALARM, False),
                                           ("找到的，指对了位置", pointed["clear"], POINTED, True)):
-        verdicts.append(_verdict(sum(marks) / len(marks), limit, at_least) if marks else "没有数据")
+        verdicts.append(sight._verdict(sum(marks) / len(marks), limit, at_least) if marks else "没有数据")
         rows.append(f"| {title} | {sight._rate(marks)} | {'至少' if at_least else '最多'} {limit:.0%} | {verdicts[-1]} |")
     middle = statistics.median(seconds) if seconds else None
-    verdicts.append(_verdict(middle, SECONDS, False) if seconds else "没有数据")
+    verdicts.append(sight._verdict(middle, SECONDS, False) if seconds else "没有数据")
     rows.append(f"| 耗时中位数 | {f'{middle:.1f} 秒' if seconds else '—'} | 最多 {SECONDS} 秒 | {verdicts[-1]} |")
     if len(answered) < len(tasks):
         verdict = f"只有 {len(answered)}/{len(tasks)} 题有回答，先补齐再下结论。"
@@ -173,40 +133,15 @@ def report(tasks, records):
     return "\n".join(lines + mistakes)
 
 
-def overview(tasks, gone):
+def overview(tasks):
     kinds = {kind: sum(t.kind == kind for t in tasks) for kind in ("clear", "hard", "trap", "none")}
     targets = "、".join(f"{target} {sum(t.target == target for t in tasks)}" for target in dict.fromkeys(t.target for t in tasks))
     return (f"{len({t.path for t in tasks})} 张图，{len(tasks)} 题（{targets}）。\n"
-            f"画面里有：看得清 {kinds['clear']}，难 {kinds['hard']}。画面里没有：有相似东西 {kinds['trap']}，普通 {kinds['none']}。"
-            + (f"\n另有 {gone} 题的图片找不到，跳过。" if gone else ""))
+            f"画面里有：看得清 {kinds['clear']}，难 {kinds['hard']}。画面里没有：有相似东西 {kinds['trap']}，普通 {kinds['none']}。")
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--live", action="store_true", help="ask the vision model (needs a key, may cost money)")
-    parser.add_argument("--replies", type=Path, help="grade the replies.jsonl of an earlier run, no calls")
-    parser.add_argument("--model", default="", help="vision models, several with commas (default: QWEN_VISION_MODEL)")
-    parser.add_argument("--out", type=Path, help="report folder (default: tools/logs/find-<time>)")
-    args = parser.parse_args(argv)
-    if args.live and args.replies:
-        parser.error("--live and --replies exclude each other")
-    tasks, gone = load(sight.SCENES)
-    if not tasks:
-        print(f"没有考题：需要 {sight.SCENES / ANSWERS} 和里面写到的图片。")
-        return 1
-    print(overview(tasks, gone))
-    if not (args.live or args.replies):
-        return 0
-    out = args.out or sight.LOGS / time.strftime("find-%Y%m%d-%H%M%S")
-    stopped = {}
-    if args.live:
-        names = [n.strip() for n in args.model.split(",") if n.strip()]
-        asked = sight.ask_live(tasks, [WORDING], names, out, compose)
-        if not asked:
-            return 1
-        args.replies, stopped = asked
-    records = sight.read_replies(args.replies)
-    return sight.finish(report(tasks, records), stopped, records, out)
+    return sight.exam(argv, __doc__, "find", load, overview, report, compose, [WORDING])
 
 
 if __name__ == "__main__":

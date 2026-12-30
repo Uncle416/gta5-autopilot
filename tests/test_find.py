@@ -51,6 +51,18 @@ class FakeModel:
         return {"content": reply if isinstance(reply, str) else json.dumps(reply)}
 
 
+def run_exam(module, folder, reply, calls, *more, typed="YES", prepare=lambda jpg, aspect, covered: jpg):
+    """(exit code, report, what was printed) of an exam on made-up pictures and a made-up model"""
+    text = io.StringIO()
+    with patch.object(sight, "SCENES", folder / "scenes"), patch.object(sight, "image_library"), \
+            patch.object(sight, "prepare", prepare), patch.object(sight, "WORKERS", 1), \
+            patch.object(sight, "connect", lambda: lambda name=None: FakeModel(reply, calls)), \
+            patch("builtins.input", lambda prompt: typed), contextlib.redirect_stdout(text):
+        code = module.main([*(["--live"] if reply else []), "--out", str(folder / "out"), *more])
+    file = folder / "out" / "report.md"
+    return code, file.read_text(encoding="utf-8") if file.exists() else "", text.getvalue()
+
+
 class Run(unittest.TestCase):
     """Ten pictures with a petrol station, ten without, one of the first ten also asked about a gun shop."""
 
@@ -76,14 +88,7 @@ class Run(unittest.TestCase):
         def prepare(jpg, aspect, covered):
             self.sizes.append((aspect, covered))
             return jpg
-        text = io.StringIO()
-        with patch.object(sight, "SCENES", self.folder / "scenes"), patch.object(sight, "image_library"), \
-                patch.object(sight, "prepare", prepare), patch.object(sight, "WORKERS", 1), \
-                patch.object(sight, "connect", lambda: lambda name=None: FakeModel(reply, self.calls)), \
-                patch("builtins.input", lambda prompt: typed), contextlib.redirect_stdout(text):
-            code = find.main([*(["--live"] if reply else []), "--out", str(self.folder / "out"), *more])
-        file = self.folder / "out" / "report.md"
-        return code, file.read_text(encoding="utf-8") if file.exists() else "", text.getvalue()
+        return run_exam(find, self.folder, reply, self.calls, *more, typed=typed, prepare=prepare)
 
     def perfect(self, question, call):
         return RIGHT if "加油站" in question and call <= 10 else NOTHING

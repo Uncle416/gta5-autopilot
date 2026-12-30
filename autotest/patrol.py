@@ -266,13 +266,8 @@ def add_pictures(stops, folder):
     for stop in stops:
         listing = folder / stop.drive / "samples.jsonl"
         if stop.drive not in samples:
-            samples[stop.drive] = []
-            for line in listing.read_text(encoding="utf-8").splitlines() if listing.exists() else ():
-                try:
-                    sample = json.loads(line)
-                except ValueError:
-                    continue            # half a line, written when the program was closed
-                samples[stop.drive].append((datetime.strptime(sample["time"], "%Y-%m-%dT%H:%M:%S%z").timestamp(), sample))
+            samples[stop.drive] = [(datetime.strptime(s["time"], "%Y-%m-%dT%H:%M:%S%z").timestamp(), s)
+                                   for s in sight.samples(listing)]
         # Giving up ends with the car being put on another road, and that picture must not get in.
         taken = [s for t, s in samples[stop.drive] if stop.start + 3 <= t <= stop.end - 1
                  and math.dist(_xy(s["spatial"]["ego"]), stop.at) <= SAME_M and (folder / stop.drive / s["image"]).exists()]

@@ -181,6 +181,15 @@ def _place(pos):
     return "城外" if pos["y"] > 1000 else None
 
 
+def samples(listing):
+    """What was measured with each picture of one drive."""
+    for line in listing.read_text(encoding="utf-8").splitlines() if listing.exists() else ():
+        try:
+            yield json.loads(line)
+        except ValueError:
+            continue                # half a line: being written right now, or the program was closed
+
+
 def load(folder):
     """(usable pictures, number of saved pictures)
 
@@ -191,11 +200,7 @@ def load(folder):
     for listing in sorted(folder.glob("*/samples.jsonl")):
         notes = listing.with_name("skip.json")
         skip = json.loads(notes.read_text(encoding="utf-8")) if notes.exists() else {}
-        for line in listing.read_text(encoding="utf-8").splitlines():
-            try:
-                sample = json.loads(line)
-            except ValueError:
-                continue            # being written right now
+        for sample in samples(listing):
             path = listing.parent / sample["image"]
             saved += 1
             answers = truth(sample) if path.exists() else {}
@@ -205,6 +210,23 @@ def load(folder):
                                         sample["spatial"]["camera"]["aspect"], answers,
                                         place=_place(sample["spatial"]["ego"]["pos"])))
     return pictures, saved
+
+
+def by_eye(folder, file):
+    """([(item, path, sample)], number of pictures that are gone) for a list of answers read off the pictures."""
+    if not (folder / file).exists():
+        return [], 0
+    drives, found, gone = {}, [], 0
+    for item in json.loads((folder / file).read_text(encoding="utf-8")):
+        drive, _, name = item["image"].partition("/")
+        if drive not in drives:
+            drives[drive] = {s["image"]: s for s in samples(folder / drive / "samples.jsonl")}
+        path = folder / drive / name
+        if name in drives[drive] and path.exists():
+            found.append((item, path, drives[drive][name]))
+        else:
+            gone += 1
+    return found, gone
 
 
 def positive(answer):
@@ -276,6 +298,12 @@ def prepare(jpg, aspect, covered=COVERED):
     return data.tobytes()
 
 
+def ask_about(system, jpg, question):
+    return [{"role": "system", "content": system}, {"role": "user", "content": [
+        {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpg).decode("ascii")}},
+        {"type": "text", "text": question}]}]
+
+
 def messages(keys, jpg, wording="short"):
     lines = []
     for key in keys:
@@ -284,9 +312,7 @@ def messages(keys, jpg, wording="short"):
                            for option, meaning in [*options(wording, key).items(), ("unsure", "看不清")])
         lines.append(f"{key}：{question}（{choices}）")
     form = ", ".join(f'"{key}": "…"' for key in keys)
-    return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": [
-        {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpg).decode("ascii")}},
-        {"type": "text", "text": "\n".join(lines) + f"\n按这个格式回答，… 换成选项的英文：{{{form}}}"}]}]
+    return ask_about(SYSTEM, jpg, "\n".join(lines) + f"\n按这个格式回答，… 换成选项的英文：{{{form}}}")
 
 
 def connect():
@@ -386,6 +412,34 @@ def finish(text, stopped, records, out):
     return 0 if any(r["reply"] is not None for by_name in records.values() for r in by_name.values()) else 1
 
 
+def exam(argv, doc, name, load, overview, report, compose, wordings):
+    """The command line of an exam whose answers were read off the pictures. Returns the exit code."""
+    parser = argparse.ArgumentParser(description=doc, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--live", action="store_true", help="ask the vision model (needs a key, may cost money)")
+    parser.add_argument("--replies", type=Path, help="grade the replies.jsonl of an earlier run, no calls")
+    parser.add_argument("--model", default="", help="vision models, several with commas (default: QWEN_VISION_MODEL)")
+    parser.add_argument("--out", type=Path, help=f"report folder (default: tools/logs/{name}-<time>)")
+    args = parser.parse_args(argv)
+    if args.live and args.replies:
+        parser.error("--live and --replies exclude each other")
+    tasks, gone = load(SCENES)
+    if not tasks:
+        print(f"没有考题：需要 {SCENES / name}.json 和里面写到的图片。")
+        return 1
+    print(overview(tasks) + (f"\n另有 {gone} 题的图片找不到，跳过。" if gone else ""))
+    if not (args.live or args.replies):
+        return 0
+    out = args.out or LOGS / time.strftime(f"{name}-%Y%m%d-%H%M%S")
+    stopped = {}
+    if args.live:
+        asked = ask_live(tasks, wordings, [n.strip() for n in args.model.split(",") if n.strip()], out, compose)
+        if not asked:
+            return 1
+        args.replies, stopped = asked
+    records = read_replies(args.replies)
+    return finish(report(tasks, records), stopped, records, out)
+
+
 # --------------------------------------------------------------------------
 # Grading
 # --------------------------------------------------------------------------
@@ -402,16 +456,20 @@ def read_replies(path):
     return records
 
 
+def fields(reply):
+    """The JSON object in a reply, {} if there is none."""
+    match = re.search(r"\{[\s\S]*\}", reply)
+    try:
+        return json.loads(match.group()) if match else {}
+    except ValueError:
+        return {}
+
+
 def given_answers(record):
     """{question: option, "unreadable" or "outage"}"""
     if record["reply"] is None:
         return dict.fromkeys(record["asked"], "outage")
-    match = re.search(r"\{[\s\S]*\}", record["reply"])
-    try:
-        reply = json.loads(match.group()) if match else {}
-    except ValueError:
-        reply = {}
-    answers = {}
+    reply, answers = fields(record["reply"]), {}
     for key in record["asked"]:
         value = reply.get(key)
         value = value.strip().lower() if isinstance(value, str) else None      # str(None) would be an option
@@ -432,6 +490,10 @@ def _rate(marks):
         return "—"
     low, high = (min(1, max(0, end)) for end in wilson(sum(marks), len(marks)))     # no "-0%" from rounding
     return f"{sum(marks)}/{len(marks)}（{sum(marks) / len(marks):.0%}，区间 {low:.0%}–{high:.0%}）"
+
+
+def _verdict(value, limit, at_least):
+    return "合格" if (value >= limit if at_least else value <= limit) else "不合格"
 
 
 def _say(key, answer):
