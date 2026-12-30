@@ -7,6 +7,7 @@ import ctypes
 import importlib.util
 import statistics
 import threading
+from contextlib import contextmanager
 from ctypes import byref, c_float, c_int, c_uint, c_ulong, c_ulonglong, c_void_p, wintypes
 from pathlib import Path
 
@@ -61,17 +62,20 @@ def _release(stream):
     ctypes.WINFUNCTYPE(c_ulong, c_void_p)(table[2])(stream)
 
 
-def _write(image, width, height, quality):
-    """The image scaled to this size, as a JPEG."""
+def _write(image, width, height, quality, top=0, black=0):
+    """The image scaled to this size, as a JPEG: without its first `top` rows, and with its last `black` rows covered."""
     gdi, shell, jpeg, quality_id = _load()
-    small, pen, stream = c_void_p(), c_void_p(), None
+    small, pen, brush, stream = c_void_p(), c_void_p(), c_void_p(), None
     try:
-        _check(gdi.GdipCreateBitmapFromScan0(width, height, 0, RGB24, None, byref(small)))
+        _check(gdi.GdipCreateBitmapFromScan0(width, height - top, 0, RGB24, None, byref(small)))
         _check(gdi.GdipGetImageGraphicsContext(small, byref(pen)))
         gdi.GdipSetCompositingMode(pen, 1)         # copy, nothing to blend with
         gdi.GdipSetInterpolationMode(pen, BILINEAR)
         gdi.GdipSetPixelOffsetMode(pen, HALF_PIXEL)
-        _check(gdi.GdipDrawImageRectI(pen, image, 0, 0, width, height))
+        _check(gdi.GdipDrawImageRectI(pen, image, 0, -top, width, height))
+        if black:
+            _check(gdi.GdipCreateSolidFill(c_uint(0xFF000000), byref(brush)))
+            _check(gdi.GdipFillRectangleI(pen, brush, 0, height - top - black, width, black))
         value = c_ulong(quality)
         options = _Parameter(1, quality_id, 1, 4, ctypes.addressof(value))
         stream = c_void_p(shell.SHCreateMemStream(None, 0))
@@ -84,6 +88,8 @@ def _write(image, width, height, quality):
             raise OSError("the picture could not be read back")
         return data.raw
     finally:
+        if brush:
+            gdi.GdipDeleteBrush(brush)
         if pen:
             gdi.GdipDeleteGraphics(pen)
         if small:
@@ -108,18 +114,33 @@ def encode(pixels, width, height, pitch, most=(1280, 720), quality=82):
         gdi.GdipDisposeImage(image)
 
 
-def halve(jpg, quality=78):
-    """The JPEG at half its width and height."""
+@contextmanager
+def _opened(jpg):
+    """(image, width, height)"""
     gdi, shell = _load()[:2]
     stream, image, width, height = c_void_p(shell.SHCreateMemStream(jpg, len(jpg))), c_void_p(), c_float(), c_float()
     try:
         _check(gdi.GdipCreateBitmapFromStream(stream, byref(image)))
         _check(gdi.GdipGetImageDimension(image, byref(width), byref(height)))
-        return _write(image, round(width.value / 2), round(height.value / 2), quality)
+        yield image, round(width.value), round(height.value)
     finally:
         if image:
             gdi.GdipDisposeImage(image)
         _release(stream)
+
+
+def halve(jpg, quality=78):
+    """The JPEG at half its width and height."""
+    with _opened(jpg) as (image, width, height):
+        return _write(image, round(width / 2), round(height / 2), quality)
+
+
+def game_only(jpg, aspect, covered, quality=90):
+    """The JPEG without the title bar of the window. The lowest part is covered: subtitles give speed and destination away."""
+    with _opened(jpg) as (image, width, height):
+        top = max(0, round(height - width / aspect))
+        rows = height - top
+        return _write(image, width, height, quality, top, rows - int(rows * (1 - covered)))
 
 
 def game_window(program=GAME):

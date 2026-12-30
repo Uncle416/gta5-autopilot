@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from agent import windows
-from agent.collect import SceneCollector
+from agent.collect import Album, SceneCollector
 from agent.core import GameClient
 from agent.llm import LLMChain
 from agent.spatial import describe
@@ -32,7 +32,7 @@ class CollectorTests(unittest.TestCase):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name) / "scenes"
-        self.collector = SceneCollector(self.vision, lambda: self.client, self.folder, interval=.05)
+        self.collector = SceneCollector(self.vision, lambda: self.client, Album(self.folder), interval=.05)
         self.addCleanup(self.collector.stop)
 
     def wait(self, condition):
@@ -125,14 +125,15 @@ class CollectorTests(unittest.TestCase):
 
 
 class LauncherTests(unittest.TestCase):
-    def launch(self, answer):
+    def launch(self, answer, watch=""):
         with TemporaryDirectory() as tmp, patch.dict("os.environ", {"GTA_VISION_START": "1"}), \
                 patch.object(windows, "TOOLS", Path(tmp)), patch.object(windows, "Agent") as agent, \
                 patch.object(windows, "select_models", return_value=LLMChain([])), \
                 patch("agent.vision.start", return_value=Mock()), patch("builtins.print"), \
-                patch("agent.collect.SceneCollector") as collector, \
-                patch("builtins.input", side_effect=[answer, "退出"]):
-            collector.return_value.start.return_value = collector.return_value
+                patch("agent.collect.SceneCollector") as collector, patch("agent.standing.StandWatch") as self.watch, \
+                patch("builtins.input", side_effect=[answer, watch, "退出"]):
+            for helper in (collector, self.watch):
+                helper.return_value.start.return_value = helper.return_value
             windows.main()
             return agent, collector
 
@@ -141,6 +142,16 @@ class LauncherTests(unittest.TestCase):
         self.assertIs(collector.call_args.args[1](), agent.return_value.client)
         collector.return_value.stop.assert_called_once()
         self.assertFalse(self.launch("n")[1].called)
+
+    def test_pictures_of_stops_are_sent_only_after_yes(self):
+        for typed in ("", "y", "yes", "是"):
+            self.launch("", typed)
+            self.watch.assert_not_called()
+        _, collector = self.launch("", "YES")
+        self.watch.return_value.stop.assert_called_once()
+        self.assertIs(self.watch.call_args.args[2], collector.call_args.args[2])        # one folder, numbered together
+        self.assertTrue(self.launch("n", "YES")[0].called)
+        self.watch.assert_called_once()
 
 
 if __name__ == "__main__":

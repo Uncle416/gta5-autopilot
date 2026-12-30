@@ -92,7 +92,7 @@ class SimGame(MockGame):
                     "velocity": {"x": dx * speed, "y": dy * speed, "z": 0},
                     "screen": {"u": .5, "v": .5} if entry.get("seen", entry["ahead"] > 0) else None}
 
-        return {"clock_ms": self.clock_ms,
+        return {"clock_ms": self.clock_ms, "camera": {"aspect": 16 / 9},
                 "ego": {"pos": dict(zip("xyz", self.pos)), "forward": {"x": 0, "y": 1, "z": 0},
                         "right": {"x": 1, "y": 0, "z": 0}, "speed_mps": scene["speed_mps"]},
                 "vehicles": [item(v) for v in scene["vehicles"]], "peds": [item(p) for p in scene["peds"]]}

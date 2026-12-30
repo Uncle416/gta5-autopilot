@@ -23,7 +23,7 @@ from pathlib import Path
 
 from agent.gazetteer import Gazetteer
 from agent.roam import RoadMap
-from agent.spatial import _relative, _same_level, people
+from agent.spatial import close_ahead
 from autotest import sight
 
 LOGS = Path(__file__).resolve().parent.parent / "tools" / "logs"
@@ -38,7 +38,7 @@ SLOW_MPS, CRAWL_S = 6, 60   # below this speed for this long, without a light or
 AGAIN_M = 60                # findings this close are the same place
 
 CAUSES = {"barrier": "关着的门或栏杆", "obstacle": "顶住墙、护栏、柱子或树", "car": "被别的车或人挡住", "queue": "跟在车流后面",
-          "light": "在等红灯", "unclear": "看不出来"}
+          "light": "在等红灯", "free": "前面是空的", "unclear": "看不出来"}
 NORMAL = ("queue", "light")     # not a fault, only not recognised by the plugin
 UNLISTED = ("barrier", "obstacle")      # the game data does not contain these
 UNSOLVED = ("skipped", "user")
@@ -49,6 +49,7 @@ class Drive:
     name: str
     states: list            # (time, heartbeat)
     events: list            # (time, event of the game)
+    notes: list             # (time, what the assistant wrote down for itself)
 
 
 @dataclass
@@ -100,20 +101,22 @@ class Crawl:
 # --------------------------------------------------------------------------
 
 def read_drive(path):
-    states, events = [], []
+    states, events, notes = [], [], []
     with open(path, encoding="utf-8") as lines:
         for line in lines:
             try:
                 record = json.loads(line)
-                message = json.loads(record["line"]) if record["dir"] == "recv" else None
+                message = json.loads(record["line"]) if record["dir"] in ("recv", "local") else None
             except (ValueError, KeyError, TypeError):
                 continue                # half a line, written when the program was closed
             kind = message.get("type") if isinstance(message, dict) else None
-            if kind == "state":
+            if record.get("dir") == "local":
+                notes.append((record["t"], message))
+            elif kind == "state":
                 states.append((record["t"], message))
             elif kind == "event":
                 events.append((record["t"], message))
-    return Drive(path.stem.removeprefix("agent-"), states, events)
+    return Drive(path.stem.removeprefix("agent-"), states, events, notes)
 
 
 def tells_waiting(drive):
@@ -252,23 +255,6 @@ def loops(drive):
     return found
 
 
-def measured(sample):
-    """What the game lists right in front of the car and beside it."""
-    data = sample["spatial"]
-    ego, near = data["ego"], []
-    for what, items in (("车", data["vehicles"]), ("人", people(data))):
-        for item in items:
-            ahead, right, _ = _relative(ego, item)
-            if not _same_level(ego, item):
-                continue
-            if 2 < ahead <= 12 and abs(right) <= 2:
-                near.append((ahead, f"正前方 {ahead:.0f} 米有{what}"))
-            elif what == "车" and abs(ahead) <= 5 and abs(right) <= 3.5:
-                near.append((abs(right) + 100, f"{'右' if right > 0 else '左'}侧 {abs(right):.0f} 米有车"))
-    words = list(dict.fromkeys(text for _, text in sorted(near)[:3]))
-    return "，".join(words) or "正前方 12 米内没有车和人"
-
-
 def crawls(drive):
     """Stretches on which the car never stood and never went faster than SLOW_MPS.
 
@@ -308,7 +294,7 @@ def add_pictures(stops, folder):
             continue
         sample = max(enumerate(taken), key=lambda s: (_looks_ahead(s[1]), s[0]))[1]
         stop.picture = f"{stop.drive}/{sample['image']}"
-        stop.facts = measured(sample)
+        stop.facts = close_ahead(sample["spatial"])
         stop.cause, stop.note = causes.get(stop.picture, (None, ""))
 
 
@@ -346,6 +332,11 @@ p{margin:0 0 12px;max-width:46em}.soft{color:var(--soft)}a{color:inherit}
 .scroll{overflow-x:auto}table{border-collapse:collapse;font-size:14px;min-width:100%;background:var(--card)}th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--soft);font-weight:500}.n{text-align:right;font-variant-numeric:tabular-nums}
 text{fill:var(--ink);font-size:13px;font-weight:600;paint-order:stroke;stroke:var(--card);stroke-width:3px}svg a:hover circle{fill-opacity:.75}
 """
+
+
+def head(title, line=""):
+    return ("<!DOCTYPE html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+            f"<title>{title}</title><style>{STYLE}</style><main><h1>{title}</h1>" + (f"<p class=soft>{line}</p>" if line else ""))
 
 
 def _text(value):
@@ -421,7 +412,7 @@ def _map(drives, stops, circles, gaz):
     return f"<div class=map>{''.join(parts)}</svg>{legend}</div></div>"
 
 
-def _finding(number, stop, folder, gaz):
+def _finding(number, stop, folder, gaz, more=()):
     picture = base64.b64encode((folder / stop.picture).read_bytes()).decode("ascii")
     steps = Counter({"replan": "重新规划", "reverse": "倒车", "gate": "穿栏杆"}.get(e.get("action")) or
                     {"stuck": "判定卡住"}.get(e["event"]) or ("重发指令" if e.get("reason") == "standing" else None)
@@ -429,7 +420,7 @@ def _finding(number, stop, folder, gaz):
     done = "，".join(f"{name} {count} 次" for name, count in steps.items() if name) or "没有动作"
     seen = _text(CAUSES[stop.cause] + (f"：{stop.note}" if stop.note else "")) if stop.cause else "还没看"
     rows = (("地点", f"{_text(_where(stop.at, gaz))}（{stop.at[0]:.0f}, {stop.at[1]:.0f}）"),
-            ("要去", f"{_text(stop.goal)}，还有 {stop.goal_m:.0f} 米"), ("实测", _text(stop.facts)), ("看图", seen),
+            ("要去", f"{_text(stop.goal)}，还有 {stop.goal_m:.0f} 米"), ("实测", _text(stop.facts)), ("看图", seen), *more,
             ("插件", _text(done)), ("结果", _text(ending(stop)[1])))
     return (f"<article class=find id=f{number}><img src='data:image/jpeg;base64,{picture}' alt='{number} 号停车时的画面' loading=lazy>"
             f"<div><h3>{number}. {_clock(stop.start)}，停了 {_span(stop.seconds)}</h3>"
@@ -474,10 +465,7 @@ def report(drives, left_out, stops, circles, slow, folder, gaz):
     tiles = ((f"{seconds / 3600:.1f} 小时", "自动驾驶"), (f"{metres / 1000:.0f} 公里", "里程"), (f"{counts['arrived']} 站", "到达"),
              (f"{counts['skipped']} 站", "放弃"), (f"{len(stops)} 次", "异常停车"),
              (f"{lost / 60:.0f} 分钟", f"停掉了（{lost / max(seconds, 1):.1%}）"))
-    page = ["<!DOCTYPE html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
-            f"<title>GTA5 自动驾驶巡检报告</title><style>{STYLE}</style><main><h1>GTA5 自动驾驶巡检报告</h1>"
-            f"<p class=soft>{_clock(drives[0].states[0][0])} 到 {_clock(drives[-1].states[-1][0])} 的驾驶日志和存图</p>" if drives else
-            f"<!DOCTYPE html><meta charset=utf-8><title>GTA5 自动驾驶巡检报告</title><style>{STYLE}</style><main><h1>GTA5 自动驾驶巡检报告</h1>"]
+    page = [head("GTA5 自动驾驶巡检报告", f"{_clock(drives[0].states[0][0])} 到 {_clock(drives[-1].states[-1][0])} 的驾驶日志和存图" if drives else "")]
     page.append("<div class=tiles>" + "".join(f"<div class=tile><b>{a}</b><span>{b}</span></div>" for a, b in tiles) + "</div>")
     page += [f"<p>{_text(line)}</p>" for line in summary(stops, circles, slow, seconds, metres)[1:]]
     page += ["<h2>出问题的地方</h2>", _map(drives, stops, circles, gaz)]

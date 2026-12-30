@@ -182,24 +182,30 @@ def main():
         with report.open('a', encoding='utf-8') as f:
             print(time.strftime('%H:%M:%S'), provider.name, provider.model, status, file=f)
 
-    vision, save_scenes, collector = None, False, None
+    vision, save_scenes, watch_stops, collector, watch = None, False, False, None, None
     if os.getenv("GTA_VISION_START") == "1":
-        from .collect import FOLDER, SceneCollector, wanted
+        from . import standing
+        from .collect import FOLDER, Album, SceneCollector, wanted
         from .survey import Survey
         from .vision import start
         metrics = folder / ('vision-' + stamp + '.jsonl')
         vision = start(chain.qwen, metrics)
         if vision:
             print(t("视觉统计日志"), metrics)
-            save_scenes = wanted()
+            save_scenes, watch_stops = wanted(), standing.wanted()
     chain.on_attempt = attempt
     agent = Agent(gaz, chain if chain.providers else None, lambda s: print('\n' + t('导航> ') + s, flush=True),
                   log_path=str(folder / ('agent-' + stamp + '.jsonl')),
                   confirm=True, reconnect=True, dwell_s=4, game_input=True, preview_places=True, vision=vision,
                   roads=from_logs(folder), lang=lang, survey=Survey(vision, FOLDER / stamp / "places") if vision else None)
-    if save_scenes:
-        collector = SceneCollector(vision, lambda: agent.client, FOLDER / stamp).start()
-        print(t("行驶时会自动存图，位置"), collector.folder)
+    if vision:
+        album = Album(FOLDER / stamp)
+        if save_scenes:
+            collector = SceneCollector(vision, lambda: agent.client, album).start()
+        if watch_stops:
+            watch = standing.StandWatch(vision, lambda: agent.client, album).start()
+        if collector or watch:
+            print(t("行驶时会自动存图，位置"), album.folder)
     try:
         if agent.connect():
             record('TCP connected')
@@ -226,6 +232,9 @@ def main():
         if collector:
             collector.stop()
             print(t("本次存了 {count} 张画面。", count=collector.saved))
+        if watch:
+            watch.stop()
+            print(t("停车时看了 {count} 次图，回答在会话日志里。", count=watch.asked))
         if vision:
             vision.stop.set()
             vision.model.session.close()

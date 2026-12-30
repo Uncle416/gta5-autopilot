@@ -168,6 +168,13 @@ class Vision:
                 self.busy.release()
 
 
+def ask_about(system, jpg, question):
+    """The messages for a question about one picture."""
+    return [{"role": "system", "content": system}, {"role": "user", "content": [
+        {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpg).decode("ascii")}},
+        {"type": "text", "text": question}]}]
+
+
 def vision_model(base_url, key, model=None):
     # 2026-12-26, 120 pictures: far better than qwen3-vl-plus at the car ahead, half a second slower (docs/VISION.md).
     model = model or os.getenv("QWEN_VISION_MODEL") or "qwen4-max"

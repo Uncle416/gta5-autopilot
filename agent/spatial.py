@@ -96,6 +96,22 @@ def describe(data):
     return "\n".join(lines)
 
 
+def close_ahead(data):
+    """In a few words: what the game lists right in front of our car and beside it."""
+    ego, near = data["ego"], []
+    for what, items in (("车", data["vehicles"]), ("人", people(data))):
+        for item in items:
+            ahead, right, _ = _relative(ego, item)
+            if not _same_level(ego, item):
+                continue
+            if 2 < ahead <= 12 and abs(right) <= 2:
+                near.append((ahead, f"正前方 {ahead:.0f} 米有{what}"))
+            elif what == "车" and abs(ahead) <= 5 and abs(right) <= 3.5:
+                near.append((abs(right) + 100, f"{'右' if right > 0 else '左'}侧 {abs(right):.0f} 米有车"))
+    words = list(dict.fromkeys(text for _, text in sorted(near)[:3]))
+    return "，".join(words) or "正前方 12 米内没有车和人"
+
+
 def snapshot(client, timeout=4):
     ack = client.request("get_spatial", timeout=timeout)
     if ack.get("error") == "rate_limit":        # someone else just asked; the plugin allows one per 500 ms

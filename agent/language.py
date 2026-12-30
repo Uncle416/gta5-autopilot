@@ -381,6 +381,15 @@ ENGLISH = {
     "顺便存图？行驶中每 {seconds} 秒最多存一张画面和游戏实测数据，只存本地，用于以后测试看图。回车 存图 / N 不存 > ":
         "Save pictures as well? While driving, at most one picture with the game's measurements every {seconds} seconds, "
         "stored on this PC only, for testing vision later. Enter: save / N: do not save > ",
+    "停车时看图做对照？车停住 {still} 秒时，自动把 1 张截图和测到的周围车辆、行人发给百炼，问它车为什么停。"
+    "回答只写进日志，不影响开车。每小时约 {count} 张，可能计费。输入 YES 开启，回车跳过 > ":
+        "Look at the screen when the car stands, as a test? After {still} seconds, one picture and the measured cars and people "
+        "nearby go to Alibaba Model Studio (Qwen), with the question why the car is standing. The answer is only written to the "
+        "log and does not affect the driving. About {count} pictures an hour. This may cost money. Type YES to turn it on, "
+        "or press Enter to skip > ",
+    "停车时看了 {count} 次图，回答在会话日志里。": "Looked at {count} stop{s}. The answers are in the session log.",
+    "百炼连续拒绝了停车看图的请求，本次不再看。其他功能照常。":
+        "Alibaba Model Studio kept refusing the pictures of the stops, so there are no more this time. Everything else goes on.",
     "存图失败，本次不再存图：{error}": "Could not save a picture, so no more are saved this time: {error}",
     "千问（百炼）地域 [回车 新加坡 / B 北京] > ": "Qwen (Alibaba Model Studio) region [Enter: Singapore / B: Beijing] > ",
     "请直接回车选新加坡，或输入 B 选北京。": "Press Enter for Singapore or type B for Beijing.",

@@ -152,7 +152,7 @@ API keys are read from environment variables only. Never commit them.
 | `agent/` | Navigation agent: place database, LLM client, intent parsing, dialogue and execution, CLI, coordinate capture, evaluation |
 | `tools/` | Protocol client, Windows smoke test, mock game server |
 | `tests/` | Protocol and agent unit / integration tests |
-| `autotest/` | A [test agent](AUTOTEST.md) that talks to the assistant in place of a person, and the picture tests (`python -m autotest.sight`, `autotest.find`, `autotest.why`; `autotest.speed` compares faster ways to answer), and a report on what went wrong on past drives (`python -m autotest.patrol`) |
+| `autotest/` | A [test agent](AUTOTEST.md) that talks to the assistant in place of a person, and the picture tests (`python -m autotest.sight`, `autotest.find`, `autotest.why`; `autotest.speed` compares faster ways to answer), a report on what went wrong on past drives (`python -m autotest.patrol`), and a check of what the vision model said while the car stood (`python -m autotest.shadow`) |
 | `docs/` | Protocol spec, agent behaviour, Windows acceptance checklist (in Chinese) |
 | `nlu_sidecar/` | Legacy external NLU, to be removed once `agent/` is verified |
 

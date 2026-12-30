@@ -22,6 +22,7 @@ import ssl
 import time
 import json
 import os
+import re
 import select
 import socket
 import threading
@@ -143,6 +144,15 @@ class Session:
         if self.conn:
             self.conn.close()
             self.conn = None
+
+
+def fields(reply):
+    """The JSON object in a reply, {} if there is none."""
+    match = re.search(r"\{[\s\S]*\}", reply)
+    try:
+        return json.loads(match.group()) if match else {}
+    except ValueError:
+        return {}
 
 
 class Provider:

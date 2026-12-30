@@ -13,7 +13,6 @@
 Only questions that the measurement settles are asked; see docs/VISION.md for what the pictures cannot tell.
 """
 import argparse
-import base64
 import json
 import math
 import re
@@ -27,9 +26,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from agent.llm import LLMError, QWEN_BEIJING, QWEN_SINGAPORE
+from agent import screen
+from agent.llm import LLMError, QWEN_BEIJING, QWEN_SINGAPORE, fields
 from agent.spatial import _relative, _same_level, people
-from agent.vision import OWN_CAR, separate_model, vision_model
+from agent.vision import OWN_CAR, ask_about, separate_model, vision_model
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENES = ROOT / "tools" / "scenes"
@@ -285,23 +285,7 @@ def image_library():
 
 
 def prepare(jpg, aspect, covered=COVERED):
-    """The picture without the title bar, and with the subtitles covered: they give the speed away."""
-    cv2 = image_library()
-    import numpy as np
-    img = cv2.imdecode(np.frombuffer(jpg, dtype=np.uint8), cv2.IMREAD_COLOR)
-    height, width = img.shape[:2]
-    img = img[max(0, round(height - width / aspect)):]
-    img[int(len(img) * (1 - covered)):] = 0
-    ok, data = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 90])
-    if not ok:
-        raise ValueError("JPEG encoding failed")
-    return data.tobytes()
-
-
-def ask_about(system, jpg, question):
-    return [{"role": "system", "content": system}, {"role": "user", "content": [
-        {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpg).decode("ascii")}},
-        {"type": "text", "text": question}]}]
+    return screen.game_only(jpg, aspect, covered)
 
 
 def messages(keys, jpg, wording="short"):
@@ -376,11 +360,6 @@ def ask_all(pictures, ways, new_model, file, compose=_compose):
 
 def ask_live(pictures, wordings, names, out, compose=_compose):
     """Asks only after YES. Returns (replies file, {model: why it stopped early}), or None if nothing was sent."""
-    try:
-        image_library()
-    except ImportError:
-        print("缺少图像库 cv2，请用启动助手的那个 Python 运行。")
-        return None
     new_model = connect()
     if not new_model:
         print("没有密钥，未提问。")
@@ -454,15 +433,6 @@ def read_replies(path):
             continue                # the run was interrupted while writing
         records.setdefault((record.get("wording", "short"), record.get("model")), {})[record["image"]] = record
     return records
-
-
-def fields(reply):
-    """The JSON object in a reply, {} if there is none."""
-    match = re.search(r"\{[\s\S]*\}", reply)
-    try:
-        return json.loads(match.group()) if match else {}
-    except ValueError:
-        return {}
 
 
 def given_answers(record):

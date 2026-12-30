@@ -24,9 +24,51 @@ def wanted():
     return input(question).strip().lower() != "n"
 
 
+class Album:
+    """The pictures of one session, numbered as they come, and samples.jsonl with what was measured with each."""
+    def __init__(self, folder):
+        self.folder, self.count = Path(folder), 0
+        self._lock = threading.Lock()
+
+    def add(self, jpg, entry):
+        """Returns the name of the picture."""
+        with self._lock:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            name = f"{self.count + 1:04d}.jpg"
+            (self.folder / name).write_bytes(jpg)       # first, so every listed picture exists
+            with (self.folder / "samples.jsonl").open("a", encoding="utf-8") as f:
+                print(json.dumps({"image": name, **entry}, ensure_ascii=False), file=f)
+            self.count += 1
+            return name
+
+
+class NoPicture(Exception):
+    """In a word: why there is none."""
+
+
+def photograph(vision, client, state):
+    """(jpg, what the game measured at that moment)"""
+    asked = time.monotonic()
+    try:
+        measured = snapshot(client, timeout=1.0)
+    except (GameConnectionError, NoAck, ValueError):
+        raise NoPicture("no_measurement") from None
+    frame = vision.nearest((asked + time.monotonic()) / 2)
+    if frame is None:
+        raise NoPicture("no_frame")
+    offset, jpg = frame
+    return jpg, {
+        "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "frame_offset_s": round(offset, 3),     # how much later than the measurement the frame was taken
+        # The plugin checks traffic lights only while it drives.
+        "at_light": state.get("at_light") if state.get("autopilot") and state.get("nav") == "driving" else None,
+        **{k: state.get(k) for k in STATE_FIELDS},
+        "spatial": measured}
+
+
 class SceneCollector:
-    def __init__(self, vision, client, folder, interval=INTERVAL_S, limit=LIMIT):
-        self.vision, self.folder = vision, Path(folder)
+    def __init__(self, vision, client, album, interval=INTERVAL_S, limit=LIMIT):
+        self.vision, self.album = vision, album
         self.client = client        # returns the current GameClient or None; it changes after a reconnect
         self.interval, self.limit = interval, limit
         self.saved = 0
@@ -65,29 +107,10 @@ class SceneCollector:
         x, y = state["pos"]["x"], state["pos"]["y"]
         if self._last and time.monotonic() - self._last[0] < 60 and math.dist(self._last[1:], (x, y)) < 15:
             return "same_place"             # a minute at a red light would give the same picture again
-        asked = time.monotonic()
         try:
-            measured = snapshot(client, timeout=1.0)
-        except (GameConnectionError, NoAck, ValueError):
-            return "no_measurement"
-        frame = self.vision.nearest((asked + time.monotonic()) / 2)
-        if frame is None:
-            return "no_frame"
-        offset, jpg = frame
-        self._save(jpg, {
-            "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-            "frame_offset_s": round(offset, 3),     # how much later than the measurement the frame was taken
-            # The plugin checks traffic lights only while it drives.
-            "at_light": state.get("at_light") if state.get("autopilot") and state.get("nav") == "driving" else None,
-            **{k: state.get(k) for k in STATE_FIELDS},
-            "spatial": measured})
+            self.album.add(*photograph(self.vision, client, state))
+        except NoPicture as exc:
+            return str(exc)
+        self.saved += 1
         self._last = (time.monotonic(), x, y)
         return None
-
-    def _save(self, jpg, entry):
-        self.folder.mkdir(parents=True, exist_ok=True)
-        name = f"{self.saved + 1:04d}.jpg"
-        (self.folder / name).write_bytes(jpg)       # first, so every listed picture exists
-        with (self.folder / "samples.jsonl").open("a", encoding="utf-8") as f:
-            print(json.dumps({"image": name, **entry}, ensure_ascii=False), file=f)
-        self.saved += 1
