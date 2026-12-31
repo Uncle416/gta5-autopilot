@@ -44,7 +44,7 @@
     {"id": "hospital_sandy", "name": "桑迪海岸医院", "en": "Sandy Shores Medical Center", "category": "医院", "aliases": ["沙漠医院", "Sandy Shores Hospital", "desert hospital"], "x": 1839, "y": 3672, "z": 34, "verified": true},
     {"id": "hospital_paleto", "name": "佩立托湾医院", "en": "Paleto Bay Care Center", "category": "医院", "aliases": ["帕勒托医院", "Paleto Bay Hospital", "Paleto Hospital"], "x": -247, "y": 6331, "z": 32, "verified": true},
     {"id": "police_mission_row", "name": "米申罗警察局", "en": "Mission Row Police Station", "category": "警察局", "aliases": ["市中心警局", "洛圣都警局", "Mission Row", "downtown police station"], "x": 428, "y": -981, "z": 30, "verified": true},
-    {"id": "police_vespucci", "name": "威斯普奇警察局", "en": "Vespucci Police Station", "category": "警察局", "aliases": ["威斯普奇警局"], "x": -1108, "y": -845, "z": 19, "verified": true},
+    {"id": "police_vespucci", "name": "威斯普奇警察局", "en": "Vespucci Police Station", "category": "警察局", "aliases": ["威斯普奇警局"], "x": -1130, "y": -810, "z": 16, "verified": true},
     {"id": "police_vinewood", "name": "好麦坞警察局", "en": "Vinewood Police Station", "category": "警察局", "aliases": ["好麦坞警局"], "x": 640, "y": 1, "z": 82, "verified": true},
     {"id": "sheriff_sandy", "name": "桑迪海岸警长办公室", "en": "Sandy Shores Sheriff's Office", "category": "警察局", "aliases": ["桑迪警局", "沙漠警局", "Sandy Shores Police Station", "Sandy Shores Sheriff", "desert police station"], "x": 1853, "y": 3686, "z": 34, "verified": true},
     {"id": "sheriff_paleto", "name": "佩立托湾警长办公室", "en": "Paleto Bay Sheriff's Office", "category": "警察局", "aliases": ["帕勒托警局", "Paleto Bay Police Station", "Paleto Bay Sheriff", "Paleto Police Station"], "x": -448, "y": 6012, "z": 31, "verified": true},
