@@ -29,7 +29,7 @@
     {"id": "ulsa", "name": "洛圣都大学", "en": "University of San Andreas", "category": "其他", "aliases": ["大学", "ULSA", "university", "campus"], "x": -1640, "y": 210, "z": 60, "verified": true},
     {"id": "kortz", "name": "科尔茨中心", "en": "Kortz Center", "category": "景点", "aliases": ["Kortz中心", "Kortz Centre", "Kortz"], "x": -2321, "y": 284, "z": 168, "verified": true},
     {"id": "city_hall", "name": "洛圣都市政厅", "en": "Los Santos City Hall", "category": "其他", "aliases": ["市政府", "市政厅", "City Hall"], "x": -558, "y": -154, "z": 37, "verified": true},
-    {"id": "fib", "name": "FIB大楼", "en": "FIB Building", "category": "其他", "aliases": ["FIB", "FIB headquarters"], "x": 100, "y": -745, "z": 45, "verified": true},
+    {"id": "fib", "name": "FIB大楼", "en": "FIB Building", "category": "其他", "aliases": ["FIB", "FIB headquarters"], "x": 62, "y": -734, "z": 44, "verified": true},
     {"id": "unicorn", "name": "香草独角兽", "en": "Vanilla Unicorn", "category": "娱乐", "aliases": ["脱衣舞俱乐部", "strip club"], "x": 127, "y": -1300, "z": 29, "verified": true},
     {"id": "simeon", "name": "豪华汽车经销店", "en": "Premium Deluxe Motorsport", "category": "商店", "aliases": ["西米恩车行", "车行", "Simeon's dealership", "car dealership", "car dealer"], "x": -40, "y": -1100, "z": 26, "verified": true},
     {"id": "wind_farm", "name": "风力发电场", "en": "Wind Farm", "category": "乡村", "aliases": ["风车", "windmills", "wind turbines"], "x": 2300, "y": 1700, "z": 100, "verified": true},
