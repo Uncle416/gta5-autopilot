@@ -213,5 +213,5 @@ def launch(model, metrics=None):
         return None
     vision = Vision(model, metrics)
     threading.Thread(target=vision.capture, args=(component,), daemon=True, name="gta-window").start()
-    print(t("视觉已开启（{model}）。按 Num6 问「前面有什么？」或「看图：刚才发生了什么？」", model=model.model))
+    print(t("视觉已开启（{model}）。在对话窗口里问「前面有什么？」或「看图：刚才发生了什么？」", model=model.model))
     return vision

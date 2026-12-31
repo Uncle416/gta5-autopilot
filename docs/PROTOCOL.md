@@ -5,6 +5,7 @@ Windows 扩展更新于 2026-12-26。
 - register_agent 注册唯一 Num6 客户端，接收 user_input 和 chat_closed。agent_reply 的 phase 可为 confirm、clarify、done 或 notice。
 - register_agent 和 agent_reply 可带 lang（zh 或 en），决定 Num6 窗口和驾驶风格字幕的语言，不带则为 zh。agent_reply 的 text 为空时只切换语言，不显示消息。stop 的 name 原样显示，由助手按用户的语言填写。
 - register_agent 还可带 background（随游戏启动的助手为 true，手动启动的助手来注册时由后者接替）、vision（为 false 时窗口不提示看路况）和 note（第一次打开窗口时显示的提醒，例如还没填密钥）。
+- register_agent 成功的 ack 带 stop_key，是 `GTA5AutoPilot.ini` 里 `[Keys]` 设的备用停车键，比如 F11，助手在提示里用。2.0 的插件不带这一项。
 - set_style 或 set_route 的 drive_style 可选 comfort、standard、sport、wild。单独切换风格不替换队列。非法值返回 invalid_style。
 - 状态里的 protected 为 true 表示本车和玩家此刻无敌、不会被拉下车，通缉也会被清掉。从 2.0 版起默认关闭，`GTA5AutoPilot.ini` 里 `[Testing]` 的 `Protection` 为 true，或收到 set_protection 时才启用。启用后车身不变形、轮子不掉，车刚受保护时有损伤会先修好（repaired 事件，reason 为 protected），并且跟随 autopilot 开关，关闭后恢复游戏默认值，会覆盖其他修改器设的无敌。
 - set_protection 的 on 为 true 或 false，随时开关上面的保护，回执带 protection。只在本次游戏有效，重开游戏后回到 ini 的设置。on 不是布尔值时返回 invalid_protection。状态里的 protection 是这个设置，protected 是此刻是否真的在保护。

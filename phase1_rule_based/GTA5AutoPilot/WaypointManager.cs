@@ -220,12 +220,12 @@ namespace GTA5AutoPilot
             return $"{prefix}-> {CurrentWaypointName} | {dist:F0}m | {TotalCount} left";
         }
 
-        public string GetCurrentPrompt()
+        public string GetCurrentPrompt(string keys, string note = "")
         {
             if (State != NavigateState.Waiting) return "";
             if (_waypoints.Count == 0)
                 return "Navigation complete.";
-            return $"Arrived. Continue to {_waypoints[0].Name}? (Num1=Yes / Num2=No)";
+            return $"Arrived{note}. Next: {_waypoints[0].Name}. {keys}";
         }
     }
 }

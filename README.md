@@ -10,7 +10,7 @@ English | [简体中文](README.zh-CN.md)
 
 ## What is this?
 
-Normally in GTA V you read the map and drive yourself. With this project you press 6 on the number pad, and a small chat window opens in the corner of the screen. Tell it where you want to go, as if you were texting a friend. It repeats the route, you say "ok", and the car sets off. If you change your mind on the way, just say so.
+Normally in GTA V you read the map and drive yourself. With this project you press F9, and a small chat window opens in the corner of the screen. Tell it where you want to go, as if you were texting a friend. It repeats the route, you say "ok", and the car sets off. If you change your mind on the way, just say so.
 
 Three parts work together:
 
@@ -84,25 +84,27 @@ You do not have to install Python. It comes with the download.
 **Steps:**
 
 1. Install the two tools that let GTA V load plugins: [Script Hook V](https://www.dev-c.com/gtav/scripthookv/) and [Script Hook V .NET Enhanced v3](https://github.com/Chiheb-Bacha/ScriptHookVDotNetEnhanced/releases). If you use other script mods, you probably have them already.
-2. Download `GTA5AutoPilot-v2.0.zip` from the [download page](https://github.com/Uncle416/gta5-autopilot/releases). Right-click it, tick "Unblock" under Properties if it is there, and unpack it.
+2. Download `GTA5AutoPilot-v2.0.1.zip` from the [download page](https://github.com/Uncle416/gta5-autopilot/releases). Right-click it, tick "Unblock" under Properties if it is there, and unpack it.
 3. Close the game, then drag the two folders `scripts` and `GTA5AutoPilot` into your game folder.
 4. Open `scripts\GTA5AutoPilot.ini` in the game folder with Notepad, paste your key after `DeepSeekKey =`, and save. You do this only once.
 5. Start the game in Story Mode, and turn off pausing when the window loses focus in the settings. The assistant starts by itself in the background.
-6. Get into a car, press 6 on the number pad, type "go to the casino", then "ok".
+6. Get into a car, press F9, type "go to the casino", then "ok".
 
 To let it look at the game screen, enter a Qwen key as `QwenKey` in the same file and set `Vision` to `true`. It is off unless you turn it on. See [docs/VISION.md](docs/VISION.md) (Chinese).
 
 ## Keys
 
-All on the number pad:
+**F9 opens the chat window and F11 stops the car.** Those two are all you need, because everything else can be typed into the chat window. The number pad has more keys, with Num Lock on:
 
 | Key | What it does |
 | --- | --- |
-| 6 | Open the chat window |
+| F9, or 6 on the number pad | Open the chat window |
+| F11, or 2 on the number pad | Stop at once and end the trip |
 | 0 | Turn the autopilot on or off, for example to drive yourself for a while |
-| 2 | Stop at once and end the trip |
 | 4 / 5 | Drive more calmly / more boldly, four levels |
 | Decimal point | Emergency stop |
+
+If another mod uses F9 or F11, choose other keys under `[Keys]` in `GTA5AutoPilot.ini` in the `scripts` folder. While you are typing in the chat window, press Esc before you use the other keys.
 
 You and the car can be hurt, and the police chase you as usual. For long test drives nobody watches, you can say "turn on protection", which lasts until you close the game, or set it for good in `GTA5AutoPilot.ini` in the `scripts` folder. While the autopilot is driving, you and the car then take no damage, nobody can pull you out and the police leave you alone.
 

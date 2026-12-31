@@ -54,7 +54,7 @@ The assistant now uses qwen4-max. The gain on the car ahead is far beyond chance
 
 Build the current plugin for Story Mode using [the Windows instructions](TECHNICAL.zh-CN.md#构建-开发者). Disable pausing on focus loss. Run **Start-Navigation.cmd** or **python -m agent.windows** from this repository with Python 3.9+. Skip both keys for offline keyword mode. Configured providers run a potentially billable startup check. Keys entered at the prompts last for the session. The Qwen key is asked for once and also used for vision; if Qwen rejects it, you can type another one at once.
 
-Press **Num6** to open the conversation. Confirm a proposed route or style before execution. Esc dismisses an unconfirmed change. Tab switches between Chinese and English input. After you click back into the game, the window closes by itself within seconds and keeps what you had typed; while it is still open, Num6 gives it the keyboard again. For local test stops, park at two road locations and run `python tools/smoke_test.py capture A` and `python tools/smoke_test.py capture B` respectively, then restart the assistant. Local captures and logs are excluded from Git.
+Press **F9** or **Num6** to open the conversation. Confirm a proposed route or style before execution. Esc dismisses an unconfirmed change. Tab switches between Chinese and English input. After you click back into the game, the window closes by itself within seconds and keeps what you had typed; while it is still open, the same key gives it the keyboard again. For local test stops, park at two road locations and run `python tools/smoke_test.py capture A` and `python tools/smoke_test.py capture B` respectively, then restart the assistant. Local captures and logs are excluded from Git.
 
 The installed package needs no terminal. The game folder then holds `GTA5AutoPilot`, with its own Python and the assistant. About 2 seconds into the game the plugin starts `python -m agent.background` without a window. The assistant reads the key from `scripts/GTA5AutoPilot.ini` itself, so it is on no command line and in no log. The plugin holds its standard input: when the game ends, crashes or reloads its scripts, the pipe closes and the assistant ends. An assistant started by hand, such as `Start-Vision-English.cmd`, takes over from it. With `Vision = true` and a Qwen key in the ini file it can also look at the screen. Scaling and JPEG come from GDI+ in Windows (`agent/screen.py`), so numpy and OpenCV are not needed. Its logs are in `%LOCALAPPDATA%\GTA5AutoPilot\logs`, the last 30 sessions.
 
@@ -179,10 +179,10 @@ API keys are read from environment variables only. Never commit them.
 | --- | --- |
 | Num0 | Toggle autopilot |
 | Num1 | Continue to the next stop |
-| Num2 | Stop navigation |
+| **F11** or Num2 | Stop navigation |
 | Num3 | Hold to show the waypoint queue |
 | Num4 / Num5 | Driving style down / up (comfort → standard → sport → wild) |
-| Num6 | Navigation chat with the Windows agent |
+| **F9** or Num6 | Navigation chat with the Windows agent |
 | Decimal (.) | Emergency stop |
 
 Known limitations: GTA V keeps only one map marker at a time, so waypoints are added one by one; lane choice and detours are decided by the game's AI and cannot be controlled precisely.
