@@ -102,6 +102,23 @@ class KeyboardTests(unittest.TestCase):
         self.assertEqual(self.next_action()['phase'], 'done')
         self.assertIsNone(self.agent._pending)
 
+    def test_on_foot_the_confirmed_trip_survives_closing_the_window(self):
+        self.propose()
+        self.keyboard('好')
+        route = self.next_action()
+        self.send(type='ack', id=route['id'], ok=False, error='no_vehicle')
+        reply = self.next_action()
+        self.assertEqual(reply['phase'], 'confirm')
+        self.assertIn('上车后回复「确认」', reply['text'])
+        self.send(type='event', event='chat_closed')        # to get into the car
+        self.keyboard('确认')
+        again = self.next_action()
+        self.assertEqual((again['type'], again['stops']), ('set_route', route['stops']))
+        self.send(type='ack', id=again['id'], ok=True, nav='driving')
+        self.assertEqual(self.next_action()['phase'], 'done')
+        self.assertIsNone(self.agent._pending)
+        self.assertEqual(self.model.chat.call_count, 1)
+
     def test_question_stays_open(self):
         self.send(type='ack', id='num6', ok=True)
         self.model.chat.return_value['tool_calls'][0]['function'] = {

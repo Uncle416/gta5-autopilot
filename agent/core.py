@@ -765,7 +765,7 @@ class Agent:
         if not ack.get("ok"):
             err = ack.get("error")
             if err in ("no_vehicle", "player_dead"):
-                self._pending = {"kind": "confirm", "plan": plan}
+                self._pending = {"kind": "confirm", "plan": plan, "agreed": True}
                 self._say(self._error(ack) + self.t(" 行程没有改动。上车后回复「确认」，我再下发。"))
             else:
                 self._pending = None
@@ -1005,8 +1005,11 @@ class Agent:
         elif client is self._input_client and name == "chat_closed":
             if self._from_game:
                 self._epoch += 1
-                self._pending = None
-                self._scope = ""
+                # Closing drops a change nobody agreed to. One that only waits for a car stays: to get into the car, the
+                # player has to close the window first.
+                if not (self._pending or {}).get("agreed"):
+                    self._pending = None
+                    self._scope = ""
                 self._from_game = False
         elif client is self._input_client:
             text = ev.get("text")

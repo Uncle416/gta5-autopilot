@@ -225,7 +225,7 @@ namespace GTA5AutoPilot
             if (State != NavigateState.Waiting) return "";
             if (_waypoints.Count == 0)
                 return "Navigation complete.";
-            return $"Arrived{note}. Next: {_waypoints[0].Name}. {keys}";
+            return $"Arrived{note}. Next: {_waypoints[0].Name}~n~{keys}";
         }
     }
 }

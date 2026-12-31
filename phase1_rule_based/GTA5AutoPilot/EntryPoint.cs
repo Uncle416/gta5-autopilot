@@ -124,7 +124,7 @@ namespace GTA5AutoPilot
             string version = GetType().Assembly.GetName().Version.ToString(3);
             WriteLog("GTA5AutoPilot " + version + ", protection for test drives: " + (_protect ? "on" : "off"));
             GTA.UI.Screen.ShowSubtitle("GTA5AutoPilot " + version + " ready | " + ChatKeys + ": Agent" + (_protect ? " | test protection on" : "")
-                                         + (_keys.Problem == null ? "" : "\n" + _keys.Problem), _keys.Problem == null ? 3000 : 10000);
+                                         + (_keys.Problem == null ? "" : "~n~" + _keys.Problem), _keys.Problem == null ? 3000 : 10000);
             if (_keys.Problem != null) WriteLog("settings: " + _keys.Problem);
         }
 
@@ -424,7 +424,7 @@ namespace GTA5AutoPilot
                 else if (_waypointManager.State == NavigateState.Stuck)
                 {
                     GTA.UI.Screen.ShowSubtitle(
-                        $"STUCK -> {_waypointManager.CurrentWaypointName} | {AnswerKeys("retry")}", 1000);
+                        $"STUCK -> {_waypointManager.CurrentWaypointName}~n~{AnswerKeys("retry")}", 1000);
                 }
                 else
                 {
@@ -1042,7 +1042,7 @@ namespace GTA5AutoPilot
             });
             ResetRecovery();
             _pen.Reset();
-            GTA.UI.Screen.ShowSubtitle($"Stuck on the way to {target.Name}. {AnswerKeys("retry")}", 5000);
+            GTA.UI.Screen.ShowSubtitle($"Stuck on the way to {target.Name}~n~{AnswerKeys("retry")}", 5000);
             _suppressStatusTicks = 150;
         }
 
@@ -1829,7 +1829,8 @@ namespace GTA5AutoPilot
         //  Input
         // =====================================================================
 
-        // How the messages in the game name the keys. First the ones every keyboard has.
+        // How the messages in the game name the keys. First the ones every keyboard has. With a name in front they are too
+        // long for one line, so they get a line of their own (~n~).
         private string ChatKeys => Hotkeys.Name(_keys.Chat) + " / Num6";
         private string AnswerKeys(string yes) => $"{Hotkeys.Name(_keys.Chat)}: chat | Num1: {yes} | {Hotkeys.Name(_keys.Stop)} / Num2: stop";
 
