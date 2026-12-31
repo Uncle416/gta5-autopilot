@@ -42,6 +42,7 @@ class PackageTests(unittest.TestCase):
         self.assertEqual({n for n in self.names if n.startswith("scripts/")},
                          {"scripts/" + n for n in ("GTA5AutoPilot.dll", "GTA5AutoPilot.ini", "Newtonsoft.Json.dll")})
         self.assertTrue((self.game / "INSTALL.zh-CN.txt").read_bytes().startswith(b"\xef\xbb\xbf"))
+        self.assertIn("MIT License", (self.home / "LICENSE.txt").read_text("utf-8"))
 
     def test_nothing_private_or_needless(self):
         for name in self.names:

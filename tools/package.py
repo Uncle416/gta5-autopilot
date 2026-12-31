@@ -28,6 +28,7 @@ def files():
     found = {"scripts/GTA5AutoPilot.dll": BUILT / "GTA5AutoPilot.dll",
              "scripts/GTA5AutoPilot.ini": PLUGIN / "GTA5AutoPilot.ini",
              "scripts/Newtonsoft.Json.dll": BUILT / "Newtonsoft.Json.dll",
+             HOME + "LICENSE.txt": ROOT / "LICENSE",
              HOME + "THIRD-PARTY.txt": ROOT / "packaging" / "THIRD-PARTY.txt",
              HOME + "tools/gta_client.py": ROOT / "tools" / "gta_client.py"}
     for name in ("INSTALL.txt", "INSTALL.zh-CN.txt"):
