@@ -153,6 +153,87 @@ class DrivingRulesTest
         }
     }
 
+    // Seen in the game: a locked gate 62 m from the stop. The driver was sent through it for three minutes, while the
+    // purple line led round the block, 266 m.
+    static void AroundTheGate()
+    {
+        Func<Spot, float> onNode = s => 0;
+        // 90 m back down the street, then 176 m to the other side.
+        Spot At(float m) => m <= 90 ? new Spot(-m, 0, 0) : new Spot(-90, m - 90, 0);
+        LineFollower.Line LineAt(float done, float length) => (float m, out Spot s) =>
+        {
+            s = At(done + m);
+            return done + m <= length;
+        };
+        LineFollower.Line none = (float m, out Spot s) => { s = new Spot(); return false; };
+        Spot stop = At(266);
+        var line = new LineFollower();
+        line.Start(stop);
+        Require(!line.Update(0, 0, 0, LineAt(0, 266), onNode) && line.Aim.To(stop.X, stop.Y) < 1, "as after circling: straight to the stop");
+        line.Start(stop, true);
+        Require(line.Close && !line.Update(0, 0, 0, none, onNode) && !line.Update(3000, 0, 0, none, onNode) && line.On, "waits for the line, however near");
+        Require(line.Update(3100, 0, 0, LineAt(0, 266), onNode), "the line is there");
+        Require(line.Aim.To(At(100).X, At(100).Y) < 1, "down the street, not through the gate");
+        long now = 3100;
+        for (float at = 0; at < 240; at += 1)
+        {
+            now += 100;
+            Spot car = At(at);
+            line.Update(now, car.X, car.Y, LineAt(at, 266), onNode);
+            Require(at > 195 || line.Aim.To(stop.X, stop.Y) > 1, "not sent to the stop early, at " + at);
+            Require(line.Aim.To(car.X, car.Y) <= 101 && line.Close, "aims stay close, at " + at);
+        }
+        Require(line.On && line.Aim.To(stop.X, stop.Y) < 1, "in the end the stop itself");
+
+        // With a long way to go, the short aims end: they slow the car down.
+        line.Start(OnLine(2000), true);
+        now += 60000;
+        float farAt = -1;
+        for (float at = 0; at < 1000 && farAt < 0; at += 1)
+        {
+            now += 100;
+            line.Update(now, OnLine(at).X, OnLine(at).Y, LineFrom(at), onNode);
+            if (!line.Close) farAt = at;
+        }
+        Require(farAt >= 300 && farAt <= 350 && line.On && line.Aim.To(OnLine(farAt + 350).X, OnLine(farAt + 350).Y) < 1, "then far ahead again: " + farAt);
+        line.Start(stop, true);
+        Require(!line.Update(now, 0, 0, none, onNode) && line.Update(now + 5000, 0, 0, none, onNode) && !line.On && !line.Close, "no line at all");
+    }
+
+    static void GetFree()
+    {
+        var r = new RecoveryWatch();
+        void Stand(int from, int to, bool light = false, bool queued = false)
+        {
+            for (int t = from; t <= to; t += 100) r.Update(t, 0, 0, 0, 800, light, queued);
+        }
+        Stand(0, 4900);
+        Require(!r.Unexplained, "a short stop");
+        Stand(5000, 9000);
+        Require(r.Unexplained, "stands for no known reason");
+        Stand(9100, 12000, light: true);
+        Require(!r.Unexplained, "a red light");
+        Stand(12100, 31900);
+        Require(!r.Unexplained, "the flag for the light drops out for some seconds");
+        Stand(32000, 33000);
+        Require(r.Unexplained, "but not for that long");
+        r.Reset();
+        Stand(40000, 60000, queued: true);
+        Require(!r.Unexplained, "a queue");
+
+        var tries = new FreeTries();
+        Require(tries.Again(0, 0) && tries.Again(5, 0) && !tries.Again(0, 5) && !tries.Again(0, 5), "twice at one place");
+        Require(tries.Again(0, 60) && tries.Again(0, 60) && !tries.Again(0, 60), "another place");
+        tries.Reset();
+        Require(tries.Again(0, 60), "a new try for the leg");
+
+        var back = new BackUp();
+        back.Start(1000, 0, 0, Configuration.FreeBackM);
+        Require(back.Update(4900, 0, 7.5f, false) && back.Update(6000, 0, 7.9f, false) && !back.Update(6100, 0, 8f, false), "further back");
+        back.Start(1000, 0, 0, Configuration.FreeBackM);
+        Require(back.Update(10000, 0, 1, false) && !back.Update(10200, 0, 1, false), "not for ever");
+    }
+
     // A road with a node every 20 m, given by its middle line. The car keeps `offset` metres to the right of it.
     static Roadside.Nodes Road(Func<float, Spot> middle, Func<float, float> heading, int lanes, float junctionAt = -999, bool reversed = false) =>
         about =>
@@ -516,6 +597,8 @@ class DrivingRulesTest
         }
         Require(DriveProfile.Find("invalid")==-1, "reject unknown");
         GreetByTheHour();
+        AroundTheGate();
+        GetFree();
         Console.WriteLine("Driving profiles + recovery + arrival regression PASS");
     }
 }

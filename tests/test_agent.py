@@ -579,7 +579,8 @@ class StuckOnce(AgentTest):
         a.submit("去赌场")
         self.wait_said("确认吗")
         a.submit("好")
-        self.wait_said("自动重试一次")
+        self.wait_said("沿导航线再试一次")
+        self.wait_said("车已经挪回路上")
         self.wait_said("第 1 次重试")
         self.wait_said("已到达钻石赌场")
 

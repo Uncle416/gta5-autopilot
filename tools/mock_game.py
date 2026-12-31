@@ -25,7 +25,7 @@ class MockGame:
     def __init__(self, port=21556, speedup=20.0, speed_mps=25.0, start_pos=(0.0, 0.0, 30.0),
                  in_vehicle=True, stuck_legs=(), stuck_after_m=50.0, mute_acks=False,
                  drop_after_events=None, heartbeat_s=1.0, roads=None, circling_legs=(), gps_line=True, roadside=60.0,
-                 protection=False):
+                 protection=False, blocked_legs=(), get_free="reverse"):
         self.port = port
         self.speedup = speedup              # simulated seconds per real second
         self.speed_mps = speed_mps
@@ -34,6 +34,9 @@ class MockGame:
         self.stuck_legs = set(stuck_legs)   # leg numbers (1-based, counted per mission) that get stuck once
         self.stuck_after_m = stuck_after_m
         self.circling_legs = set(circling_legs)     # on these the car goes to and fro until it follows the GPS line
+        self.blocked_legs = set(blocked_legs)       # on these something is in the way, except along the GPS line
+        self.standing = False               # in front of it
+        self.get_free = get_free            # what the plugin does about it: "reverse", "line" or "stuck"; None: an older one
         self.gps_line = gps_line            # False: there is none; None: a plugin that cannot follow it
         self.gps_follow = False
         self.roadside = roadside            # metres to the next place at the roadside; 0: none; None: an older plugin
@@ -183,6 +186,9 @@ class MockGame:
             self._emit("stuck", stop=self._stop_json(stop), dist_m=round(dist, 1),
                        stationary_ms=90000, retries=self.leg_retries)
             return
+        self.standing = self.leg_no in self.blocked_legs and self.leg_travelled >= self.stuck_after_m and not self.gps_follow
+        if self.standing:
+            return
         if self.leg_no in self.circling_legs and not self.gps_follow:
             step = self.speed_mps * dt
             self.pos[1] += step if self.leg_travelled % 1000 < 500 else -step
@@ -261,9 +267,12 @@ class MockGame:
                 return self._ack(cid, rid)
             return self._nack(cid, rid, "unknown_type", "unknown action")
 
-        if type_ in ("start", "continue", "retry", "skip", "follow_gps", "pull_over"):
+        if type_ in ("start", "continue", "retry", "skip", "follow_gps", "get_free", "pull_over"):
             if req_mission is not None and req_mission != self.mission_id:
                 return self._nack(cid, rid, "stale_mission", f"current mission is {self.mission_id or 'none'}")
+        if type_ == "skip" or type_ == "get_free" and self.get_free:
+            if self.queue and obj.get("stop_id") not in (None, self.queue[0].get("id")):
+                return self._nack(cid, rid, "stale_stop", f"current stop is {self.queue[0].get('id')}")
 
         if type_ == "start":
             if self.nav == "idle":
@@ -294,13 +303,15 @@ class MockGame:
                 return self._nack(cid, rid, "no_vehicle", "cannot retry")
             self.leg_retries += 1
             self.nav = "driving"
+            if obj.get("rescue") is True:
+                self._emit("rescued", ok=True)
             self._begin_leg(retry=True)
+            if obj.get("rescue") is True:
+                self._follow_line()
             return self._ack(cid, rid)
         if type_ == "skip":
             if not self.queue:
                 return self._nack(cid, rid, "empty_queue", "cannot skip")
-            if obj.get("stop_id") not in (None, self.queue[0].get("id")):
-                return self._nack(cid, rid, "stale_stop", f"current stop is {self.queue[0].get('id')}")
             was_active = self.nav != "idle"
             if obj.get("rescue") is True and self.nav == "stuck":
                 self._emit("rescued", ok=True)
@@ -319,13 +330,19 @@ class MockGame:
         if type_ == "follow_gps" and self.gps_line is not None:
             if self.nav != "driving" or not self.autopilot:
                 return self._nack(cid, rid, "invalid_state", "not driving")
-            stop = self._stop_json(self.queue[0])
-            self._emit("gps_follow", on=True, stop=stop)
-            self.gps_follow = self.gps_line
-            self._ack(cid, rid)
-            if not self.gps_line:
-                self._emit("gps_follow", on=False, stop=stop)
-            return
+            self._follow_line()
+            return self._ack(cid, rid)
+        if type_ == "get_free" and self.get_free:
+            if self.nav != "driving" or not self.autopilot:
+                return self._nack(cid, rid, "invalid_state", "not driving")
+            if not self.standing:
+                return self._nack(cid, rid, "not_stuck", "the car is not held up")
+            if self.get_free == "stuck":
+                self.nav = "stuck"
+                self._emit("stuck", stop=self._stop_json(self.queue[0]), dist_m=500, stationary_ms=10000, retries=self.leg_retries)
+            else:
+                self._follow_line()
+            return self._ack(cid, rid, how=self.get_free)
         if type_ == "stop":
             self._stop_all("stop")
             return self._ack(cid, rid)
@@ -426,6 +443,13 @@ class MockGame:
         self.pulling = None
         self._emit("leg_started", stop=self._stop_json(self.queue[0]), retry=self.leg_retries, remaining=len(self.queue))
 
+    def _follow_line(self):
+        stop = self._stop_json(self.queue[0])
+        self._emit("gps_follow", on=True, stop=stop)
+        self.gps_follow = bool(self.gps_line)
+        if not self.gps_line:
+            self._emit("gps_follow", on=False, stop=stop)
+
     def _stop_all(self, reason):
         had = self.nav != "idle" or bool(self.queue)
         self.queue = []
@@ -457,7 +481,7 @@ class MockGame:
                 "autopilot": self.autopilot, "braking": False, "mission_id": self.mission_id, "blocked": None,
                 "in_vehicle": self.in_vehicle,
                 "pos": {"x": round(self.pos[0], 1), "y": round(self.pos[1], 1), "z": round(self.pos[2], 1)},
-                "speed_mps": self.speed_mps if (self.nav == "driving" and self.autopilot) else 0,
+                "speed_mps": self.speed_mps if (self.nav == "driving" and self.autopilot and not self.standing) else 0,
                 "current": cur, "queue": self._queue_json(), "style": 0.15, "gps_follow": self.gps_follow,
                 "pulling_over": self.pulling is not None, "protection": bool(self.protection),
                 "protected": bool(self.protection) and self.autopilot}

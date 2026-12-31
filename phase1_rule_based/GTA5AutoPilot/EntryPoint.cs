@@ -53,6 +53,8 @@ namespace GTA5AutoPilot
         private string _edgeFrom;          // how the edge of the road was found, for the logs
         private float _edgeM;               // metres from the lane to that edge
         private readonly BackUp _back = new BackUp();
+        private long _backLookMs;           // look behind again then
+        private readonly FreeTries _free = new FreeTries();
         private int _legRetries;
 
         // Arrival braking
@@ -292,9 +294,16 @@ namespace GTA5AutoPilot
                     if (_needsIssue) { ResetRecovery(); _pull.Again(); }
                     if (_gate.Going && RollThrough(driver, vehicle, dest)) { _statusCounter++; return; }
                     if (_pull.On && PullingOver(driver, vehicle, distToDest)) { _statusCounter++; return; }
+                    string order = null;        // why the driver gets a new one
                     if (_back.Going)
                     {
-                        if (_back.Update(_clockMs, pos.X, pos.Y, atLight))
+                        bool room = true;
+                        if (_clockMs >= _backLookMs)
+                        {
+                            _backLookMs = _clockMs + Configuration.BackLookMs;
+                            room = NothingBehind(driver, vehicle, 1f);
+                        }
+                        if (_back.Update(_clockMs, pos.X, pos.Y, atLight || !room))
                         {
                             Function.Call(Hash.TASK_VEHICLE_TEMP_ACTION, driver, vehicle, 22, 300);
                             if (vehicle.Speed > Configuration.BackUpMps)
@@ -302,7 +311,7 @@ namespace GTA5AutoPilot
                             _statusCounter++;
                             return;
                         }
-                        IssueDriveTask(driver, vehicle, Aim(dest), "reversed");
+                        order = "reversed";
                         StartProgressWindow(pos);
                         Emit("recovery", new JObject { ["action"] = "resume", ["moved_m"] = Round1(_back.Gone(pos.X, pos.Y)) });
                     }
@@ -323,13 +332,13 @@ namespace GTA5AutoPilot
                         }
                         if (gate == GateStep.Stuck) step = RecoveryStep.Stuck;
                     }
+                    if (step == RecoveryStep.CheckReverse) TakeLine(target);
                     if (_slow.Update(_clockMs, vehicle.Speed, atLight || _recovery.Queuing)) Repair(vehicle, "slow");
                     bool driverDone = driver.GetScriptTaskStatus(ScriptTaskNameHash.VehicleDriveToCoordLongrange)
                                       == ScriptTaskStatus.Finished;
                     // Issue task once, reissue only if genuinely not progressing.
                     // NPCs drive well because their task isn't constantly reset.
-                    string order = null;        // why the driver gets a new one
-                    if (_needsIssue) _line.Renew();
+                    if (_needsIssue || order != null) _line.Renew();
                     if (_line.On && !atLight)
                     {
                         if (_line.Update(_clockMs, pos.X, pos.Y, GpsLine, OffNode)) order = "gps_line";
@@ -352,8 +361,7 @@ namespace GTA5AutoPilot
 
                     if (step == RecoveryStep.CheckReverse && CanBackUp(driver, vehicle))
                     {
-                        _back.Start(_clockMs, pos.X, pos.Y);
-                        Emit("recovery", new JObject { ["action"] = "reverse", ["stationary_ms"] = _recovery.HeldMs });
+                        StartBackUp(pos, Configuration.BackUpM);
                         return;
                     }
                     if (step == RecoveryStep.Replan || step == RecoveryStep.CheckReverse)
@@ -553,6 +561,62 @@ namespace GTA5AutoPilot
             return false;
         }
 
+        /// <summary>The driver's own way led into this. The purple line is another one, along roads that are open to everybody.</summary>
+        private void TakeLine(Waypoint goal)
+        {
+            if (_line.Close) _line.Renew();
+            else StartLine(goal, true);
+        }
+
+        private void StartLine(Waypoint goal, bool close)
+        {
+            if (!Function.Call<bool>(Hash.IS_WAYPOINT_ACTIVE)) SetGpsToCurrent();
+            _line.Start(ToSpot(goal.Position), close);
+            Emit("gps_follow", new JObject { ["on"] = true, ["stop"] = StopJson(goal) });
+        }
+
+        private void StartBackUp(Vector3 from, float metres)
+        {
+            _back.Start(_clockMs, from.X, from.Y, metres);
+            _backLookMs = _clockMs + Configuration.BackLookMs;
+            Emit("recovery", new JObject { ["action"] = "reverse", ["stationary_ms"] = _recovery.HeldMs, ["room_m"] = metres });
+        }
+
+        /// <summary>
+        /// Somebody who sees the screen says that something blocks the way. The probes here miss much of that, such as a
+        /// gate made of bars. Returns what is done: "reverse", "line" (no room behind) or "stuck" (tried here before).
+        /// </summary>
+        private string GetFree(out string error)
+        {
+            error = "invalid_state";
+            Waypoint goal = _waypointManager.Current;
+            Ped driver = Game.Player.Character;
+            Vehicle car = driver != null && driver.Exists() ? driver.CurrentVehicle : null;
+            if (!_autoPilotEnabled || _blockedReason != null || _arrivalStopping || goal == null ||
+                _waypointManager.State != NavigateState.Driving || car == null || !car.Exists() || car.IsDead) return null;
+
+            error = "not_stuck";
+            Vector3 pos = car.Position;
+            float left = WaypointManager.Distance2D(pos, goal.Position);
+            if (_needsIssue || _back.Going || _gate.Going || _pull.On || _atLight || car.Speed >= .5f || !_recovery.Unexplained ||
+                left <= Configuration.NearDestinationRadius || QueuedBehindDriver(car)) return null;
+
+            error = null;
+            if (!_free.Again(pos.X, pos.Y))
+            {
+                EnterStuck(driver, goal, left);
+                return "stuck";
+            }
+            TakeLine(goal);
+            for (float metres = Configuration.FreeBackM; metres >= Configuration.BackUpM; metres -= 1.5f)
+            {
+                if (!FreeBehind(driver, car, metres)) continue;
+                StartBackUp(pos, metres);
+                return "reverse";
+            }
+            return "line";
+        }
+
         // Synchronous probes only on the second recovery attempt. Unknown results veto reversing.
         private static bool? Probe(Vehicle vehicle, Vector3 from, Vector3 to, int mask)
         {
@@ -571,31 +635,60 @@ namespace GTA5AutoPilot
             }
         }
 
-        private static bool CanBackUp(Ped driver, Vehicle v)
+        // Nobody and nothing behind the car, and no traffic coming up.
+        private static bool NothingBehind(Ped driver, Vehicle v, float metres)
+        {
+            var bounds = v.Model.Dimensions;
+            float rear = bounds.Item1.Y, width = bounds.Item2.X;
+            foreach (var other in World.GetNearbyVehicles(v.Position, 30f))
+            {
+                if (other == null || !other.Exists() || other == v) continue;
+                Vector3 at = v.GetPositionOffset(other.Position);
+                if (at.Y < 0f && System.Math.Abs(at.X) < width + 2f && System.Math.Abs(at.Z) < 4f &&
+                    (at.Y > rear - metres - 4f || other.Speed > 2f)) return false;
+            }
+            foreach (var ped in World.GetNearbyPeds(v.Position, metres + 10f))
+            {
+                if (ped == null || !ped.Exists() || ped == driver || ped.IsInVehicle()) continue;
+                Vector3 at = v.GetPositionOffset(ped.Position);
+                if (at.Y < 0f && at.Y > rear - metres - 2f && System.Math.Abs(at.X) < width + 1f &&
+                    System.Math.Abs(at.Z) < 3f) return false;
+            }
+            float z = bounds.Item1.Z + 0.55f;
+            foreach (float x in new[] { -width * .85f, 0f, width * .85f })
+                if (Probe(v, new Vector3(x, rear + .3f, z), new Vector3(x, rear - metres - 1, z), 511) != false) return false;
+            return true;
+        }
+
+        // The same with solid ground all the way.
+        private static bool FreeBehind(Ped driver, Vehicle v, float metres)
         {
             if (!v.Model.IsCar || !v.IsOnAllWheels || v.Driver != driver ||
                 Function.Call<bool>(Hash.IS_VEHICLE_ATTACHED_TO_TRAILER, v)) return false;
             var bounds = v.Model.Dimensions;
-            float front = bounds.Item2.Y, rear = bounds.Item1.Y, width = bounds.Item2.X;
+            float front = bounds.Item2.Y, rear = bounds.Item1.Y, width = bounds.Item2.X, z = bounds.Item1.Z + 0.55f;
             if (front <= 0 || rear >= 0 || front - rear > 6f || width <= 0 || width > 1.3f) return false;
+            foreach (float x in new[] { -width * .85f, 0f, width * .85f })
+                for (float far = metres; far > 0; far -= Configuration.BackUpM)
+                    if (Probe(v, new Vector3(x, rear - far, z), new Vector3(x, rear - far, z - 1.3f), 1) != true) return false;
+            return NothingBehind(driver, v, metres);
+        }
+
+        // For backing up without anybody having seen why the car stands: a wall in front, and nobody around at all.
+        private static bool CanBackUp(Ped driver, Vehicle v)
+        {
             foreach (var other in World.GetNearbyVehicles(v.Position, 9f))
                 if (other != v) return false;
             foreach (var ped in World.GetNearbyPeds(v.Position, 9f))
                 if (ped != driver) return false;
 
-            bool wall = false;
-            float z = bounds.Item1.Z + 0.55f;
+            var bounds = v.Model.Dimensions;
+            float front = bounds.Item2.Y, width = bounds.Item2.X, z = bounds.Item1.Z + 0.55f;
             foreach (float x in new[] { -width * .85f, 0f, width * .85f })
-            {
-                // Something solid in front, the world or an object like a bollard; clear space and solid ground behind.
+                // Something solid in front, the world or an object like a bollard.
                 if (Probe(v, new Vector3(x, front - .8f, z), new Vector3(x, front + .8f, z), 1 | 16) == true)
-                    wall = true;
-                if (Probe(v, new Vector3(x, rear + .3f, z), new Vector3(x, rear - Configuration.BackUpM - 1, z), 511) != false ||
-                    Probe(v, new Vector3(x, rear - Configuration.BackUpM, z),
-                             new Vector3(x, rear - Configuration.BackUpM, z - 1.3f), 1) != true)
-                    return false;
-            }
-            return wall;
+                    return FreeBehind(driver, v, Configuration.BackUpM);
+            return false;
         }
 
         // Slot 0 is the marker on the map. The line belongs to it, and it always marks the current stop.
@@ -618,7 +711,8 @@ namespace GTA5AutoPilot
         private Vector3 Aim(Vector3 dest) => _line.On ? ToVector(_line.Aim) : dest;
         private static Vector3 ToVector(Spot spot) => new Vector3(spot.X, spot.Y, spot.Z);
         private static Spot ToSpot(Vector3 at) => new Spot(at.X, at.Y, at.Z);
-        private float CruiseMps => (_pull.On ? System.Math.Min(Profile.Kmh, Configuration.PullKmh) : Profile.Kmh) / 3.6f;
+        private float CruiseMps => System.Math.Min(Profile.Kmh, _pull.On ? Configuration.PullKmh :
+            _line.Close ? Configuration.CloseKmh : int.MaxValue) / 3.6f;
 
         private void IssueDriveTask(Ped driver, Vehicle vehicle, Vector3 dest, string reason,
                                     float stopWithinM = Configuration.DestinationArrivalRadius)
@@ -978,6 +1072,7 @@ namespace GTA5AutoPilot
             _needsIssue = true;
             ResetRecovery();
             _pen.Reset();
+            _free.Reset();
             _arrivalStopping = false;
             _arrivalDisplayTimer = 0; // reset so status shows again
             SetGpsToCurrent();
@@ -1102,7 +1197,7 @@ namespace GTA5AutoPilot
             }
         }
 
-        private bool RetryLeg(out string error)
+        private bool RetryLeg(out string error, bool rescue = false)
         {
             error = null;
             if (_waypointManager.State != NavigateState.Stuck) { error = "invalid_state"; return false; }
@@ -1111,7 +1206,9 @@ namespace GTA5AutoPilot
             if (!_waypointManager.Retry()) { error = "invalid_state"; return false; }
             _legRetries++;
             _autoPilotEnabled = true;
+            if (rescue) Emit("rescued", new JObject { ["ok"] = MoveToFreeRoad(Game.Player.Character?.CurrentVehicle) });
             BeginLeg(true);
+            if (rescue) StartLine(_waypointManager.Current, true);
             return true;
         }
 
@@ -1338,11 +1435,23 @@ namespace GTA5AutoPilot
 
             // Control commands: refuse ones addressed to a mission that is no longer current.
             if (type == "start" || type == "continue" || type == "retry" || type == "skip" ||
-                type == "follow_gps" || type == "pull_over")
+                type == "follow_gps" || type == "get_free" || type == "pull_over")
             {
                 if (reqMission != null && reqMission != _missionId)
                 {
                     Reply(clientId, id, "stale_mission", "current mission is " + (_missionId ?? "none"));
+                    return;
+                }
+            }
+
+            bool rescue = obj["rescue"]?.Type == JTokenType.Boolean && obj["rescue"].Value<bool>();
+            if (type == "skip" || type == "get_free")
+            {
+                // An order nobody gave by hand names its stop: by now the car may be on its way to the next one.
+                string only = Str(obj["stop_id"]);
+                if (only != null && _waypointManager.Current != null && _waypointManager.Current.Id != only)
+                {
+                    Reply(clientId, id, "stale_stop", "current stop is " + (_waypointManager.Current.Id ?? "from the map"));
                     return;
                 }
             }
@@ -1379,19 +1488,11 @@ namespace GTA5AutoPilot
                     return;
 
                 case "retry":
-                    if (RetryLeg(out error)) ReplyOk(clientId, id, null);
+                    if (RetryLeg(out error, rescue)) ReplyOk(clientId, id, null);
                     else Reply(clientId, id, error, "cannot retry");
                     return;
 
                 case "skip":
-                    // An automatic skip names its stop: by now the car may be on its way to the next one.
-                    string only = Str(obj["stop_id"]);
-                    if (only != null && _waypointManager.Current != null && _waypointManager.Current.Id != only)
-                    {
-                        Reply(clientId, id, "stale_stop", "current stop is " + (_waypointManager.Current.Id ?? "from the map"));
-                        return;
-                    }
-                    bool rescue = obj["rescue"]?.Type == JTokenType.Boolean && obj["rescue"].Value<bool>();
                     if (SkipCurrentStop(out error, rescue)) ReplyOk(clientId, id, null);
                     else Reply(clientId, id, error, "cannot skip");
                     return;
@@ -1408,10 +1509,14 @@ namespace GTA5AutoPilot
                         Reply(clientId, id, "invalid_state", "not driving");
                         return;
                     }
-                    if (!Function.Call<bool>(Hash.IS_WAYPOINT_ACTIVE)) SetGpsToCurrent();
-                    _line.Start(new Spot(goal.Position.X, goal.Position.Y, goal.Position.Z));
-                    Emit("gps_follow", new JObject { ["on"] = true, ["stop"] = StopJson(goal) });
+                    StartLine(goal, false);
                     ReplyOk(clientId, id, null);
+                    return;
+
+                case "get_free":
+                    string how = GetFree(out error);
+                    if (how != null) ReplyOk(clientId, id, new JObject { ["how"] = how });
+                    else Reply(clientId, id, error, "the car is not held up");
                     return;
 
                 case "stop":

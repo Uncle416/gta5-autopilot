@@ -78,7 +78,7 @@ class SimGame(MockGame):
         kmh, aggression = PROFILES[self.profile]
         state.update(drive_style=self.profile, target_kmh=kmh, style=aggression,
                      at_light=self.scene["at_light"], queuing=False,
-                     speed_mps=self.scene["speed_mps"] if state["nav"] == "driving" else 0)
+                     speed_mps=self.scene["speed_mps"] if state["nav"] == "driving" and not self.standing else 0)
         return state
 
     def spatial(self):

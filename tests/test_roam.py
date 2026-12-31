@@ -381,6 +381,7 @@ class LateOrders(OnGrid):
 
     def test_news_about_the_last_stop_does_not_skip_this_one(self):
         a, first, left = self.under_way()
+        a._led = first
         with a._lock:
             a._on_event({"type": "event", "event": "gps_follow", "on": False, "stop": {"id": first}, "mission_id": a.mission_id}, a.client)
             a._on_event({"type": "event", "event": "stuck", "retries": 9, "stop": {"id": first}, "mission_id": a.mission_id}, a.client)

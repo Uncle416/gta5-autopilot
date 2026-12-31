@@ -80,6 +80,7 @@ class Agent:
         self.dwell_s = dwell_s
         self.max_auto_retry = max_auto_retry
         self._laps = Laps()
+        self._led = None                # the stop to which the car follows the GPS line because it drove in circles
         self.async_llm = async_llm
         self.reconnect = reconnect
         self.ack_timeout = ack_timeout
@@ -933,11 +934,27 @@ class Agent:
         if not state.get("gps_follow"):
             ack, _ = self._request("follow_gps", mission_id=self.mission_id)
             if ack and ack.get("ok"):
+                self._led = state["current"]["id"]
                 self._say(self.t("车在去{stop}的路上兜圈，我让它沿着地图上的紫色导航线开。", stop=self._name(state["current"])))
             # Only an older plugin cannot do it at all. No answer or a refusal means that something changed just now.
             if not ack or ack.get("error") != "unknown_type":
                 return
         self._give_up(state["current"])
+
+    def get_free(self, state, see):
+        """The screen shows that something fixed blocks the way. Returns what the game does about it, or why nothing."""
+        with self._lock:
+            if self._closed:
+                return "closed"
+            ack, _ = self._request("get_free", mission_id=state.get("mission_id"), stop_id=(state.get("current") or {}).get("id"))
+            if not ack or not ack.get("ok"):
+                return ack.get("error") if ack else "no_answer"
+            what = f"（{see}）" if see and self.lang == "zh" else ""     # the model answers in Chinese
+            if ack["how"] == "reverse":
+                self._say(self.t("前面过不去{what}。我倒点车，沿导航线换条路走。", what=what))
+            elif ack["how"] == "line":
+                self._say(self.t("前面过不去{what}，后面也没地方倒车。我让司机沿导航线换条路走。", what=what))
+            return ack["how"]       # after "stuck", the event of that name says the rest
 
     def _give_up(self, stop):
         t = self.t
@@ -1049,8 +1066,9 @@ class Agent:
             if mine and self._surveying and place and not retries and ev.get("dist_m", 1e9) < IN_SIGHT_M:
                 self._photograph(place["id"])       # this may be as close as the car gets
             if mine and retries < self.max_auto_retry:
-                self._say(t("去{stop}的路上卡住了（很久没有移动）。", stop=stop) + t("我先自动重试一次。"))
-                ack, problem = self._request("retry", mission_id=ev.get("mission_id"))
+                # The plugin has already tried to back up and to take the line.
+                self._say(t("去{stop}的路上卡住了。", stop=stop) + t("我把车挪到附近空着的路上，沿导航线再试一次。"))
+                ack, problem = self._request("retry", mission_id=ev.get("mission_id"), rescue=True)
                 if ack is None or not ack.get("ok"):
                     self._say(t("自动重试没有成功。") + (problem or self._error(ack)) + t(" 可以说「重试」「跳过」或「停下」。"))
             elif mine and (ev.get("stop") or {}).get("id") in self._optional:
@@ -1058,10 +1076,12 @@ class Agent:
                 self._skip(ev["stop"], rescue=True)
             else:
                 self._say((t("去{stop}的路上又卡住了，已重试 {count} 次，我不再自动重试。", stop=stop, count=retries) if retries
-                           else t("去{stop}的路上卡住了（很久没有移动）。", stop=stop))
+                           else t("去{stop}的路上卡住了。", stop=stop))
                           + t("这一站还在行程里，没有算作到达。你来决定：「重试」「跳过」这一站，或「停下」。"))
         elif name == "gps_follow":
-            if mine and ev.get("on") is False:      # there is no line to follow
+            # There is no line to follow. After an obstacle, the car simply drives on.
+            if mine and ev.get("on") is False and self._led == ev["stop"]["id"]:
+                self._led = None
                 self._give_up(ev["stop"])
         elif name == "skipped":
             self._say(t("已跳过{stop}（没有到达）。", stop=stop))

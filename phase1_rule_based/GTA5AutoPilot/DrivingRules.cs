@@ -45,8 +45,10 @@ namespace GTA5AutoPilot
     }
 
     /// <summary>
-    /// Leads the driver along the purple GPS line, a few hundred metres at a time. Only used once the car has driven
-    /// in circles: then the game's driver keeps changing its mind about the whole way, at the same places every lap.
+    /// Leads the driver along the purple GPS line, a few hundred metres at a time. Only used once the driver's own way
+    /// has failed: it drove in circles, changing its mind at the same places every lap, or something blocked the way.
+    /// In the second case the aims are close together at first. From in front of a locked gate, the driver would head
+    /// for a distant point through the gate again.
     /// </summary>
     internal sealed class LineFollower
     {
@@ -54,17 +56,20 @@ namespace GTA5AutoPilot
         internal delegate bool Line(float metres, out Spot spot);
 
         private Spot _dest;
-        private float _x, _y, _driven;
-        private bool _placed, _due;
+        private float _x, _y, _driven, _total;
+        private bool _placed, _due, _close;
         private long _aimedAt, _missingSince;
 
         internal bool On { get; private set; }
+        internal bool Close => On && _close;
         /// <summary>Where to send the driver: a point on the line, or the stop itself near the end.</summary>
         internal Spot Aim { get; private set; }
 
-        internal void Start(Spot dest)
+        internal void Start(Spot dest, bool close = false)
         {
             On = _due = true;
+            _close = close;
+            _total = 0;
             Aim = _dest = dest;
             _placed = false;
             _driven = 0;
@@ -85,11 +90,15 @@ namespace GTA5AutoPilot
         internal bool Update(long now, float x, float y, Line line, System.Func<Spot, float> offNode)
         {
             if (!On) return false;
-            if (_placed) _driven += new Spot(_x, _y, 0).To(x, y);
+            float step = _placed ? new Spot(_x, _y, 0).To(x, y) : 0;
+            _driven += step;
+            _total += step;
             _x = x; _y = y; _placed = true;
             bool toStop = Same(Aim, _dest);
-            if (_driven >= Configuration.HopRenewM || !toStop && Aim.To(x, y) < Configuration.HopNearM) _due = true;
+            if (_driven >= (_close ? Configuration.CloseRenewM : Configuration.HopRenewM) ||
+                !toStop && Aim.To(x, y) < (_close ? Configuration.CloseNearM : Configuration.HopNearM)) _due = true;
             if (!_due || now - _aimedAt < Configuration.HopPauseMs) return false;
+            if (_close && _total >= Configuration.CloseForM && Ahead(line, Configuration.HopM, x, y, out _)) _close = false;
 
             if (!Next(x, y, line, offNode, out Spot aim))
             {
@@ -110,14 +119,17 @@ namespace GTA5AutoPilot
 
         private bool Next(float x, float y, Line line, System.Func<Spot, float> offNode, out Spot aim)
         {
-            const float near = Configuration.HopM - Configuration.HopSpreadM;
+            float hop = _close ? Configuration.CloseHopM : Configuration.HopM;
+            float near = hop - (_close ? Configuration.CloseSpreadM : Configuration.HopSpreadM);
             aim = _dest;
+            // Blocked close to the stop, the line is the only way that is known to be another one. So wait for it.
             if (!Ahead(line, near, x, y, out Spot before))
-                return _dest.To(x, y) < Configuration.HopM || Ahead(line, Configuration.HopNearM, x, y, out _);
+                return _close ? Ahead(line, 5f, x, y, out _)
+                              : _dest.To(x, y) < hop || Ahead(line, Configuration.HopNearM, x, y, out _);
             // Past the end the game may give no point, or always the last one.
-            if (!Ahead(line, Configuration.HopM, x, y, out Spot far) || Same(before, far)) return true;
+            if (!Ahead(line, hop, x, y, out Spot far) || Same(before, far)) return true;
             float best = float.MaxValue;
-            for (float metres = Configuration.HopM; metres >= near && best > 2f; metres -= 10f)
+            for (float metres = hop; metres >= near && best > 2f; metres -= 10f)
             {
                 if (!Ahead(line, metres, x, y, out Spot spot)) continue;
                 float off = offNode(spot);
@@ -148,6 +160,8 @@ namespace GTA5AutoPilot
         internal bool Rocking { get; private set; }
         /// <summary>How long the car has not got away, including small moves to and fro.</summary>
         internal long HeldMs { get; private set; }
+        /// <summary>Standing for no reason known here. Right after a red light it may still be the light.</summary>
+        internal bool Unexplained => !Queuing && HeldMs >= (afterLight ? Configuration.LightGapMs : Configuration.FreeMs);
 
         internal void Reset() { Restart(); cagedSince = -1; HeldMs = 0; Rocking = false; }
 
@@ -199,16 +213,36 @@ namespace GTA5AutoPilot
     internal sealed class BackUp
     {
         private long until;
-        private float x0, y0;
+        private float x0, y0, metres;
         internal bool Going { get; private set; }
         internal void Reset() { Going = false; }
-        internal void Start(long now, float x, float y)
+        internal void Start(long now, float x, float y, float far = Configuration.BackUpM)
         {
-            Going = true; until = now + Configuration.BackUpMs; x0 = x; y0 = y;
+            Going = true; x0 = x; y0 = y; metres = far;
+            until = now + (long)(Configuration.BackUpMs * far / Configuration.BackUpM);
         }
         internal float Gone(float x, float y) => new Spot(x0, y0, 0).To(x, y);
-        internal bool Update(long now, float x, float y, bool light) =>
-            Going = Going && !light && now < until && Gone(x, y) < Configuration.BackUpM;
+        /// <summary>enough: at a red light, or something is behind the car now.</summary>
+        internal bool Update(long now, float x, float y, bool enough) =>
+            Going = Going && !enough && now < until && Gone(x, y) < metres;
+    }
+
+    /// <summary>
+    /// How often the car was told to get free at one place. Backing up starts the watch for "stuck" anew, so without
+    /// this the car could go to and fro for minutes.
+    /// </summary>
+    internal sealed class FreeTries
+    {
+        private int tries;
+        private float ax, ay;
+        internal void Reset() { tries = 0; }
+
+        /// <summary>False when it has been tried here often enough.</summary>
+        internal bool Again(float x, float y)
+        {
+            if (tries == 0 || new Spot(ax, ay, 0).To(x, y) >= Configuration.PenRadius) { tries = 0; ax = x; ay = y; }
+            return ++tries <= Configuration.FreeTries;
+        }
     }
 
     /// <summary>

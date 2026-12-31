@@ -1,7 +1,8 @@
-"""Shadow run: when the car stands, the vision model says from one picture why, and the answer is only written down.
+"""When the car stands, the vision model says from one picture why. If something fixed blocks the way, the car gets free.
 
-Nothing in the game depends on it, and the user is not told. autotest/shadow.py later compares the answers with what
-really happened. Only if they hold up may a picture decide between waiting and backing up.
+A picture never moves the car by itself. The plugin backs up only if the car really stands, not at a light and not in a
+queue, and if nothing is behind it. If the picture was wrong, the car has taken a short detour. Every answer is written
+down, and autotest/shadow.py later compares them with what really happened.
 
 The car is looked at once per stop when the plugin knows no reason, and now and then when it does: at a red light or in a
 queue the right answer is known without anyone looking at the picture.
@@ -61,8 +62,8 @@ def read(reply):
 
 def wanted():
     prompt = speaker(preferred())(
-        "停车时看图做对照？车停住 {still} 秒时，自动把 1 张截图和测到的周围车辆、行人发给百炼，问它车为什么停。"
-        "回答只写进日志，不影响开车。每小时约 {count} 张，可能计费。输入 YES 开启，回车跳过 > ", still=STILL_S, count=PER_HOUR)
+        "停车时看图帮车脱困？车停住 {still} 秒时，自动把 1 张截图和测到的周围车辆、行人发给百炼，问它车为什么停。"
+        "看到门、墙这类东西挡路，就倒车换条路走。每小时约 {count} 张，可能计费。输入 YES 开启，回车跳过 > ", still=STILL_S, count=PER_HOUR)
     return input(prompt).strip() == "YES"
 
 
@@ -106,8 +107,9 @@ class Standing:
 
 
 class StandWatch:
-    def __init__(self, vision, client, album, limit=LIMIT):
+    def __init__(self, vision, client, album, get_free=None, limit=LIMIT):
         self.vision, self.album, self.limit = vision, album, limit
+        self.get_free = get_free    # called with the state and what the model sees in front; None: only write down
         self.client = client        # returns the current GameClient or None; it changes after a reconnect
         # Its own connection to the model, so that a question of the user never waits for this one.
         self.model = vision_model(vision.model.base_url, vision.model.api_key, vision.model.model)
@@ -147,7 +149,7 @@ class StandWatch:
             if self.refused >= REFUSALS and not self._stop.is_set():
                 self.stop()
                 print(speaker(preferred())("百炼连续拒绝了停车看图的请求，本次不再看。其他功能照常。"), flush=True)
-        except Exception as exc:        # a test must never disturb the drive
+        except Exception as exc:        # looking must never disturb the drive
             entry["error"] = type(exc).__name__
         (self.client() or client).note(**entry)
 
@@ -163,5 +165,7 @@ class StandWatch:
         entry["cause"], entry["see"] = read(message.get("content") or "")
         entry["seconds"] = round(time.monotonic() - started, 2)
         entry["tokens"] = self.model.last_usage.get("total_tokens")
-        entry["still_there"] = self.standing.at == at       # an answer that comes too late could decide nothing
+        entry["still_there"] = self.standing.at == at       # an answer that comes too late decides nothing
         self.refused = 0
+        if self.get_free and entry["reason"] == UNKNOWN and entry["cause"] in FIXED and entry["still_there"]:
+            entry["did"] = self.get_free(state, entry["see"])

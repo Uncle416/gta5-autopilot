@@ -23,6 +23,10 @@ namespace GTA5AutoPilot
         public const float BackUpM = 3.5f;                // back up this far; must stay inside CagedRadius, or "stuck" starts anew
         public const float BackUpMps = 2f;
         public const int BackUpMs = 4000;                 // ... or for this long
+        public const int BackLookMs = 250;                // look behind this often while backing up
+        public const int FreeMs = 5000;                   // "get free" is only for a car that has stood this long
+        public const float FreeBackM = 8f;                // ... back up this far for it, or less where there is no room
+        public const int FreeTries = 2;                   // this often at one place; then the car counts as stuck
         public const float CagedRadius = 5f;              // ... without getting further away than this
         public const float PenRadius = 40f;               // not further away than this, however much the car moves ...
         public const int PenMs = 180000;                  // ... for this long without lights and queues = stuck
@@ -43,6 +47,12 @@ namespace GTA5AutoPilot
         public const float HopSpreadM = 100f;             // ... or up to this much nearer, where the line meets a road node
         public const float HopRenewM = 150f;              // aim anew after this distance, long before the car brakes for the aim
         public const float HopNearM = 60f;                // ... or this close to the aim, after a short cut
+        public const float CloseHopM = 100f;              // around an obstacle: aim so near that the driver's own way is out of reach
+        public const float CloseSpreadM = 30f;
+        public const float CloseRenewM = 40f;
+        public const float CloseNearM = 40f;
+        public const float CloseForM = 300f;              // ... for this long, and to the end if the stop is not much further
+        public const int CloseKmh = 50;                   // the driver brakes for an aim this near
         public const int HopPauseMs = 2000;               // never more often than this
         public const int LineLostMs = 5000;               // without a line for this long, drive as usual again
         public const int PullKmh = 40;                    // "stop up ahead": go no faster than this while looking for a place

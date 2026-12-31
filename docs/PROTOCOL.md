@@ -90,9 +90,10 @@ Windows 扩展更新于 2026-12-26。
 | --- | --- | --- |
 | `start` | 队列非空，玩家在车内 | 从第一站出发；若任务被热键暂停（Num0 关闭），则恢复 |
 | `continue` | `waiting`、`parked` 或正在靠边 | 中途站停靠后前往下一站；靠边停着时接着开往原来那一站；正在找地方靠边时取消靠边，继续开 |
-| `retry` | `stuck` | 对当前站重新下发驾驶任务 |
+| `retry` | `stuck` | 对当前站重新下发驾驶任务。带 `"rescue": true` 时，先把车挪到附近空着的路面并修好，发出 `rescued`，再沿导航线开往同一站，开头的走法和 `get_free` 相同 |
 | `skip` | 队列非空 | 放弃当前目标站，前往下一站；没有下一站则任务结束。带 `stop_id` 时，只有当前目标站是它才跳过，否则拒绝（`stale_stop`）；助手自动跳站都带，迟到的指令就不会跳错站。带 `"rescue": true` 且当前是 stuck 时，先把车挪到附近空着的路面并修好，发出 `rescued` |
 | `follow_gps` | `driving` 且自动驾驶开着 | 这一站剩下的路沿地图上的紫色导航线开：每次只让司机去线上约 350 米外的一点，每开 150 米换下一点。换站后恢复平常开法，`retry` 不影响。找不到线超过 5 秒会自动关掉。不在行驶时返回 `invalid_state` |
+| `get_free` | `driving` 且自动驾驶开着 | 有人从画面上看到前面被固定的东西挡住，让车脱困，目的地不变。插件自己先核对：停了 5 秒以上（刚等过红灯是 20 秒），不在等灯、排队、倒车、过栏杆或靠边，离这一站 40 米以外；不符合就返回 `not_stuck`。然后倒车最多 8 米（车后没有东西、没有来车、地面踏实才倒，倒的时候每 0.25 秒再看一次），再沿导航线开。开头 300 米每次只让司机去线上约 100 米外的一点，最高 50 km/h，免得它又从原来的路走；离终点近时一直这样。回执的 `how`：`reverse` 倒车再换路，`line` 车后没地方所以只换路，`stuck` 在 40 米内已经试过两次，直接判定卡住并发 `stuck`。可以带 `stop_id`，规则同 `skip` |
 | `pull_over` | `driving` 且自动驾驶开着，或 `waiting` | 在前方找一处路边停下，行程不变，等 `continue`。先降到 40 km/h 以内，每 0.5 秒在本车所在的路上往前找一次，不越过路口，不停在隧道里、已有车或行人的地方。停好后发 `parked`；1.5 公里或 3 分钟内找不到就照常开，发 `pull_over_failed`。先到了站就停在站上。`waiting` 时立即算停好 |
 | `stop` | 任意 | 停车并清空队列，幂等 |
 
@@ -116,8 +117,9 @@ Windows 扩展更新于 2026-12-26。
 | `invalid_stop` | 某一站坐标缺失、非数值或越界 |
 | `invalid_places` | `find_roads` 的 `places` 缺失、为空、超过 20 个，或坐标不是数值 |
 | `stale_mission` | `mission_id` 与当前任务不一致 |
-| `stale_stop` | `skip` 带了 `stop_id`，但车已经不是在去那一站 |
+| `stale_stop` | `skip` 或 `get_free` 带了 `stop_id`，但车已经不是在去那一站 |
 | `invalid_state` | 当前导航状态下不能执行该指令 |
+| `not_stuck` | `get_free` 时车并没有被挡住：在走、在等灯或排队、刚停下，或已经快到站 |
 | `empty_queue` | 队列为空 |
 | `no_vehicle` | 玩家不在车内 |
 | `player_dead` | 玩家角色不可用或已死亡 |
@@ -135,9 +137,9 @@ Windows 扩展更新于 2026-12-26。
 | `leg_started` | `stop`, `retry`（第几次重试，0 表示首次）, `remaining` | 开始驶向某一站 |
 | `arrived` | `stop`, `near`, `dist_m`, `final`, `next` | 车已停稳。`near: true` 表示没进入到达半径，但已在目标 40 米内停住无法更近 |
 | `stuck` | `stop`, `dist_m`, `stationary_ms`, `retries` | 远离目标且长时间没有位移，mod 已停止驾驶任务，等待 `retry` / `skip` / `stop` |
-| `rescued` | `ok` | 跳过卡住的一站前挪过车；`ok` 为 false 表示附近没有空路面，车没动 |
+| `rescued` | `ok` | 重试或跳过卡住的一站前挪过车；`ok` 为 false 表示附近没有空路面，车没动 |
 | `repaired` | `reason`, `engine_health`, `body_health` | 车修好了，数值是修之前的；`reason` 为 `slow`（没有等灯排队却一直开不快）或 `arrived`（到站时车有损伤） |
-| `gps_follow` | `on`, `stop` | 开始沿导航线开；`on` 为 false 表示没有线可跟，已改回平常开法 |
+| `gps_follow` | `on`, `stop` | 开始沿导航线开（`follow_gps`、`get_free`、带 `rescue` 的 `retry`，或插件停了 24 秒自己换路）；`on` 为 false 表示没有线可跟，已改回平常开法 |
 | `drive_order` | `reason`, `x`, `y` | 给司机发了一次驾驶指令。`reason`：`start`（出发、换档或恢复）、`gps_line`（线上的下一点）、`driver_done`（司机自己停了）、`standing`（停了 30 秒以上）、`replan`、`reversed`、`gate`（刚穿过栏杆）、`pull_over`（去选好的路边）、`park`（靠边停进去，带 `edge`：路沿位置来自 `boundary`、`side` 还是按车道数估算的 `lanes`；`edge_m`：路沿在本车道右侧多少米；`shoulder`：`free` 表示停到边线外的路肩上，否则是不能停的原因，如 `uneven`、`blocked`、`no ground` 或地面材质名） |
 | `parked` | `stop`（接下来去哪一站）, `at_stop`, `at_side`, `off_m`, `aside_m` | 应 `pull_over` 停好了。`at_stop` 为 true 表示停在站上；`at_side` 为 false 表示停下了，但沿路差了 5 米以上，或横向差了 1.5 米以上；`off_m` 是相差的距离，`aside_m` 是横向偏差，负数表示偏左 |
 | `pull_over_failed` | `stop` | 一直没找到能靠边的地方，车继续开 |

@@ -211,7 +211,7 @@ def main():
         if save_scenes:
             collector = SceneCollector(vision, lambda: agent.client, album).start()
         if watch_stops:
-            watch = standing.StandWatch(vision, lambda: agent.client, album).start()
+            watch = standing.StandWatch(vision, lambda: agent.client, album, agent.get_free).start()
         if collector or watch:
             print(t("行驶时会自动存图，位置"), album.folder)
     try:

@@ -206,11 +206,13 @@ def ending(stop):
     if "arrived" in names:
         return "arrived", "就近算作到站"
     if "stuck" in names:
-        return "retry", "判定卡住，重试之后开走"
+        return "retry", "判定卡住，" + ("挪回路上" if "rescued" in names else "") + "重试之后开走"
     if "gate" in actions:
         return "gate", "慢慢穿过栏杆之后开走"
     if "reverse" in actions:
         return "reverse", "倒车之后开走"
+    if any(e["event"] == "gps_follow" and e.get("on") for e in stop.events):
+        return "order", "改成沿导航线之后开走"
     if "replan" in actions or any(e.get("reason") == "standing" for e in stop.events):
         return "order", "重新下达指令之后开走"
     return "alone", "没有干预，自己开走"
@@ -415,7 +417,8 @@ def _map(drives, stops, circles, gaz):
 def _finding(number, stop, folder, gaz, more=()):
     picture = base64.b64encode((folder / stop.picture).read_bytes()).decode("ascii")
     steps = Counter({"replan": "重新规划", "reverse": "倒车", "gate": "穿栏杆"}.get(e.get("action")) or
-                    {"stuck": "判定卡住"}.get(e["event"]) or ("重发指令" if e.get("reason") == "standing" else None)
+                    {"stuck": "判定卡住", "rescued": "挪回路上"}.get(e["event"]) or
+                    ("改沿导航线" if e["event"] == "gps_follow" and e.get("on") else None) or ("重发指令" if e.get("reason") == "standing" else None)
                     for e in stop.events)
     done = "，".join(f"{name} {count} 次" for name, count in steps.items() if name) or "没有动作"
     seen = _text(CAUSES[stop.cause] + (f"：{stop.note}" if stop.note else "")) if stop.cause else "还没看"

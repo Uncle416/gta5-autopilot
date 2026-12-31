@@ -1,4 +1,6 @@
-"""Shadow run: what the vision model said while the car stood, beside what then happened. Nothing is sent anywhere.
+"""What the vision model said while the car stood, beside what then happened. Nothing is sent anywhere.
+
+It began as a shadow run: the answers were only written down. Since 31 December 2026 they can also get the car free.
 
     python -m autotest.shadow                       # every drive with such looks
     python -m autotest.shadow --drive 20261230      # only drives that start like this
@@ -26,6 +28,7 @@ from autotest.why import FALSE_ALARM, RECOGNISED
 
 # Fixed before the first run: with fewer pictures the two rates say nothing yet.
 ENOUGH_FIXED, ENOUGH_FREE = 10, 60
+DID = {"reverse": "倒车换路", "line": "没倒车，换路", "stuck": "这里试过两次，算卡住"}
 
 
 @dataclass
@@ -38,6 +41,7 @@ class Look:
     seconds: float = 0
     trouble: str = ""       # why there was no answer
     in_time: bool = True    # the car was still there when the answer came
+    did: str = None         # what the game did because of it, or why nothing; None if it was not asked to
 
     @property
     def known(self):
@@ -79,7 +83,7 @@ def looks(drive, folder):
             stop.facts = close_ahead(samples[name]["spatial"]) if name in samples else ""
             stop.cause, stop.note = by_eye.get(stop.picture, (None, ""))
         found.append(Look(stop, note["reason"], t, note.get("cause"), note.get("see", ""), note.get("seconds", 0),
-                          note.get("skipped") or note.get("error") or "", note.get("still_there", True)))
+                          note.get("skipped") or note.get("error") or "", note.get("still_there", True), note.get("did")))
     return found
 
 
@@ -125,7 +129,7 @@ def summary(found):
     """The outcome in a few sentences, also printed in the terminal."""
     answered = [k for k in found if k.cause]
     if not found:
-        return ["日志里没有停车看图的记录。启动助手时，在“停车时看图做对照”那一问输入 YES。"]
+        return ["日志里没有停车看图的记录。启动助手时，在“停车时看图帮车脱困”那一问输入 YES。"]
     unknown = [k for k in answered if not k.known]
     lines = [f"停车时看了 {len(found)} 次，{len(answered)} 次有回答：{len(unknown)} 次插件不知道为什么停，{len(answered) - len(unknown)} 次是等灯或排队时的对照。",
              verdict(answered)[1]]
@@ -135,6 +139,9 @@ def summary(found):
         lines.append(f"插件不知道原因的停车里，模型有 {len(blocked)} 次说被挡住，看图核实 {sum(bool(k.fixed) for k in blocked)} 次是真的，"
                      f"{sum(k.fixed is False for k in blocked)} 次是误报。"
                      + (f"说对的那些，回答之后车又停了 {patrol._span(sum(k.longer for k in right))}，这是最多能省下的时间。" if right else ""))
+    freed = Counter(k.did for k in found if k.did in DID)
+    if freed:
+        lines.append(f"看图之后让车脱困 {sum(freed.values())} 次：" + "，".join(f"{DID[how]} {n} 次" for how, n in freed.items()) + "。")
     unseen = sum(k.fixed is None and bool(k.stop.picture) and not k.stop.cause for k in unknown)
     if unseen:
         lines.append(f"还有 {unseen} 张没有看图核实，没有算进结果。")
@@ -144,7 +151,8 @@ def summary(found):
 def _answer(look):
     if not look.cause:
         return f"没有回答（{look.trouble}）"
-    return (f"{CAUSES[look.cause]}：{look.see}，{look.seconds:.1f} 秒" + ("" if look.in_time else "，这时车已经开走了"))
+    return (f"{CAUSES[look.cause]}：{look.see}，{look.seconds:.1f} 秒" + ("" if look.in_time else "，这时车已经开走了")
+            + (f"。{DID.get(look.did, f'插件没有照做（{look.did}）')}" if look.did else ""))
 
 
 def report(found, folder, gaz):
@@ -154,7 +162,8 @@ def report(found, folder, gaz):
     seconds = [k.seconds for k in answered]
     tiles = ((len(answered), "有回答的停车"), (sum(not k.known for k in answered), "插件不知道原因"), (len(control), "等灯或排队的对照"),
              (f"{statistics.median(seconds):.1f} 秒" if seconds else "—", "回答用时中位数"), (len(found) - len(answered), "没看成"))
-    page = [patrol.head("停车看图：影子运行报告", f"{patrol._clock(found[0].t)} 到 {patrol._clock(found[-1].t)}，只记录，没有让车做任何动作" if found else "")]
+    page = [patrol.head("停车看图报告", f"{patrol._clock(found[0].t)} 到 {patrol._clock(found[-1].t)}"
+                        + ("" if any(k.did for k in found) else "，只记录，没有让车做任何动作") if found else "")]
     page.append("<div class=tiles>" + "".join(f"<div class=tile><b>{a}</b><span>{b}</span></div>" for a, b in tiles) + "</div>")
     page += [f"<p>{_text(line)}</p>" for line in summary(found)]
     if answered:

@@ -234,8 +234,11 @@ ENGLISH = {
     "下一站": "the next stop",
     "{seconds} 秒后前往{stop}，说「停下」可以取消。": ' Going on to {stop} in {seconds} s. Say "stop" to cancel.',
     "说「继续」前往{stop}。": ' Say "continue" to go on to {stop}.',
-    "去{stop}的路上卡住了（很久没有移动）。": "Stuck on the way to {stop}: the car has not moved for a long time.",
-    "我先自动重试一次。": " I will retry once by myself.",
+    "去{stop}的路上卡住了。": "Stuck on the way to {stop}.",
+    "我把车挪到附近空着的路上，沿导航线再试一次。": " I am putting the car on a free road nearby and trying once more along the GPS line.",
+    "前面过不去{what}。我倒点车，沿导航线换条路走。": "Something blocks the way{what}. I am backing up a little and going round along the GPS line.",
+    "前面过不去{what}，后面也没地方倒车。我让司机沿导航线换条路走。":
+        "Something blocks the way{what}, and there is no room to back up. I am making the driver go round along the GPS line.",
     "自动重试没有成功。": "The automatic retry failed. ",
     "还是开不到{stop}。这不是你点名的站，我把车挪回路上，跳过它。":
         "The car still cannot reach {stop}. You did not ask for this stop yourself, so I am putting the car back on the road and skipping it.",
@@ -391,12 +394,12 @@ ENGLISH = {
     "顺便存图？行驶中每 {seconds} 秒最多存一张画面和游戏实测数据，只存本地，用于以后测试看图。回车 存图 / N 不存 > ":
         "Save pictures as well? While driving, at most one picture with the game's measurements every {seconds} seconds, "
         "stored on this PC only, for testing vision later. Enter: save / N: do not save > ",
-    "停车时看图做对照？车停住 {still} 秒时，自动把 1 张截图和测到的周围车辆、行人发给百炼，问它车为什么停。"
-    "回答只写进日志，不影响开车。每小时约 {count} 张，可能计费。输入 YES 开启，回车跳过 > ":
-        "Look at the screen when the car stands, as a test? After {still} seconds, one picture and the measured cars and people "
-        "nearby go to Alibaba Model Studio (Qwen), with the question why the car is standing. The answer is only written to the "
-        "log and does not affect the driving. About {count} pictures an hour. This may cost money. Type YES to turn it on, "
-        "or press Enter to skip > ",
+    "停车时看图帮车脱困？车停住 {still} 秒时，自动把 1 张截图和测到的周围车辆、行人发给百炼，问它车为什么停。"
+    "看到门、墙这类东西挡路，就倒车换条路走。每小时约 {count} 张，可能计费。输入 YES 开启，回车跳过 > ":
+        "Look at the screen when the car stands, to get it free? After {still} seconds, one picture and the measured cars and "
+        "people nearby go to Alibaba Model Studio (Qwen), with the question why the car is standing. If something like a gate or "
+        "a wall blocks the way, the car backs up and takes another one. About {count} pictures an hour. This may cost money. "
+        "Type YES to turn it on, or press Enter to skip > ",
     "停车时看了 {count} 次图，回答在会话日志里。": "Looked at {count} stop{s}. The answers are in the session log.",
     "百炼连续拒绝了停车看图的请求，本次不再看。其他功能照常。":
         "Alibaba Model Studio kept refusing the pictures of the stops, so there are no more this time. Everything else goes on.",
